@@ -408,13 +408,14 @@ var AKCJE = {
   "drive.reorganize": function (d, u) {
     wymagajAdmina_(u);
     var start = Date.now(), ok = 0, reszta = 0, bledy = 0;
+    var kategorie = utworzFolderyKategorii_();
     czytaj_("PRODUKTY").forEach(function (p) {
       if (!p.driveFolderId) return;
       if (Date.now() - start > 4.5 * 60 * 1000) { reszta++; return; }
       try { folderDlaProduktu_(p); ok++; } catch (e) { bledy++; }
     });
     loguj_(u, "porządek folderów", "PRODUKTY", "", ok + " ok, " + bledy + " błędów, zostało " + reszta);
-    return { moved: ok, errors: bledy, remaining: reszta };
+    return { moved: ok, errors: bledy, remaining: reszta, categories: kategorie };
   },
 
   "products.stats": function () {
@@ -697,6 +698,7 @@ var AKCJE = {
     });
     items.sort(function (a, b) { return a.sciezka.localeCompare(b.sciezka, "pl"); });
     return zablokuj_(function () {
+      var stare = czytaj_("KATEGORIE").map(function (k) { return String(k.sciezka || "").trim(); }).filter(String);
       var sh = karta_("KATEGORIE");
       if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(2, sh.getLastColumn())).clearContent();
       sh.getRange(2, 1, items.length, 2).setValues(items.map(function (r) { return [r.sciezka, r.aktywna ? "TAK" : "NIE"]; }));
@@ -712,7 +714,6 @@ var AKCJE = {
           if (nowa !== v) { zmiany[p.id] = { category: nowa, updatedAt: new Date().toISOString() }; n++; }
         });
         zmienWiele_("PRODUKTY", zmiany);
-        try { przemianujFolderyKategorii_(renames); } catch (e) { loguj_(u, "BLAD foldery kategorii", "KATEGORIE", "", String(e.message || e)); }
         // Atrybuty przypięte do przemianowanych kategorii też dostają nową ścieżkę
         var defs = czytaj_("ATRYBUTY");
         defs.forEach(function (r) {
@@ -726,8 +727,12 @@ var AKCJE = {
           if (k !== String(r.kategorie || "")) zmienPo_("ATRYBUTY", "nazwa", r.nazwa, { kategorie: k });
         });
       }
-      loguj_(u, "zapisano kategorie", "KATEGORIE", "", items.length + " kategorii, przeniesiono produktów: " + n);
-      return { saved: items.length, productsMoved: n };
+      // Foldery na Dysku: nowe kategorie → nowe foldery, usunięte → produkty do „_Bez kategorii”, folder do kosza
+      var dysk = { created: 0, deleted: 0, uncategorized: 0 };
+      try { dysk = synchronizujFolderyKategorii_(stare, items.map(function (i) { return i.sciezka; }), renames); }
+      catch (e) { loguj_(u, "BLAD foldery kategorii", "KATEGORIE", "", String(e.message || e)); }
+      loguj_(u, "zapisano kategorie", "KATEGORIE", "", items.length + " kategorii, przeniesiono produktów: " + n + ", Dysk: " + JSON.stringify(dysk));
+      return { saved: items.length, productsMoved: n, folders: dysk };
     });
   },
 
@@ -1275,6 +1280,61 @@ function folderDlaProduktu_(p) {
   if (p.id && f.getId() !== p.driveFolderId) { try { zmien_("PRODUKTY", p.id, { driveFolderId: f.getId() }); } catch (e) { /* */ } }
   p.driveFolderId = f.getId();
   return f;
+}
+
+/**
+ * Drzewo folderów = drzewo kategorii. stare/nowe: listy ścieżek, renames: [{from, to}].
+ * Zmiana nazwy → zmiana nazwy folderu; nowa kategoria → nowy folder; usunięta kategoria →
+ * jej produkty tracą kategorię i ich foldery idą do „_Bez kategorii”, a folder kategorii do kosza Dysku (30 dni na odzyskanie).
+ */
+function synchronizujFolderyKategorii_(stare, nowe, renames) {
+  var wynik = { created: 0, deleted: 0, uncategorized: 0 };
+  renames = (renames || []).filter(function (r) { return r && r.from && r.to && r.from !== r.to; });
+  if (renames.length) przemianujFolderyKategorii_(renames);
+  var zrodla = {}, cele = {}, juz = {};
+  renames.forEach(function (r) { zrodla[r.from] = true; cele[r.to] = true; });
+  stare.forEach(function (k) { juz[k] = true; });
+  var jest = {};
+  nowe.forEach(function (k) { jest[k] = true; });
+
+  // Nowe kategorie
+  nowe.filter(function (k) { return !juz[k] && !cele[k]; }).forEach(function (k) { folderKategorii_(k); wynik.created++; });
+
+  // Usunięte kategorie (najpierw najgłębsze)
+  var usuniete = stare.filter(function (k) { return !jest[k] && !zrodla[k]; })
+    .sort(function (a, b) { return b.split(">").length - a.split(">").length; });
+  if (usuniete.length) {
+    var zmiany = {};
+    czytaj_("PRODUKTY").forEach(function (p) {
+      var c = String(p.category || "");
+      if (!c) return;
+      var trafia = usuniete.some(function (k) { return c === k || c.indexOf(k + " > ") === 0; });
+      if (!trafia) return;
+      zmiany[p.id] = { category: "", needsReview: true, updatedAt: new Date().toISOString(),
+        reviewFields: brakujacePola_(Object.assign({}, p, { category: "" })) };
+      wynik.uncategorized++;
+      if (p.driveFolderId) { try { folderDlaProduktu_(Object.assign({}, p, { category: "", id: null })); } catch (e) { /* */ } }
+    });
+    zmienWiele_("PRODUKTY", zmiany);
+    var bez = folderKategorii_("");
+    usuniete.forEach(function (k) {
+      var f = znajdzFolderKategorii_(k);
+      if (!f) return;
+      // Coś, czego aplikacja nie zna (np. pliki dodane ręcznie), też ratujemy do „_Bez kategorii”
+      var pl = f.getFiles(); while (pl.hasNext()) pl.next().moveTo(bez);
+      var fs = f.getFolders(); while (fs.hasNext()) { var sub = fs.next(); if (!jest[k + " > " + sub.getName()]) sub.moveTo(bez); }
+      f.setTrashed(true);
+      wynik.deleted++;
+    });
+  }
+  return wynik;
+}
+
+/** Wszystkie foldery kategorii z drzewa (przy porządkowaniu). */
+function utworzFolderyKategorii_() {
+  var n = 0;
+  kategorie_().forEach(function (k) { folderKategorii_(k); n++; });
+  return n;
 }
 
 /** Po zmianie nazwy kategorii w Ustawieniach: zmienia nazwy folderów kategorii (od najpłytszych). */
