@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import PageHeader from "@/components/PageHeader";
 import ProductEditDialog from "@/components/ProductEditDialog";
+import PhotoViewer, { productPhotos } from "@/components/PhotoViewer";
 import { trpc } from "@/providers/trpc";
-import { driveThumb } from "@/lib/api";
 import { buildWooCsv, downloadText } from "@/lib/export";
 import { PRODUCT_STATUSES } from "@contracts/index";
 
@@ -31,8 +31,9 @@ const SORTS: Record<string, { label: string; fn: (a: any, b: any) => number }> =
   kategoria: { label: "Kategoria", fn: (a, b) => String(a.category || "~").localeCompare(String(b.category || "~"), "pl") },
 };
 
-const thumb = (p: any) =>
-  p.packshotId ? driveThumb(p.packshotId, 200) : p.rawPhotos?.[0] ? driveThumb(p.rawPhotos[0], 200) : p.imageUrls?.[0] || "";
+const thumb = (p: any) => productPhotos(p)[0]?.src || "";
+const date = (v: any) => (v ? new Date(v).toLocaleDateString("pl-PL") : "");
+const catParts = (c: string) => String(c || "").split(" > ");
 
 const money = (v: any) => (v === "" || v === null || v === undefined ? "—" : `${Number(v).toLocaleString("pl-PL")} zł`);
 
@@ -43,6 +44,7 @@ export default function Catalog() {
   const entity = params.get("podmiot") || "";
   const cat = params.get("kat") || "";
   const flag = params.get("flaga") || "";
+  const loc = params.get("lok") || "";
   const sort = params.get("sort") || "nowe";
   const setParam = (k: string, v: string) => {
     const n = new URLSearchParams(params);
@@ -53,6 +55,21 @@ export default function Catalog() {
   const { data: products, isLoading, refetch } = trpc.products.list.useQuery({});
   const [editing, setEditing] = useState<any>(null);
   const [limit, setLimit] = useState(100);
+  const [viewer, setViewer] = useState<any>(null);
+  const locations = useMemo(
+    (): string[] => [...new Set<string>((products || []).map((p: any) => String(p.location || "")).filter(Boolean))].sort(),
+    [products],
+  );
+  const Thumb = ({ p, size }: { p: any; size: string }) =>
+    thumb(p) ? (
+      <button onClick={() => setViewer(p)} className="shrink-0" title="Powiększ zdjęcie">
+        <img src={thumb(p)} alt="" loading="lazy" className={`${size} rounded-lg object-cover bg-stone-200 hover:ring-2 hover:ring-stone-400`} />
+      </button>
+    ) : (
+      <Link to={`/produkt/${p.id}`} className={`${size} shrink-0 rounded-lg bg-stone-100 flex items-center justify-center`} title="Brak zdjęcia – dodaj w karcie produktu">
+        <ImageOff className="w-5 h-5 text-stone-300" />
+      </Link>
+    );
 
   const mainCats = useMemo(
     (): string[] => [...new Set<string>((products || []).map((p: any) => String(p.category || "").split(" > ")[0]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pl")),
@@ -65,6 +82,7 @@ export default function Catalog() {
       .filter((p: any) => {
         if (status && p.status !== status) return false;
         if (entity && p.entity !== entity) return false;
+        if (loc && (loc === "-" ? p.location : p.location !== loc)) return false;
         if (cat && !(p.category === cat || String(p.category || "").startsWith(cat + " > "))) return false;
         if (flag === "braki" && !p.needsReview) return false;
         if (flag === "bezGs1" && p.gtin) return false;
@@ -74,14 +92,14 @@ export default function Catalog() {
         if (flag === "woo" && p.source !== "woo") return false;
         if (flag === "rejestracja" && p.source === "woo") return false;
         if (words.length) {
-          const hay = [p.productId, p.name, p.ean, p.gtin, p.category, p.tags, p.origin, p.material, p.shipment?.name,
+          const hay = [p.productId, p.name, p.ean, p.gtin, p.category, p.tags, p.origin, p.material, p.shipment?.name, p.location, p.packageNo,
             ...Object.values(p.attributes || {})].join(" ").toLowerCase();
           if (!words.every((w) => hay.includes(w))) return false;
         }
         return true;
       })
       .sort(SORTS[sort]?.fn || SORTS.nowe.fn);
-  }, [products, q, status, entity, cat, flag, sort]);
+  }, [products, q, status, entity, cat, flag, sort, loc]);
 
   const totals = useMemo(() => {
     let szt = 0, zakup = 0, sprzedaz = 0;
@@ -94,7 +112,7 @@ export default function Catalog() {
     return { szt, zakup: Math.round(zakup), sprzedaz: Math.round(sprzedaz) };
   }, [list]);
 
-  const anyFilter = q || status || entity || cat || flag;
+  const anyFilter = q || status || entity || cat || flag || loc;
   const sel = "h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
   return (
@@ -128,6 +146,11 @@ export default function Catalog() {
             <option>OFI</option>
             <option>INCO</option>
           </select>
+          <select className={sel} value={loc} onChange={(e) => setParam("lok", e.target.value)}>
+            <option value="">Każda lokalizacja</option>
+            {locations.map((l) => <option key={l}>{l}</option>)}
+            <option value="-">Bez lokalizacji</option>
+          </select>
           <select className={sel} value={flag} onChange={(e) => setParam("flaga", e.target.value)}>
             <option value="">Wszystkie</option>
             <option value="braki">Z brakami</option>
@@ -154,49 +177,59 @@ export default function Catalog() {
           </>}
         </p>
 
-        {/* Tabela (komputer) */}
-        <Card className="bg-white hidden md:block overflow-hidden">
+        {/* Tabela (komputer) – układ jak zakładka Produkty w starym Menedżerze */}
+        <Card className="bg-white hidden md:block overflow-x-auto p-0">
           <table className="w-full text-sm">
             <thead className="bg-stone-100 text-stone-600 text-xs uppercase tracking-wide">
               <tr>
-                <th className="p-2 w-14"></th>
+                <th className="p-2">Zdjęcie</th>
                 <th className="p-2 text-left">Symbol</th>
-                <th className="p-2 text-left">Nazwa i kategoria</th>
-                <th className="p-2 text-right">Koszt</th>
+                <th className="p-2 text-left">Dodano</th>
+                <th className="p-2 text-left">Kategoria</th>
+                <th className="p-2 text-left">Nazwa</th>
+                <th className="p-2 text-right">Ilość</th>
+                <th className="p-2 text-left">EAN / GS1</th>
                 <th className="p-2 text-right">Cena</th>
-                <th className="p-2 text-right">Marża</th>
-                <th className="p-2 text-right">Szt.</th>
-                <th className="p-2 text-left">Kody</th>
                 <th className="p-2 text-left">Status</th>
+                <th className="p-2 text-left">Miejsce</th>
                 <th className="p-2"></th>
               </tr>
             </thead>
             <tbody>
-              {list.slice(0, limit).map((p: any) => (
-                <tr key={p.id} className="border-t border-stone-100 hover:bg-stone-50">
-                  <td className="p-2">
-                    <Link to={`/produkt/${p.id}`}>
-                      {thumb(p) ? <img src={thumb(p)} alt="" loading="lazy" className="w-10 h-10 rounded object-cover bg-stone-200" />
-                        : <div className="w-10 h-10 rounded bg-stone-100 flex items-center justify-center"><ImageOff className="w-4 h-4 text-stone-300" /></div>}
-                    </Link>
-                  </td>
-                  <td className="p-2 font-mono font-semibold">{p.productId}<div className="text-[10px] font-normal text-stone-400">{p.entity}</div></td>
-                  <td className="p-2 max-w-md">
-                    <Link to={`/produkt/${p.id}`} className="font-medium text-stone-900 hover:underline">{p.name || <span className="text-stone-400">bez nazwy</span>}</Link>
-                    <div className="text-xs text-stone-500 truncate">{p.category || <span className="text-amber-600">bez kategorii</span>}</div>
-                  </td>
-                  <td className="p-2 text-right whitespace-nowrap">{money(p.purchaseCost)}</td>
-                  <td className="p-2 text-right whitespace-nowrap font-medium">{money(p.suggestedPrice)}</td>
-                  <td className="p-2 text-right text-emerald-700">{p.marginPercent ? `${Math.round(p.marginPercent)}%` : "—"}</td>
-                  <td className="p-2 text-right">{p.quantity || 1}</td>
-                  <td className="p-2 text-xs font-mono text-stone-500">
-                    {p.ean && <div title="EAN wewnętrzny">{p.ean}</div>}
-                    {p.gtin && <div className="text-emerald-700" title="GS1">{p.gtin}</div>}
-                  </td>
-                  <td className="p-2"><span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${STATUS_COLOR[p.status] || ""}`}>{STATUS_LABEL[p.status] || p.status}</span></td>
-                  <td className="p-2"><Button size="icon" variant="ghost" onClick={() => setEditing(p)}><Pencil className="w-4 h-4" /></Button></td>
-                </tr>
-              ))}
+              {list.slice(0, limit).map((p: any) => {
+                const c = catParts(p.category);
+                return (
+                  <tr key={p.id} className="border-t border-stone-100 hover:bg-stone-50 align-middle">
+                    <td className="p-2"><Thumb p={p} size="w-14 h-14" /></td>
+                    <td className="p-2 font-mono font-semibold whitespace-nowrap">
+                      <Link to={`/produkt/${p.id}`} className="hover:underline">{p.productId}</Link>
+                      <div className="text-[10px] font-normal text-stone-400">{p.entity}</div>
+                    </td>
+                    <td className="p-2 text-xs text-stone-500 whitespace-nowrap">{date(p.createdAt)}</td>
+                    <td className="p-2 text-xs">
+                      {p.category ? <><div className="font-medium">{c[0]}</div><div className="text-stone-500">{c.slice(1).join(" › ")}</div></>
+                        : <span className="text-amber-600">bez kategorii</span>}
+                    </td>
+                    <td className="p-2 max-w-xs">
+                      <Link to={`/produkt/${p.id}`} className="font-medium text-stone-900 hover:underline">{p.name || <span className="text-stone-400">bez nazwy</span>}</Link>
+                    </td>
+                    <td className="p-2 text-right">{p.quantity || 1}</td>
+                    <td className="p-2 text-xs font-mono text-stone-500">
+                      {p.ean && <div title="EAN wewnętrzny">{p.ean}</div>}
+                      {p.gtin && <div className="text-emerald-700" title="GS1">{p.gtin}</div>}
+                    </td>
+                    <td className="p-2 text-right whitespace-nowrap">
+                      <div className="font-medium">{money(p.suggestedPrice)}</div>
+                      {p.purchaseCost !== "" && p.purchaseCost !== undefined && (
+                        <div className="text-[11px] text-stone-500">zakup {money(p.purchaseCost)}{p.marginPercent ? ` · ${Math.round(p.marginPercent)}%` : ""}</div>
+                      )}
+                    </td>
+                    <td className="p-2"><span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${STATUS_COLOR[p.status] || ""}`}>{STATUS_LABEL[p.status] || p.status}</span></td>
+                    <td className="p-2 text-xs">{p.location}<div className="text-stone-500">{p.packageNo}</div></td>
+                    <td className="p-2"><Button size="icon" variant="ghost" title="Edytuj" onClick={() => setEditing(p)}><Pencil className="w-4 h-4" /></Button></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </Card>
@@ -204,21 +237,20 @@ export default function Catalog() {
         {/* Lista (telefon) */}
         <div className="md:hidden space-y-2">
           {list.slice(0, limit).map((p: any) => (
-            <Card key={p.id} className="bg-white">
+            <Card key={p.id} className="bg-white py-0">
               <CardContent className="p-3 flex gap-3 items-center">
-                <Link to={`/produkt/${p.id}`} className="shrink-0">
-                  {thumb(p) ? <img src={thumb(p)} alt="" loading="lazy" className="w-16 h-16 rounded-lg object-cover bg-stone-200" />
-                    : <div className="w-16 h-16 rounded-lg bg-stone-100 flex items-center justify-center"><ImageOff className="w-5 h-5 text-stone-300" /></div>}
-                </Link>
+                <Thumb p={p} size="w-20 h-20" />
                 <Link to={`/produkt/${p.id}`} className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-sm font-semibold">{p.productId}</span>
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${STATUS_COLOR[p.status] || ""}`}>{STATUS_LABEL[p.status] || p.status}</span>
                     {p.gtin && <span className="text-[10px] text-emerald-700">GS1</span>}
                   </div>
-                  <div className="font-medium text-stone-900 truncate">{p.name || "bez nazwy"}</div>
-                  <div className="text-xs text-stone-500 truncate">{p.category || "bez kategorii"}</div>
-                  <div className="text-xs text-stone-700">{money(p.suggestedPrice)} · {p.quantity || 1} szt.</div>
+                  <div className="font-medium text-stone-900 leading-snug line-clamp-2">{p.name || "bez nazwy"}</div>
+                  <div className="text-xs text-stone-500 truncate">{catParts(p.category).slice(-2).join(" › ") || "bez kategorii"}</div>
+                  <div className="text-xs text-stone-700">
+                    {money(p.suggestedPrice)} · {p.quantity || 1} szt.{p.location ? ` · ${p.location}` : ""}{p.packageNo ? ` / ${p.packageNo}` : ""}
+                  </div>
                 </Link>
                 <Button size="icon" variant="ghost" onClick={() => setEditing(p)}><Pencil className="w-4 h-4" /></Button>
               </CardContent>
@@ -231,6 +263,7 @@ export default function Catalog() {
         )}
         {!isLoading && !list.length && <p className="text-center text-stone-500 py-8">Nic nie pasuje do filtrów.</p>}
       </main>
+      {viewer && <PhotoViewer photos={productPhotos(viewer)} title={`${viewer.productId} · ${viewer.name || ""}`} onClose={() => setViewer(null)} />}
       <ProductEditDialog product={editing} onClose={() => setEditing(null)} onSaved={() => refetch()} />
     </div>
   );

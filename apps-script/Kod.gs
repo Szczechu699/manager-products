@@ -67,6 +67,8 @@ var DOMYSLNE_ATRYBUTY = [
   ["Waga netto Rape [g]", "atrybut", "lista", "Rapé", "", "", ["12g", "24g", "6g"]],
   ["Intensywność Rape", "atrybut", "lista", "Rapé", "", "", ["Mocna", "Średnia"]],
   ["Dostawcy", "slownik", "lista", "", "supplier", "Podpowiedzi przy nowej dostawie", []],
+  ["Lokalizacja", "slownik", "lista", "", "location", "Gdzie leży produkt (magazyn)", ["WETERANÓW", "ELSTERSKA"]],
+  ["Nr opakowania", "slownik", "lista", "", "packageNo", "Opakowanie zbiorcze, np. TOR1", ["TOR1", "TOR2", "TOR3", "TOR4", "TOR5", "TOR6"]],
   ["Znaczniki", "slownik", "wiele", "", "tags", "Tagi WooCommerce", []]
 ];
 
@@ -79,7 +81,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -246,7 +248,7 @@ var AKCJE = {
         purchaseCurrency: s.currency || "PLN", suggestedPrice: num_(m.suggestedPrice),
         marginPercent: marza_(m.purchaseCost, m.suggestedPrice), quantity: m.quantity || 1,
         descriptionRaw: m.descriptionRaw || "", descriptionShop: "", descriptionFb: "", descriptionIg: "", usp: "",
-        attributes: m.attributes || {}, tags: m.tags || "",
+        attributes: m.attributes || {}, tags: m.tags || "", location: m.location || "", packageNo: m.packageNo || "",
         rawPhotos: [], packshotId: "", driveFolderId: "", voiceNoteId: "", transcription: "",
         status: "zarejestrowany", needsReview: false, reviewFields: [], aiError: "",
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
@@ -286,7 +288,7 @@ var AKCJE = {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     var pola = ["name", "category", "origin", "dimensions", "material", "descriptionRaw", "usp",
-      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags"];
+      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags", "location", "packageNo"];
     var zm = {};
     pola.forEach(function (k) { if (d[k] !== undefined && d[k] !== null) zm[k] = d[k]; });
     if (d.attributes && typeof d.attributes === "object") {

@@ -13,7 +13,7 @@ import { dictByField, productAttributes, type Dict } from "@/lib/dictionaries";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const empty = {
   name: "", category: "", origin: "", material: "", dimensions: "", weight: "",
-  purchaseCost: "", suggestedPrice: "", quantity: "1", descriptionRaw: "", usp: "", tags: "",
+  purchaseCost: "", suggestedPrice: "", quantity: "1", descriptionRaw: "", usp: "", tags: "", location: "", packageNo: "",
 };
 
 /** Lista podpowiedzi ze słownika (Ustawienia → Słowniki). Można wpisać też inną wartość. */
@@ -92,6 +92,16 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
               <Label>Znaczniki</Label>
               <Input className="mt-1" list="dl-tags" value={f.tags} onChange={set("tags")} placeholder="po przecinku" />
               <DictList id="dl-tags" values={tagsDict?.values} />
+            </div>
+            <div>
+              <Label>Lokalizacja</Label>
+              <Input className="mt-1" list="dl-loc" value={f.location} onChange={set("location")} />
+              <DictList id="dl-loc" values={dictByField(dicts, "location")?.values} />
+            </div>
+            <div>
+              <Label>Nr opakowania</Label>
+              <Input className="mt-1" list="dl-pack" value={f.packageNo} onChange={set("packageNo")} />
+              <DictList id="dl-pack" values={dictByField(dicts, "packageNo")?.values} />
             </div>
           </div>
           <div className="border-t border-stone-100 pt-3">

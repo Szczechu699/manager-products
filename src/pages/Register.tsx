@@ -21,7 +21,7 @@ import { DictList } from "@/components/ProductEditDialog";
 const MAX_PHOTOS = 6;
 const emptyForm = {
   name: "", category: "", purchaseCost: "", suggestedPrice: "", quantity: "1",
-  dimensions: "", weight: "", descriptionRaw: "", tags: "",
+  dimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "",
 };
 
 interface Draft {
@@ -171,6 +171,8 @@ export default function Register() {
             weight: form.weight || undefined,
             descriptionRaw: form.descriptionRaw || undefined,
             tags: form.tags || undefined,
+            location: form.location || undefined,
+            packageNo: form.packageNo || undefined,
             attributes: cleanAttrs,
           },
         },
@@ -195,9 +197,12 @@ export default function Register() {
       <div className="min-h-screen bg-stone-50">
         <header className="bg-stone-900 text-stone-50 px-4 py-4 flex items-center gap-3">
           <button onClick={() => navigate(-1)} className="p-1"><X className="w-5 h-5" /></button>
-          <h1 className="text-lg font-semibold">Wybierz dostawę</h1>
+          <h1 className="text-lg font-semibold">Dodaj produkt</h1>
         </header>
         <main className="max-w-lg mx-auto p-4 space-y-3">
+          <p className="text-sm text-stone-600">
+            Z której dostawy jest produkt? Dostawa to paczka od dostawcy (podmiot OFI albo INCO) – produkty trafiają do jej folderu na Dysku.
+          </p>
           {activeShipments.map((s: any) => (
             <Button key={s.id} variant="outline" className="w-full h-14 justify-between" onClick={() => navigate(`/rejestracja/${s.id}`)}>
               <span>{s.name}</span>
@@ -205,7 +210,7 @@ export default function Register() {
             </Button>
           ))}
           {shipments && !activeShipments.length && <p className="text-sm text-stone-500">Brak aktywnych dostaw.</p>}
-          <Button className="w-full" onClick={() => navigate("/dostawy")}>Nowa dostawa</Button>
+          <Button variant={activeShipments.length ? "ghost" : "default"} className="w-full" onClick={() => navigate("/dostawy")}>+ Załóż nową dostawę</Button>
         </main>
       </div>
     );
@@ -234,7 +239,7 @@ export default function Register() {
           <X className="w-5 h-5" />
         </button>
         <div className="flex-1">
-          <h1 className="text-lg font-semibold">Rejestracja produktu</h1>
+          <h1 className="text-lg font-semibold">Dodaj produkt</h1>
           <p className="text-xs text-stone-400">{shipment?.name} · {shipment?.entity}</p>
         </div>
         <OutboxBadge />
@@ -338,7 +343,7 @@ export default function Register() {
           </div>
 
           <button type="button" onClick={() => setMore(!more)} className="w-full flex items-center justify-between text-sm font-medium text-stone-700 border border-stone-200 rounded-lg px-3 py-2 bg-white">
-            Więcej danych (atrybuty sklepu, wymiary, waga, cechy)
+            Więcej danych (atrybuty sklepu, wymiary, lokalizacja, cechy)
             {more ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
           {more && (
@@ -355,6 +360,18 @@ export default function Register() {
               </div>
               {!form.category && <p className="text-xs text-stone-500">Wybierz kategorię, żeby zobaczyć atrybuty dla niej (np. zapięcie kolczyków, długość naszyjnika, rozmiar).</p>}
               <AttributeFields dicts={dicts} category={form.category} value={attrs} onChange={setAttrs} />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-xs text-stone-500">Lokalizacja</Label>
+                  <Input className="mt-1" list="dl-loc-reg" value={form.location} onChange={set("location")} />
+                  <DictList id="dl-loc-reg" values={dictByField(dicts, "location")?.values} />
+                </div>
+                <div>
+                  <Label className="text-xs text-stone-500">Nr opakowania</Label>
+                  <Input className="mt-1" list="dl-pack-reg" value={form.packageNo} onChange={set("packageNo")} />
+                  <DictList id="dl-pack-reg" values={dictByField(dicts, "packageNo")?.values} />
+                </div>
+              </div>
               <div>
                 <Label className="text-xs text-stone-500">Znaczniki (tagi)</Label>
                 <Input className="mt-1" list="dl-tags-reg" value={form.tags} onChange={set("tags")} placeholder="po przecinku" />

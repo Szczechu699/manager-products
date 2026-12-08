@@ -18,7 +18,7 @@ const TYPES: Record<string, string> = {
   lista: "Lista – jedna wartość", wiele: "Lista – kilka wartości", liczba: "Liczba (wpisywana)", tekst: "Tekst (wpisywany)",
 };
 const FIELDS: Record<string, string> = {
-  "": "—", origin: "Pochodzenie (origin)", material: "Materiał (material)", tags: "Znaczniki (tags)", supplier: "Dostawca (przy dostawie)",
+  "": "—", origin: "Pochodzenie (origin)", material: "Materiał (material)", tags: "Znaczniki (tags)", supplier: "Dostawca (przy dostawie)", location: "Lokalizacja", packageNo: "Nr opakowania",
 };
 
 /** Słowniki i atrybuty sklepu: Kolor, Materiał, Kraj pochodzenia, Plemię, Zapięcie…, Dostawcy, Znaczniki. */

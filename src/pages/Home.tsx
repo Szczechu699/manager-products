@@ -90,7 +90,7 @@ export default function Home() {
                 <Link to={`/rejestracja/${shipments[0].id}`} className="flex-1">
                   <Button className="w-full bg-stone-900 hover:bg-stone-800 text-white">
                     <Camera className="w-4 h-4 mr-2" />
-                    Rejestruj produkty
+                    Dodaj produkty
                   </Button>
                 </Link>
                 <Link to={`/dostawa/${shipments[0].id}`}>
@@ -112,8 +112,8 @@ export default function Home() {
                   <Camera className="w-6 h-6" />
                 </div>
                 <div>
-                  <div className="font-semibold">Nowa rejestracja</div>
-                  <div className="text-sm text-stone-400">Zdjęcia + głosówka</div>
+                  <div className="font-semibold">Dodaj produkt</div>
+                  <div className="text-sm text-stone-400">Zdjęcia + głosówka, Symbol i EAN nadają się same</div>
                 </div>
               </CardContent>
             </Card>
@@ -200,7 +200,7 @@ export default function Home() {
           </Link>
           <Link to="/rejestracja" className="flex flex-col items-center gap-1 text-stone-500">
             <Camera className="w-5 h-5" />
-            <span className="text-xs">Rejestracja</span>
+            <span className="text-xs">Dodaj</span>
           </Link>
           <Link to="/kolejka" className="flex flex-col items-center gap-1 text-stone-500 relative">
             <ListChecks className="w-5 h-5" />
