@@ -424,7 +424,15 @@ var AKCJE = {
       if (!p.ean || numerZEan_(p.ean) === stary) zm.ean = eanZNumeru_(nr);
       zmien_("PRODUKTY", p.id, zm);
       Object.assign(p, zm);
-      try { folderDlaProduktu_(p); } catch (e) { /* folder dopasuje „Uporządkuj foldery” */ }
+      try {
+        var folder = folderDlaProduktu_(p);
+        // pliki <stary Symbol>_RAW_01.jpg itd. dostają nowy Symbol w nazwie
+        var it = folder.getFiles();
+        while (it.hasNext()) {
+          var plik = it.next();
+          if (plik.getName().indexOf(stary + "_") === 0) plik.setName(nr + plik.getName().slice(String(stary).length));
+        }
+      } catch (e) { /* folder dopasuje „Uporządkuj foldery” */ }
       loguj_(u, "zmieniono Symbol", "PRODUKTY", p.id, stary + " → " + nr + (p.printedAt ? " (etykieta była już drukowana)" : ""));
       return p;
     });
@@ -1624,6 +1632,13 @@ function synchronizujZdjecia_(p) {
   if (!p.driveFolderId) return p;
   var folder;
   try { folder = DriveApp.getFolderById(p.driveFolderId); if (folder.isTrashed()) return p; } catch (e) { return p; }
+  // Nazwa folderu zmieniona ręcznie na Dysku → wraca nazwa z aplikacji (Symbol + nazwa), bo po niej szukamy produktu
+  var oczekiwana = nazwaFolderuProduktu_(p);
+  if (folder.getName() !== oczekiwana) {
+    var bylo = folder.getName();
+    folder.setName(oczekiwana);
+    loguj_({ nazwa: "Dysk" }, "przywrócono nazwę folderu", "PRODUKTY", p.id, "na Dysku było: " + bylo + " → " + oczekiwana);
+  }
   var wFolderze = {}, nowe = [];
   var it = folder.getFiles();
   while (it.hasNext()) {

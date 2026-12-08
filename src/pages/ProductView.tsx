@@ -171,25 +171,21 @@ export default function ProductView() {
                 <button title="Usuń zdjęcie" onClick={() => editPhoto(fid, "delete")} className="bg-white/90 text-red-600 rounded p-0.5 shadow"><Trash2 className="w-3.5 h-3.5" /></button>
               </div>
               {fid === rawList[0] && <span className="absolute top-1 left-1 text-[10px] bg-stone-800 text-white rounded px-1">główne</span>}
-              <a href={driveLink(fid)} target="_blank" rel="noreferrer">
+              <a href={driveLink(fid)} target="_blank" rel="noreferrer" className="block relative">
                 <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
+                {fid === product.packshotId && <span className="absolute bottom-1 left-1 text-[10px] bg-emerald-600 text-white rounded px-1">packshot</span>}
+                {(product.detailPhotos || []).includes(fid) && <span className="absolute bottom-1 left-1 text-[10px] bg-amber-600 text-white rounded px-1">zbliżenie</span>}
               </a>
-              {fid === product.packshotId ? (
-                <span className="absolute bottom-1 left-1 text-[10px] bg-emerald-600 text-white rounded px-1">packshot</span>
-              ) : (product.detailPhotos || []).includes(fid) ? (
-                <>
-                  <span className="absolute bottom-1 left-1 text-[10px] bg-amber-600 text-white rounded px-1">zbliżenie</span>
-                </>
-              ) : (
-                <div className="absolute bottom-1 left-1 flex flex-col gap-1 items-start">
+              {fid === product.packshotId || (product.detailPhotos || []).includes(fid) ? null : (
+                <div className="mt-1 w-32 flex flex-col gap-1">
                   <button disabled={packshot.isPending} title="Zrób packshot z tego zdjęcia (Photoroom)"
                     onClick={() => makePackshot(fid)}
-                    className="text-[10px] bg-white/90 rounded px-1.5 py-0.5 shadow">
+                    className="text-xs border border-stone-300 bg-white hover:bg-stone-100 rounded-md px-2 py-1.5">
                     {packshot.isPending && packshot.variables?.photoId === fid ? "robię…" : "✨ packshot"}
                   </button>
                   <button disabled={detail.isPending} title="Zbliżenie na cechę: kadr z oryginalnego zdjęcia, nic nie jest generowane"
                     onClick={() => askDetail(fid)}
-                    className="text-[10px] bg-white/90 rounded px-1.5 py-0.5 shadow">
+                    className="text-xs border border-stone-300 bg-white hover:bg-stone-100 rounded-md px-2 py-1.5">
                     {detail.isPending && detail.variables?.photoId === fid ? "robię…" : "🔍 zbliżenie"}
                   </button>
                 </div>
