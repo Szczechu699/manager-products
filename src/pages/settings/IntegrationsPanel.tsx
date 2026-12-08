@@ -44,9 +44,9 @@ const SERVICES: Service[] = [
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
   { id: "arkusz", name: "Arkusz Manager Products", what: "Baza produktów, dostaw, słowników i zgłoszeń.", fields: [], link: "arkusz", linkLabel: "Otwórz arkusz" },
   {
-    id: "magazyn", name: "Arkusz Magazyn OneRiver", what: "Zajęte Symbole w ST_OFI/ST_INCO i kolejka druku etykiet DRUK_KOLEJKA.",
+    id: "magazyn", name: "Arkusz Magazyn OneRiver", what: "Zajęte Symbole w ST_OFI (numeracja tylko z magazynu OFI) i kolejka druku etykiet DRUK_KOLEJKA.",
     fields: [
-      { key: "MAGAZYN_ARKUSZ_ID", label: "Id albo adres arkusza magazynu", hint: "Puste = Magazyn_OneRiver_Nowa_Struktura (wpisany w skrypcie)" },
+      { key: "MAGAZYN_ARKUSZ_ID", label: "Id albo adres arkusza magazynu", hint: "Można wkleić cały adres. Puste (Zapisz bez wpisywania) = Magazyn_OneRiver_Nowa_Struktura" },
       { key: "SYMBOL_OD", label: "Nadawaj Symbole od numeru", hint: "Gdy generator na Macu wydał numery, których nie ma jeszcze w Subiekcie – wpisz najwyższy z nich + 1" },
     ],
     link: "magazyn", linkLabel: "Otwórz magazyn",

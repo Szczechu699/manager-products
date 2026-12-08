@@ -11,7 +11,7 @@
  *   ARKUSZ_ID          id arkusza „Manager Products” (ustawia `instaluj`)
  *   FOLDER_ID          id folderu na Dysku na pliki (ustawia `instaluj`)
  *   MAGAZYN_ARKUSZ_ID  id arkusza „Magazyn_OneRiver_Nowa_Struktura” (opcjonalnie,
- *                      do sprawdzania zajętych Symboli w ST_OFI i ST_INCO)
+ *                      do sprawdzania zajętych Symboli w ST_OFI – numeracja tylko z magazynu OFI)
  *   OPENAI_KEY         klucz OpenAI (transkrypcja Whisper)
  *   ANTHROPIC_KEY      klucz Anthropic (ekstrakcja danych i opisy)
  *   PHOTOROOM_KEY      klucz Photoroom (packshot, Image Editing API v2) – opcjonalnie
@@ -28,7 +28,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.4.2"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.4.3"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -174,7 +174,16 @@ var DOMYSLNE_WLASCIWOSCI = {
 };
 
 function wlasciwosc_(k) {
-  return PropertiesService.getScriptProperties().getProperty(k) || DOMYSLNE_WLASCIWOSCI[k] || null;
+  var v = PropertiesService.getScriptProperties().getProperty(k) || DOMYSLNE_WLASCIWOSCI[k] || null;
+  if (v && /_ARKUSZ_ID$/.test(k)) v = idArkusza_(v);
+  return v;
+}
+
+/** Z adresu arkusza (…/d/<id>/edit?gid=…) albo id z doklejonym „/edit…” wyciąga samo id. */
+function idArkusza_(v) {
+  v = String(v || "").trim();
+  var m = v.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || v.match(/^([a-zA-Z0-9_-]{20,})/);
+  return m ? m[1] : v;
 }
 
 function wymagajAdmina_(u) {
@@ -840,7 +849,11 @@ var AKCJE = {
     if (!WLASCIWOSCI_Z_APLIKACJI[d.key]) throw new Error("Tej właściwości nie można zmienić z aplikacji");
     var props = PropertiesService.getScriptProperties();
     var v = String(d.value || "").trim();
-    if (d.key === "MAGAZYN_ARKUSZ_ID") { var m = v.match(/\/d\/([a-zA-Z0-9_-]{20,})/); if (m) v = m[1]; }
+    if (d.key === "MAGAZYN_ARKUSZ_ID" && v) {
+      v = idArkusza_(v);
+      try { SpreadsheetApp.openById(v).getName(); }
+      catch (e) { throw new Error("Nie mogę otworzyć arkusza o id " + v + " – sprawdź id i czy konto skryptu ma do niego dostęp"); }
+    }
     if (v) props.setProperty(d.key, v); else props.deleteProperty(d.key);
     if (d.key === "MAGAZYN_ARKUSZ_ID") CacheService.getScriptCache().remove("zajeteMagazyn");
     loguj_(u, v ? "ustawiono " + d.key : "usunięto " + d.key, "WLASCIWOSCI", "", "");
@@ -1136,7 +1149,7 @@ function eanZNumeru_(nr) {
 /**
  * Następny wolny Symbol – jak „Następny wolny” w generatorze etykiet OFI:
  * największy zajęty numer + 1, z pominięciem numerów już zajętych.
- * Zajęte = Symbole i kody EAN w ST_OFI i ST_INCO (arkusz magazynu), kody w kolejce druku DRUK_KOLEJKA,
+ * Zajęte = Symbole i kody EAN w ST_OFI (arkusz magazynu; numeracja tylko z OFI – decyzja Dariusza 8.12), kody w kolejce druku DRUK_KOLEJKA,
  * produkty w tym arkuszu i ostatni nadany numer. SYMBOL_OD (Ustawienia → Integracje) podnosi dolną granicę,
  * gdy generator na Macu wydał numery, których jeszcze nie ma w Subiekcie. Wołać pod blokadą.
  */
@@ -1185,7 +1198,7 @@ function zajeteWMagazynie_() {
   if (c) return JSON.parse(c);
   var out = [];
   var ss = SpreadsheetApp.openById(id);
-  ["ST_OFI", "ST_INCO"].forEach(function (nazwa) {
+  ["ST_OFI"].forEach(function (nazwa) {
     var sh = ss.getSheetByName(nazwa);
     if (!sh) return;
     var w = sh.getDataRange().getValues();
