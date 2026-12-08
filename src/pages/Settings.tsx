@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,6 +13,7 @@ export default function Settings() {
   const [s, setS] = useState(getSettings());
   const [test, setTest] = useState<{ ok: boolean; msg: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
   const { data: server } = trpc.settings.get.useQuery(undefined, { enabled: !!(s.url && s.token) });
 
   const save = async () => {
@@ -21,6 +23,7 @@ export default function Settings() {
       const r = await api("ping");
       setTest({ ok: true, msg: `Połączono (rola: ${r.rola})` });
       queryClient.invalidateQueries();
+      setTimeout(() => navigate("/"), 800);
     } catch (e) {
       setTest({ ok: false, msg: (e as Error).message });
     } finally {
@@ -31,6 +34,7 @@ export default function Settings() {
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
       <PageHeader title="Ustawienia" />
+      {/* Szare X = klucz jeszcze nie dodany we Właściwościach skryptu */}
       <main className="max-w-lg mx-auto p-4 space-y-4">
         <Card className="bg-white">
           <CardContent className="p-4 space-y-4">
@@ -71,7 +75,7 @@ export default function Settings() {
                   {ok ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <XCircle className="w-4 h-4 text-stone-400" />} {n}
                 </p>
               ))}
-              <p className="text-xs text-stone-500 pt-2">Klucze ustawia się we Właściwościach skryptu, nie w aplikacji.</p>
+              <p className="text-xs text-stone-500 pt-2">Szary X oznacza, że klucz nie jest jeszcze dodany we Właściwościach skryptu (Apps Script → Ustawienia projektu). Rejestracja działa i bez nich, tylko AI nic nie uzupełni.</p>
             </CardContent>
           </Card>
         )}
