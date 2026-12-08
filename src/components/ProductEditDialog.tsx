@@ -16,7 +16,7 @@ import { dictByField, productAttributes, type Dict } from "@/lib/dictionaries";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const empty = {
   name: "", category: "", origin: "", material: "", dimensions: "", weight: "",
-  purchaseCost: "", suggestedPrice: "", quantity: "1", descriptionRaw: "", usp: "", tags: "", location: "", packageNo: "",
+  purchaseCost: "", suggestedPrice: "", quantity: "1", descriptionRaw: "", usp: "", tags: "", location: "", packageNo: "", photoPrompt: "",
   descriptionShort: "", descriptionShop: "", descriptionFb: "", descriptionIg: "",
 };
 type Form = typeof empty;
@@ -208,6 +208,10 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
               <Label>Opis ręczny (Twoje informacje o produkcie)</Label>
               <Textarea className={`mt-1 ${hl("descriptionRaw")}`} rows={3} value={f.descriptionRaw} onChange={set("descriptionRaw")}
                 placeholder="Historia, kto zrobił, jak używać, na co uważać – z tego AI napisze opis do sklepu" />
+            </div>
+            <div>
+              <Label>Wskazówka do zdjęcia</Label>
+              <Input className="mt-1" value={f.photoPrompt} onChange={set("photoPrompt")} placeholder="np. pokaż z bliska kolibra z koralików – AI zrobi zbliżenie przy packshocie" />
             </div>
             <div>
               <Label>Wyróżniki (USP)</Label>

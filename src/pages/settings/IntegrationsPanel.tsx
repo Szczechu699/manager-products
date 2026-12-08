@@ -31,13 +31,13 @@ const SERVICES: Service[] = [
   },
   {
     id: "photoroom", name: "Photoroom – zdjęcia produktów",
-    what: "Packshot (białe tło + cień) i zdjęcia lifestyle (AI rysuje tylko tło). Produkt jest wycinany z Twojego zdjęcia, nie przerysowywany – poza stylem ai. 1 zdjęcie = 1 wywołanie API Plus (ok. 0,10 USD).",
+    what: "Packshot na białym tle (domyślnie lewitacja) i zbliżenia na cechę ze wskazówki. Claude najpierw ogląda zdjęcie: gdy produkt trzyma dłoń, Photoroom wycina sam produkt. Produkt nie jest przerysowywany – poza stylem ai. 1 zdjęcie = 1 wywołanie API Plus (ok. 0,10 USD).",
     keyUrl: "https://app.photoroom.com/api-dashboard",
     fields: [
       { key: "PHOTOROOM_KEY", label: "Klucz API", secret: true, hint: "Do pracy klucz produkcyjny sk_pr_…; sandbox_… jest darmowy, ale daje znak wodny" },
-      { key: "PHOTOROOM_STYL", label: "Styl packshotu", hint: "auto = według kategorii (poniżej); albo na stałe: bialy, lezacy, stojacy, lewitacja, bez_cienia, ai" },
-      { key: "PHOTOROOM_STYLE_KATEGORII", label: "Styl dla kategorii", multiline: true, hint: "Jedna linia: początek ścieżki kategorii = styl. Wygrywa najdłuższy pasujący; * = wszystko inne." },
-      { key: "PHOTOROOM_LIFESTYLE_PROMPTY", label: "Tło lifestyle dla kategorii", multiline: true, hint: "Jedna linia: kategoria = opis tła po angielsku (np. on a linen cloth, soft daylight). * = wszystko inne." },
+      { key: "PHOTOROOM_STYL", label: "Styl packshotu", hint: "lewitacja (domyślnie), auto = według kategorii (poniżej), albo na stałe: bialy, lezacy, stojacy, bez_cienia, ai" },
+      { key: "PHOTOROOM_STYLE_KATEGORII", label: "Styl dla kategorii", multiline: true, hint: "Działa, gdy styl = auto. Jedna linia: początek ścieżki kategorii = styl. Wygrywa najdłuższy pasujący; * = wszystko inne." },
+      { key: "PHOTOROOM_ANALIZA", label: "Analiza zdjęcia przez Claude", hint: "tak (domyślnie) = usuwa dłoń i czyta wskazówkę do zdjęcia; nie = wyłączone. Wymaga klucza Anthropic." },
       { key: "PHOTOROOM_TLO", label: "Kolor tła (HEX)", hint: "FFFFFF = czysta biel (wymóg Google Shopping i Allegro)" },
       { key: "PHOTOROOM_MARGINES", label: "Margines wokół produktu", hint: "Puste = ze stylu (10–15%). 0.1 = 10%" },
       { key: "PHOTOROOM_ROZMIAR", label: "Rozmiar zdjęcia", hint: "2000x2000 = kwadrat do sklepu (zoom w WooCommerce)" },

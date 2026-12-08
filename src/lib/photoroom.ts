@@ -1,6 +1,7 @@
 /** Style zdjęć Photoroom – te same nazwy co STYLE_PHOTOROOM w apps-script/Kod.gs. */
 export const PHOTO_STYLES: { id: string; name: string }[] = [
-  { id: "", name: "Według kategorii (Ustawienia)" },
+  { id: "", name: "Domyślny (Ustawienia)" },
+  { id: "auto", name: "Według kategorii" },
   { id: "bialy", name: "Białe tło, cień AI" },
   { id: "lezacy", name: "Leżący płasko (biżuteria, chusty)" },
   { id: "stojacy", name: "Stojący (ceramika, torby, słoiki)" },

@@ -17,14 +17,14 @@
  *   PHOTOROOM_KEY      klucz Photoroom (packshot, Image Editing API v2) – opcjonalnie
  *   MODEL_TEKST        domyślnie claude-sonnet-5-5
  *   MODEL_TRANSKRYPCJA domyślnie gpt-transcribe (whisper-1 jest wycofywany w lutym 2027)
- *   PHOTOROOM_STYL     styl packshotu: auto (według kategorii, domyślnie) albo jeden ze STYLE_PHOTOROOM
+ *   PHOTOROOM_STYL     styl packshotu: lewitacja (domyślnie), auto (według kategorii) albo inny ze STYLE_PHOTOROOM
  *   PHOTOROOM_STYLE_KATEGORII  linie „początek ścieżki kategorii = styl” (najdłuższy pasujący wygrywa)
  *   PHOTOROOM_TLO      kolor tła packshotu, domyślnie FFFFFF
  *   PHOTOROOM_MARGINES margines wokół produktu (0–0.4), puste = wartość ze stylu
  *   PHOTOROOM_ROZMIAR  rozmiar wyniku, domyślnie 2000x2000 (kwadrat do sklepu)
  *   PHOTOROOM_FORMAT   jpeg (domyślnie, mniejsze pliki) albo png
  *   PHOTOROOM_SWIATLO  brak (domyślnie) albo zachowaj_kolory (AI Relight bez zmiany barw)
- *   PHOTOROOM_LIFESTYLE_PROMPTY  linie „początek ścieżki kategorii = opis tła” dla zdjęć lifestyle
+ *   PHOTOROOM_ANALIZA  tak (domyślnie): Claude ogląda zdjęcie przed Photoroom (dłoń do usunięcia, wskazówka) albo nie
  *   PHOTOROOM_PROMPT   polecenie dla stylu ai (Edit with AI – przerysowuje zdjęcie, 1024 px)
  *
  * Klucze i modele admin może też ustawić w aplikacji: Ustawienia → Integracje.
@@ -39,7 +39,7 @@ var WLASCIWOSCI_Z_APLIKACJI = {
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
   PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
-  PHOTOROOM_LIFESTYLE_PROMPTY: {},
+  PHOTOROOM_ANALIZA: {},
 };
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
@@ -90,7 +90,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "lifestylePhotos"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -102,7 +102,7 @@ var KARTY = {
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, lifestylePhotos: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
@@ -167,7 +167,8 @@ function uzytkownik_(token) {
 var DOMYSLNE_WLASCIWOSCI = {
   MAGAZYN_ARKUSZ_ID: "1L-clqS5X_XRaPDE-1DwayUtK77i09v5Vp7lpaRSxhms", // Magazyn_OneRiver_Nowa_Struktura
   PHOTOROOM_TLO: "FFFFFF",
-  PHOTOROOM_STYL: "auto",
+  PHOTOROOM_STYL: "lewitacja", // decyzja Dariusza 8.12.2026
+  PHOTOROOM_ANALIZA: "tak",
   PHOTOROOM_ROZMIAR: "2000x2000",
   PHOTOROOM_FORMAT: "jpeg",
   PHOTOROOM_SWIATLO: "brak",
@@ -186,17 +187,6 @@ var DOMYSLNE_WLASCIWOSCI = {
     "Zapachy i olejki = stojacy",
     "Wystrój wnętrz i inne = stojacy",
     "* = bialy",
-  ].join("\n"),
-  // Tła dla zdjęć lifestyle (AI rysuje tylko tło, produkt zostaje wycięty z oryginału bez zmian)
-  PHOTOROOM_LIFESTYLE_PROMPTY: [
-    "Biżuteria = lying on a natural undyed linen cloth with a few dried leaves and a small piece of driftwood, soft warm window daylight, shallow depth of field, calm earthy tones",
-    "Odzież = on a rustic light wooden bench against a white lime-plaster wall, soft natural daylight, warm earthy tones, a green plant at the edge of the frame",
-    "Instrumenty etniczne = on a weathered wooden table with a handwoven South American textile behind, warm natural light, calm atmosphere",
-    "Rapé = on a dark natural wooden surface with dried herbs, seeds and a few feathers around, warm soft light, calm ceremonial atmosphere",
-    "Rdzenna Zielarnia = on a dark natural wooden surface with dried herbs and seeds around, warm soft light, calm ceremonial atmosphere",
-    "Kakao ceremonialne = on a rustic wooden table with raw cacao beans and a clay cup nearby, warm morning light, earthy tones",
-    "Wystrój wnętrz i inne = on a light wooden shelf in a bright cozy living room with plants, soft daylight, warm neutral tones",
-    "* = on a natural light wooden surface, soft warm daylight, neutral earthy background, minimal props",
   ].join("\n"),
   // Prompt Mateusza dopracowany pod Edit with AI: najważniejsze, żeby AI nie zmieniało samego produktu (rękodzieło)
   PHOTOROOM_PROMPT: "Turn this photo into a professional e-commerce studio packshot. Keep the product exactly as it is: " +
@@ -301,6 +291,7 @@ var AKCJE = {
         marginPercent: marza_(m.purchaseCost, m.suggestedPrice), quantity: m.quantity || 1,
         descriptionRaw: m.descriptionRaw || "", descriptionShop: "", descriptionFb: "", descriptionIg: "", usp: "",
         attributes: m.attributes || {}, tags: m.tags || "", location: m.location || "", packageNo: m.packageNo || "",
+        photoPrompt: m.photoPrompt || "", detailPhotos: [],
         rawPhotos: [], packshotId: "", driveFolderId: "", voiceNoteId: "", transcription: "",
         status: "zarejestrowany", needsReview: false, reviewFields: [], aiError: "",
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
@@ -340,7 +331,8 @@ var AKCJE = {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     var pola = ["name", "category", "origin", "dimensions", "material", "descriptionRaw", "usp",
-      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags", "location", "packageNo", "descriptionShort"];
+      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags", "location", "packageNo", "descriptionShort", "photoPrompt"];
+    if (d.photoPrompt !== undefined) upewnijKolumne_("PRODUKTY", "photoPrompt");
     var zm = {};
     pola.forEach(function (k) { if (d[k] !== undefined && d[k] !== null) zm[k] = d[k]; });
     if (d.attributes && typeof d.attributes === "object") {
@@ -435,52 +427,49 @@ var AKCJE = {
     return zm;
   },
 
-  /** Packshot z wybranego zdjęcia (domyślnie pierwszego) – Photoroom, zapis w folderze produktu. */
+  /**
+   * Packshot z wybranego zdjęcia (domyślnie pierwszego) – Photoroom, zapis w folderze produktu.
+   * Gdy wskazówka do zdjęcia (photoPrompt) wskazuje cechę, robi też zbliżenie na nią.
+   */
   "products.packshot": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza Photoroom – Ustawienia → Integracje");
     var zrodlo = d.photoId || (p.rawPhotos || [])[0];
     if (!zrodlo) throw new Error("Produkt nie ma zdjęć");
-    var folder = folderDlaProduktu_(p);
-    var wynik = packshot_(DriveApp.getFileById(zrodlo).getBlob(), p.category, d.style);
-    var png = wynik.blob.setName(p.productId + "_PACKSHOT" + (p.packshotId ? "_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "HHmmss") : "") + wynik.rozszerzenie);
-    var plik = folder.createFile(png);
-    try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
-    zmien_("PRODUKTY", p.id, { packshotId: plik.getId(), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
-    loguj_(u, "packshot " + wynik.styl, "PRODUKTY", p.id, zrodlo);
-    return { packshotId: plik.getId(), style: wynik.styl };
+    var wynik = zrobZdjeciaProduktu_(p, zrodlo, d.style, true);
+    loguj_(u, "packshot " + wynik.styl, "PRODUKTY", p.id, zrodlo + (wynik.analiza ? " · " + JSON.stringify(wynik.analiza) : ""));
+    return { packshotId: wynik.packshotId, detailId: wynik.detailId, style: wynik.styl, analysis: wynik.analiza, warning: wynik.ostrzezenie };
   },
 
-  /**
-   * Zdjęcie lifestyle z wybranego zdjęcia: produkt wycięty z oryginału (bez przerysowania),
-   * AI dorysowuje tylko tło według opisu dla kategorii (albo d.prompt). Wynik: <Symbol>_LIFESTYLE_nn.
-   */
-  "products.lifestyle": function (d, u) {
+  /** Zbliżenie na cechę z wybranego zdjęcia: kadr z oryginału, nic nie jest generowane. d.focus = co pokazać (po polsku). */
+  "products.detail": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza Photoroom – Ustawienia → Integracje");
     var zrodlo = d.photoId || (p.rawPhotos || [])[0];
     if (!zrodlo) throw new Error("Produkt nie ma zdjęć");
-    upewnijKolumne_("PRODUKTY", "lifestylePhotos");
-    var folder = folderDlaProduktu_(p);
-    var wynik = packshot_(DriveApp.getFileById(zrodlo).getBlob(), p.category, "lifestyle", d.prompt);
-    var lista = p.lifestylePhotos || [];
-    var plik = folder.createFile(wynik.blob.setName(p.productId + "_LIFESTYLE_" + ("0" + (lista.length + 1)).slice(-2) + wynik.rozszerzenie));
-    try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
-    zmien_("PRODUKTY", p.id, { lifestylePhotos: lista.concat([plik.getId()]), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
-    loguj_(u, "lifestyle", "PRODUKTY", p.id, zrodlo);
-    return { fileId: plik.getId(), prompt: wynik.prompt };
+    var blob = DriveApp.getFileById(zrodlo).getBlob();
+    var focus = "";
+    var wskazowka = d.focus || p.photoPrompt;
+    if (wskazowka) {
+      var an = analizaZdjecia_(blob, p, wskazowka);
+      focus = an && an.focus;
+    }
+    if (!focus) throw new Error("Napisz, na czym ma się skupić zbliżenie (np. „koliber z koralików”)");
+    var plik = zapiszDetal_(p, zblizenie_(blob, focus));
+    loguj_(u, "zbliżenie", "PRODUKTY", p.id, focus);
+    return { fileId: plik.getId(), focus: focus };
   },
 
-  /** Usuwa zdjęcie lifestyle z produktu (plik idzie do kosza). */
-  "products.removeLifestyle": function (d, u) {
+  /** Usuwa zbliżenie z produktu (plik idzie do kosza). */
+  "products.removeDetail": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
-    var lista = (p.lifestylePhotos || []).filter(function (f) { return f !== d.fileId; });
+    var lista = (p.detailPhotos || []).filter(function (f) { return f !== d.fileId; });
     try { DriveApp.getFileById(d.fileId).setTrashed(true); } catch (e) { /* */ }
-    zmien_("PRODUKTY", p.id, { lifestylePhotos: lista, updatedAt: new Date().toISOString() });
-    loguj_(u, "usunięto lifestyle", "PRODUKTY", p.id, d.fileId);
+    zmien_("PRODUKTY", p.id, { detailPhotos: lista, updatedAt: new Date().toISOString() });
+    loguj_(u, "usunięto zbliżenie", "PRODUKTY", p.id, d.fileId);
     return { ok: true };
   },
 
@@ -895,7 +884,7 @@ var AKCJE = {
       defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "według stylu",
         PHOTOROOM_STYL: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYL, PHOTOROOM_STYLE_KATEGORII: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYLE_KATEGORII,
         PHOTOROOM_ROZMIAR: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ROZMIAR, PHOTOROOM_FORMAT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_FORMAT,
-        PHOTOROOM_SWIATLO: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_SWIATLO, PHOTOROOM_LIFESTYLE_PROMPTY: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_LIFESTYLE_PROMPTY,
+        PHOTOROOM_SWIATLO: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_SWIATLO, PHOTOROOM_ANALIZA: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ANALIZA,
         PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT },
       photoroomStyles: Object.keys(STYLE_PHOTOROOM).map(function (k) { return { id: k, name: STYLE_PHOTOROOM[k].nazwa }; }),
       lastSymbol: parseInt(props.getProperty("OSTATNI_SYMBOL") || "0", 10),
@@ -945,7 +934,8 @@ var TESTY_ = {
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza PHOTOROOM_KEY");
     var p = czytaj_("PRODUKTY").filter(function (x) { return (x.rawPhotos || []).length; }).pop();
     if (!p) return "Klucz zapisany. Nie ma jeszcze zdjęć do testu – sprawdzi się przy pierwszym produkcie.";
-    var wynik = packshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob(), p.category);
+    var blobT = DriveApp.getFileById(p.rawPhotos[0]).getBlob();
+    var wynik = packshot_(blobT, p.category, null, analizaZdjecia_(blobT, p, p.photoPrompt));
     var blob = wynik.blob.setName(p.productId + "_PACKSHOT_TEST" + wynik.rozszerzenie);
     var plik = folderDlaProduktu_(p).createFile(blob);
     var tryb = "„" + STYLE_PHOTOROOM[wynik.styl].nazwa + "”";
@@ -1523,12 +1513,10 @@ function przetworzProdukt_(id, kto) {
   // 4. Packshot
   if (!p.packshotId && wlasciwosc_("PHOTOROOM_KEY") && (p.rawPhotos || []).length) {
     try {
-      var zdj = DriveApp.getFileById(p.rawPhotos[0]);
-      var wyn = packshot_(zdj.getBlob(), nowy.category);
-      var png = wyn.blob.setName(p.productId + "_PACKSHOT" + wyn.rozszerzenie);
-      var plik = DriveApp.getFolderById(p.driveFolderId).createFile(png);
-      try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e2) { /* */ }
-      zm.packshotId = plik.getId();
+      var wyn = zrobZdjeciaProduktu_(nowy, p.rawPhotos[0], null, false);
+      zm.packshotId = wyn.packshotId;
+      if (wyn.detailId) zm.detailPhotos = (p.detailPhotos || []).concat([wyn.detailId]);
+      if (wyn.ostrzezenie) bledy.push("zdjęcie: " + wyn.ostrzezenie);
     } catch (e) { bledy.push("packshot: " + e.message); }
   }
 
@@ -1662,7 +1650,6 @@ var STYLE_PHOTOROOM = {
     cien: { "shadow.subjectPoseOverride": "upright", "shadow.softnessOverride": "0.5", "shadow.intensityOverride": "0.55", "shadow.spreadOverride": "medium", "shadow.directionOverride": "behind" } },
   lewitacja: { nazwa: "Lewitacja – produkt unosi się nad cieniem (styl Mateusza)", margines: "0.15", staryCien: "ai.floating" },
   bez_cienia: { nazwa: "Białe tło bez cienia", margines: "0.1" },
-  lifestyle: { nazwa: "Lifestyle – AI tło według kategorii, produkt bez zmian", margines: "0.2", lifestyle: true },
   ai: { nazwa: "Edit with AI według promptu (przerysowuje produkt, 1024 px)", ai: true },
 };
 
@@ -1693,18 +1680,19 @@ function stylDlaProduktu_(kategoria, wymuszony) {
   var styl = String(wlasciwosc_("PHOTOROOM_STYL") || "auto").trim();
   if (styl !== "auto" && STYLE_PHOTOROOM[styl]) return styl;
   var zKat = dlaKategorii_(wlasciwosc_("PHOTOROOM_STYLE_KATEGORII"), kategoria);
-  return zKat && STYLE_PHOTOROOM[zKat] && !STYLE_PHOTOROOM[zKat].lifestyle ? zKat : "bialy";
+  return zKat && STYLE_PHOTOROOM[zKat] ? zKat : "bialy";
 }
 
 /** Parametry i nagłówki zapytania dla stylu. */
-function parametryPhotoroom_(styl, kategoria, prompt) {
+function parametryPhotoroom_(styl, kategoria, analiza) {
   var s = STYLE_PHOTOROOM[styl];
   var naglowki = { "x-api-key": wlasciwosc_("PHOTOROOM_KEY") };
   var format = String(wlasciwosc_("PHOTOROOM_FORMAT") || "jpeg").toLowerCase() === "png" ? "png" : "jpeg";
   if (s.ai) {
     return { naglowki: naglowki, format: "png", p: {
       removeBackground: "false", referenceBox: "originalImage",
-      "editWithAI.mode": "ai.auto", "editWithAI.prompt": prompt || wlasciwosc_("PHOTOROOM_PROMPT"), "editWithAI.seed": "42",
+      "editWithAI.mode": "ai.auto", "editWithAI.seed": "42",
+      "editWithAI.prompt": wlasciwosc_("PHOTOROOM_PROMPT") + (analiza && analiza.hand ? " Remove the hand and fingers completely; show only the product." : ""),
     } };
   }
   var props = PropertiesService.getScriptProperties();
@@ -1715,12 +1703,12 @@ function parametryPhotoroom_(styl, kategoria, prompt) {
     "export.format": format,
   };
   naglowki["pr-hd-background-removal"] = "auto"; // ostrzejsze krawędzie (frędzle, pióra, koraliki)
-  if (s.lifestyle) {
-    p["background.prompt"] = prompt || dlaKategorii_(wlasciwosc_("PHOTOROOM_LIFESTYLE_PROMPTY"), kategoria) ||
-      "on a natural light wooden surface, soft warm daylight, neutral earthy background";
-    p["background.seed"] = "42";
-    naglowki["pr-ai-background-model-version"] = "background-studio-beta-2025-03-17";
-  } else {
+  // Dłoń albo inne rzeczy na zdjęciu: tnij tylko sam produkt (piksele produktu bez zmian)
+  if (analiza && (analiza.hand || analiza.remove)) {
+    p["segmentation.prompt"] = analiza.keep || "product";
+    p["segmentation.negativePrompt"] = analiza.remove || "hand, finger, arm";
+  }
+  {
     p["background.color"] = String(wlasciwosc_("PHOTOROOM_TLO") || "FFFFFF").replace("#", "");
     if (s.cien) {
       naglowki["pr-ai-shadows-model-version"] = "2026-04-15";
@@ -1734,11 +1722,24 @@ function parametryPhotoroom_(styl, kategoria, prompt) {
   return { naglowki: naglowki, format: format, p: p };
 }
 
-/** Obróbka zdjęcia w Photoroom. Zwraca { blob, rozszerzenie, styl, prompt }. */
-function packshot_(blob, kategoria, wymuszonyStyl, prompt) {
+/** Obróbka zdjęcia w Photoroom. analiza = wynik analizaZdjecia_ albo null. Zwraca { blob, rozszerzenie, styl }. */
+function packshot_(blob, kategoria, wymuszonyStyl, analiza) {
   var styl = stylDlaProduktu_(kategoria, wymuszonyStyl);
-  var z = parametryPhotoroom_(styl, kategoria, prompt);
+  var z = parametryPhotoroom_(styl, kategoria, analiza);
   z.p.imageFile = blob;
+  return { blob: wyslijDoPhotoroom_(z, styl), rozszerzenie: z.format === "png" ? ".png" : ".jpg", styl: styl };
+}
+
+/** Zbliżenie na element (smart crop z oryginału – nic nie jest generowane ani przerysowane). */
+function zblizenie_(blob, focus) {
+  var z = { naglowki: { "x-api-key": wlasciwosc_("PHOTOROOM_KEY") }, format: "jpeg", p: {
+    removeBackground: "false", outputSize: wlasciwosc_("PHOTOROOM_ROZMIAR") || "2000x2000", padding: "8%",
+    "segmentation.prompt": focus, "export.format": "jpeg", imageFile: blob,
+  } };
+  return wyslijDoPhotoroom_(z, "zbliżenie");
+}
+
+function wyslijDoPhotoroom_(z, styl) {
   var r = UrlFetchApp.fetch("https://image-api.photoroom.com/v2/edit", {
     method: "post", muteHttpExceptions: true, headers: z.naglowki, payload: z.p,
   });
@@ -1746,7 +1747,79 @@ function packshot_(blob, kategoria, wymuszonyStyl, prompt) {
   if (kod === 402) throw new Error("Photoroom 402: brak zdjęć w puli API albo plan nie obejmuje /v2/edit (potrzebny plan API Plus). " + r.getContentText().slice(0, 150));
   if (kod === 401 || kod === 403) throw new Error("Photoroom " + kod + ": zły klucz albo klucz bez dostępu do Image Editing API. " + r.getContentText().slice(0, 150));
   if (kod !== 200) throw new Error("Photoroom " + kod + " (styl " + styl + "): " + r.getContentText().slice(0, 200));
-  return { blob: r.getBlob(), rozszerzenie: z.format === "png" ? ".png" : ".jpg", styl: styl, prompt: z.p["background.prompt"] || z.p["editWithAI.prompt"] || "" };
+  return r.getBlob();
+}
+
+/**
+ * Claude ogląda zdjęcie przed Photoroom: czy produkt trzyma dłoń (wtedy wycinamy sam produkt),
+ * co jeszcze nie jest produktem i – według wskazówki z rejestracji – na jakiej cesze zrobić zbliżenie.
+ * Zwraca { keep, remove, hand, covered, focus } albo null (brak klucza, analiza wyłączona, za duże zdjęcie).
+ */
+function analizaZdjecia_(blob, p, wskazowka) {
+  var ka = wlasciwosc_("ANTHROPIC_KEY");
+  if (!ka || String(wlasciwosc_("PHOTOROOM_ANALIZA")).toLowerCase() === "nie") return null;
+  var bajty = blob.getBytes();
+  if (bajty.length > 4.5 * 1024 * 1024) return null; // limit API; aplikacja i tak zmniejsza zdjęcia
+  var typ = blob.getContentType();
+  if (["image/jpeg", "image/png", "image/webp", "image/gif"].indexOf(typ) < 0) typ = "image/jpeg";
+  var polecenie = "You prepare a photo for an e-commerce packshot. The product is a handmade item from South America" +
+    (p.name ? ": " + p.name : "") + (p.category ? " (category: " + p.category + ")" : "") + ".\n" +
+    (wskazowka ? "Hint from the shop owner (Polish): \"" + wskazowka + "\"\n" : "") +
+    "Look at the photo and return ONLY JSON:\n" +
+    "{\"keep\": short English singular noun phrase naming ONLY the product to keep (e.g. \"beaded bracelet\"); several pieces of one product comma separated (\"earring, earring hook\"),\n" +
+    " \"remove\": comma separated singular English nouns of visible things that are NOT the product and touch or overlap it (e.g. \"hand, finger, arm, sleeve, box\"), empty string if none,\n" +
+    " \"hand\": true if a human hand or fingers hold or touch the product,\n" +
+    " \"covered\": true if fingers or other objects hide part of the product,\n" +
+    " \"focus\": only if the owner's hint asks to show a feature: short English singular noun phrase of that exact visible element (e.g. \"beaded hummingbird pendant\"), otherwise empty string}";
+  try {
+    var r = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", {
+      method: "post", contentType: "application/json", muteHttpExceptions: true,
+      headers: { "x-api-key": ka, "anthropic-version": "2023-06-01" },
+      payload: JSON.stringify({
+        model: wlasciwosc_("MODEL_TEKST") || "claude-sonnet-5-5", max_tokens: 300,
+        messages: [{ role: "user", content: [
+          { type: "image", source: { type: "base64", media_type: typ, data: Utilities.base64Encode(bajty) } },
+          { type: "text", text: polecenie },
+        ] }],
+      }),
+    });
+    if (r.getResponseCode() !== 200) return null;
+    var o = parsujJson_(JSON.parse(r.getContentText()).content.map(function (c) { return c.text || ""; }).join(""));
+    return { keep: String(o.keep || ""), remove: String(o.remove || ""), hand: !!o.hand, covered: !!o.covered, focus: String(o.focus || "") };
+  } catch (e) {
+    return null; // analiza tylko pomaga – bez niej robimy zwykły packshot
+  }
+}
+
+/** Packshot (+ zbliżenie, gdy wskazówka wskazuje cechę). zapisz = od razu zapisz w arkuszu. */
+function zrobZdjeciaProduktu_(p, zrodlo, styl, zapisz) {
+  var blob = DriveApp.getFileById(zrodlo).getBlob();
+  var analiza = analizaZdjecia_(blob, p, p.photoPrompt);
+  var wynik = packshot_(blob, p.category, styl, analiza);
+  var folder = zapisz || !p.driveFolderId ? folderDlaProduktu_(p) : DriveApp.getFolderById(p.driveFolderId);
+  var plik = folder.createFile(wynik.blob.setName(p.productId + "_PACKSHOT" +
+    (p.packshotId ? "_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "HHmmss") : "") + wynik.rozszerzenie));
+  try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
+  var detalId = "";
+  if (analiza && analiza.focus) {
+    try { detalId = zapiszDetal_(p, zblizenie_(blob, analiza.focus), folder, zapisz).getId(); } catch (e) { /* zbliżenie nie blokuje packshotu */ }
+  }
+  if (zapisz) zmien_("PRODUKTY", p.id, { packshotId: plik.getId(), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
+  return {
+    packshotId: plik.getId(), detailId: detalId, styl: wynik.styl, analiza: analiza,
+    ostrzezenie: analiza && analiza.covered ? "palce albo coś innego zasłania część produktu – ten fragment może być niepełny; lepiej trzymać produkt za brzeg lub zapięcie" : "",
+  };
+}
+
+/** Zapisuje zbliżenie jako <Symbol>_DETAL_nn.jpg; aktualizuj = dopisz do detailPhotos w arkuszu. */
+function zapiszDetal_(p, blob, folder, aktualizuj) {
+  upewnijKolumne_("PRODUKTY", "detailPhotos");
+  folder = folder || folderDlaProduktu_(p);
+  var lista = p.detailPhotos || [];
+  var plik = folder.createFile(blob.setName(p.productId + "_DETAL_" + ("0" + (lista.length + 1)).slice(-2) + ".jpg"));
+  try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
+  if (aktualizuj !== false) zmien_("PRODUKTY", p.id, { detailPhotos: lista.concat([plik.getId()]), updatedAt: new Date().toISOString() });
+  return plik;
 }
 
 /** Dopisuje brakującą kolumnę w karcie (żeby nowe pola działały bez ponownego `instaluj`). */

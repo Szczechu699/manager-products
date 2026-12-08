@@ -17,7 +17,7 @@ const html = (t: string) =>
 export function productImages(p: any): string[] {
   return [
     ...(p.packshotId ? [publicImageUrl(p.packshotId)] : []),
-    ...(p.lifestylePhotos || []).map(publicImageUrl),
+    ...(p.detailPhotos || []).map(publicImageUrl),
     ...(p.rawPhotos || []).map(publicImageUrl),
     ...(p.imageUrls || []),
   ];

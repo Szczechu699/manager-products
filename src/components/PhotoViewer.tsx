@@ -5,9 +5,9 @@ import { driveLink, driveThumb } from "@/lib/api";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface Photo { src: string; full: string; href: string }
 
-/** Wszystkie zdjęcia produktu: packshot, lifestyle, zdjęcia z rejestracji, zdjęcia ze sklepu. */
+/** Wszystkie zdjęcia produktu: packshot, zbliżenia, zdjęcia z rejestracji, zdjęcia ze sklepu. */
 export function productPhotos(p: any): Photo[] {
-  const drive = [p.packshotId, ...(p.lifestylePhotos || []), ...(p.rawPhotos || [])].filter(Boolean).map((id: string) => ({
+  const drive = [p.packshotId, ...(p.detailPhotos || []), ...(p.rawPhotos || [])].filter(Boolean).map((id: string) => ({
     src: driveThumb(id, 200), full: driveThumb(id, 1600), href: driveLink(id),
   }));
   const urls = (p.imageUrls || []).map((u: string) => ({ src: u, full: u, href: u }));
