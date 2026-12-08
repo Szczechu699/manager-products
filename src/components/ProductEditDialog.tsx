@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import CategoryPicker from "@/components/CategoryPicker";
 import AttributeFields from "@/components/AttributeFields";
+import PhotosAndSymbol from "@/components/PhotosAndSymbol";
 import { trpc } from "@/providers/trpc";
 import { api } from "@/lib/api";
 import { blobToBase64 } from "@/lib/image";
@@ -129,6 +130,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
           <DialogTitle>{title}{product?.productId ? ` · ${product.productId}` : ""}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 mt-1">
+          {product?.id && <PhotosAndSymbol id={product.id} />}
           {/* Głos / tekst → pola */}
           <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2">
             <p className="text-sm font-medium flex items-center gap-1"><Wand2 className="w-4 h-4" /> Uzupełnij z głosu albo tekstu</p>
