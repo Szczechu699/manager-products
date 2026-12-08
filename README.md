@@ -11,7 +11,7 @@ Budowa jak w OneRiver Finanse:
 | Aplikacja (React + Vite, PWA) | GitHub Pages, ten katalog |
 | API | Google Apps Script – `apps-script/Kod.gs` |
 | Baza | Arkusz Google „Manager Products” (karty DOSTAWY, PRODUKTY, KODY_GS1, ZGLOSZENIA, USTAWIENIA, LOG) |
-| Pliki | Dysk Google: `Manager Products – pliki/Dostawy/D<id> <nazwa> (<podmiot>)/<Symbol> <nazwa>/` |
+| Pliki | Dysk Google: `Manager Products – pliki/Katalog produktów/<Kategoria główna>/<Kategoria>/<Podkategoria>/<Symbol> <nazwa>/` (zmiana kategorii lub nazwy przenosi folder) |
 | AI | Whisper (transkrypcja), Claude (dane i opisy), Photoroom (packshot) – klucze tylko we Właściwościach skryptu |
 
 ## Kody

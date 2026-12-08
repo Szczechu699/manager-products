@@ -50,7 +50,9 @@ export default function CategoriesEditor({ admin }: { admin: boolean }) {
 
   const remove = (row: Row) => {
     const n = usesDeep(row.sciezka);
-    if (!confirm(n ? `${n} produktów ma tę kategorię (lub podkategorię). Zostanie im stara nazwa. Lepiej ją ukryć (oko). Usunąć mimo to?` : `Usunąć „${row.sciezka}” z podkategoriami?`)) return;
+    if (!confirm(n
+      ? `${n} produktów ma tę kategorię (lub podkategorię). Po zapisaniu stracą kategorię, ich foldery przejdą do „_Bez kategorii”, a folder kategorii trafi do kosza Dysku. Jeśli chcesz tylko schować kategorię, użyj oka. Usunąć?`
+      : `Usunąć „${row.sciezka}” z podkategoriami? Folder na Dysku trafi do kosza.`)) return;
     change((rs) => rs.filter((r) => r.sciezka !== row.sciezka && !r.sciezka.startsWith(row.sciezka + " > ")));
   };
 
@@ -78,7 +80,9 @@ export default function CategoriesEditor({ admin }: { admin: boolean }) {
     const renames = rows.filter((r) => r.orig && r.orig !== norm(r.sciezka)).map((r) => ({ from: r.orig, to: norm(r.sciezka) }));
     const res = await save.mutateAsync({ items: rows.map((r) => ({ sciezka: norm(r.sciezka), aktywna: r.aktywna })), renames });
     setDirty(false);
-    setMsg(`Zapisano ${res.saved} kategorii${res.productsMoved ? `, zmieniono kategorię w ${res.productsMoved} produktach` : ""}.`);
+    const fo = res.folders || {};
+    setMsg(`Zapisano ${res.saved} kategorii${res.productsMoved ? `, zmieniono kategorię w ${res.productsMoved} produktach` : ""}` +
+      `${fo.created ? `, nowe foldery: ${fo.created}` : ""}${fo.deleted ? `, foldery w koszu: ${fo.deleted}` : ""}${fo.uncategorized ? `, produktów bez kategorii: ${fo.uncategorized}` : ""}.`);
     refetch();
   };
 
@@ -87,8 +91,8 @@ export default function CategoriesEditor({ admin }: { admin: boolean }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-stone-600">
-        Drzewo kategorii jak w WordPressie. Zmień nazwę wprost w polu – podkategorie i produkty przejdą na nową nazwę po zapisaniu.
-        Oko ukrywa kategorię w listach wyboru.
+        Drzewo kategorii jak w WordPressie – to samo drzewo folderów jest na Dysku w „Katalog produktów”. Zmień nazwę wprost w polu:
+        po zapisaniu zmienią się produkty i foldery. Nowa kategoria = nowy folder, usunięta = folder do kosza. Oko tylko ukrywa kategorię w listach wyboru.
       </p>
       <div className="flex flex-wrap gap-2">
         <Input className="bg-white flex-1 min-w-40" placeholder="Szukaj kategorii" value={filter} onChange={(e) => setFilter(e.target.value)} />
