@@ -17,24 +17,29 @@
  *   PHOTOROOM_KEY      klucz Photoroom (packshot, Image Editing API v2) – opcjonalnie
  *   MODEL_TEKST        domyślnie claude-sonnet-5-5
  *   MODEL_TRANSKRYPCJA domyślnie gpt-transcribe (whisper-1 jest wycofywany w lutym 2027)
+ *   PHOTOROOM_STYL     styl packshotu: auto (według kategorii, domyślnie) albo jeden ze STYLE_PHOTOROOM
+ *   PHOTOROOM_STYLE_KATEGORII  linie „początek ścieżki kategorii = styl” (najdłuższy pasujący wygrywa)
  *   PHOTOROOM_TLO      kolor tła packshotu, domyślnie FFFFFF
- *   PHOTOROOM_MARGINES margines wokół produktu (0–0.4), domyślnie 0.1
- *   PHOTOROOM_CIEN     cień: ai.floating (domyślnie, lewitacja), ai.soft, ai.hard, brak
- *   PHOTOROOM_TRYB     packshot (domyślnie: usunięcie tła + tło + cień, produkt bez zmian)
- *                      albo ai (Edit with AI według PHOTOROOM_PROMPT)
- *   PHOTOROOM_PROMPT   polecenie dla trybu ai (domyślne w DOMYSLNE_WLASCIWOSCI)
+ *   PHOTOROOM_MARGINES margines wokół produktu (0–0.4), puste = wartość ze stylu
+ *   PHOTOROOM_ROZMIAR  rozmiar wyniku, domyślnie 2000x2000 (kwadrat do sklepu)
+ *   PHOTOROOM_FORMAT   jpeg (domyślnie, mniejsze pliki) albo png
+ *   PHOTOROOM_SWIATLO  brak (domyślnie) albo zachowaj_kolory (AI Relight bez zmiany barw)
+ *   PHOTOROOM_LIFESTYLE_PROMPTY  linie „początek ścieżki kategorii = opis tła” dla zdjęć lifestyle
+ *   PHOTOROOM_PROMPT   polecenie dla stylu ai (Edit with AI – przerysowuje zdjęcie, 1024 px)
  *
  * Klucze i modele admin może też ustawić w aplikacji: Ustawienia → Integracje.
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.4.2"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.5.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
   OPENAI_KEY: { tajny: true }, ANTHROPIC_KEY: { tajny: true }, PHOTOROOM_KEY: { tajny: true },
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
+  PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
+  PHOTOROOM_LIFESTYLE_PROMPTY: {},
 };
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
@@ -85,7 +90,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "lifestylePhotos"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -97,7 +102,7 @@ var KARTY = {
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, lifestylePhotos: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
@@ -162,9 +167,37 @@ function uzytkownik_(token) {
 var DOMYSLNE_WLASCIWOSCI = {
   MAGAZYN_ARKUSZ_ID: "1L-clqS5X_XRaPDE-1DwayUtK77i09v5Vp7lpaRSxhms", // Magazyn_OneRiver_Nowa_Struktura
   PHOTOROOM_TLO: "FFFFFF",
-  PHOTOROOM_MARGINES: "0.1",
-  PHOTOROOM_CIEN: "ai.floating",
-  PHOTOROOM_TRYB: "packshot",
+  PHOTOROOM_STYL: "auto",
+  PHOTOROOM_ROZMIAR: "2000x2000",
+  PHOTOROOM_FORMAT: "jpeg",
+  PHOTOROOM_SWIATLO: "brak",
+  // Który styl dla której kategorii (początek ścieżki = styl). Najdłuższy pasujący początek wygrywa.
+  PHOTOROOM_STYLE_KATEGORII: [
+    "Biżuteria = lezacy",
+    "Odzież = lezacy",
+    "Odzież > Dodatki odzieżowe > TORBY = stojacy",
+    "Odzież > Dodatki odzieżowe > Kapelusze = stojacy",
+    "Odzież > Dodatki odzieżowe > Czapki = stojacy",
+    "Instrumenty etniczne = stojacy",
+    "Rapé = stojacy",
+    "Kakao ceremonialne = stojacy",
+    "Chilcuague = stojacy",
+    "Rdzenna Zielarnia = stojacy",
+    "Zapachy i olejki = stojacy",
+    "Wystrój wnętrz i inne = stojacy",
+    "* = bialy",
+  ].join("\n"),
+  // Tła dla zdjęć lifestyle (AI rysuje tylko tło, produkt zostaje wycięty z oryginału bez zmian)
+  PHOTOROOM_LIFESTYLE_PROMPTY: [
+    "Biżuteria = lying on a natural undyed linen cloth with a few dried leaves and a small piece of driftwood, soft warm window daylight, shallow depth of field, calm earthy tones",
+    "Odzież = on a rustic light wooden bench against a white lime-plaster wall, soft natural daylight, warm earthy tones, a green plant at the edge of the frame",
+    "Instrumenty etniczne = on a weathered wooden table with a handwoven South American textile behind, warm natural light, calm atmosphere",
+    "Rapé = on a dark natural wooden surface with dried herbs, seeds and a few feathers around, warm soft light, calm ceremonial atmosphere",
+    "Rdzenna Zielarnia = on a dark natural wooden surface with dried herbs and seeds around, warm soft light, calm ceremonial atmosphere",
+    "Kakao ceremonialne = on a rustic wooden table with raw cacao beans and a clay cup nearby, warm morning light, earthy tones",
+    "Wystrój wnętrz i inne = on a light wooden shelf in a bright cozy living room with plants, soft daylight, warm neutral tones",
+    "* = on a natural light wooden surface, soft warm daylight, neutral earthy background, minimal props",
+  ].join("\n"),
   // Prompt Mateusza dopracowany pod Edit with AI: najważniejsze, żeby AI nie zmieniało samego produktu (rękodzieło)
   PHOTOROOM_PROMPT: "Turn this photo into a professional e-commerce studio packshot. Keep the product exactly as it is: " +
     "same shape, proportions, colors, materials, textures, patterns and small details; do not add, remove or redraw anything on the product. " +
@@ -410,12 +443,45 @@ var AKCJE = {
     var zrodlo = d.photoId || (p.rawPhotos || [])[0];
     if (!zrodlo) throw new Error("Produkt nie ma zdjęć");
     var folder = folderDlaProduktu_(p);
-    var png = packshot_(DriveApp.getFileById(zrodlo).getBlob()).setName(p.productId + "_PACKSHOT" + (p.packshotId ? "_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "HHmmss") : "") + ".png");
+    var wynik = packshot_(DriveApp.getFileById(zrodlo).getBlob(), p.category, d.style);
+    var png = wynik.blob.setName(p.productId + "_PACKSHOT" + (p.packshotId ? "_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "HHmmss") : "") + wynik.rozszerzenie);
     var plik = folder.createFile(png);
     try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
     zmien_("PRODUKTY", p.id, { packshotId: plik.getId(), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
-    loguj_(u, "packshot", "PRODUKTY", p.id, zrodlo);
-    return { packshotId: plik.getId() };
+    loguj_(u, "packshot " + wynik.styl, "PRODUKTY", p.id, zrodlo);
+    return { packshotId: plik.getId(), style: wynik.styl };
+  },
+
+  /**
+   * Zdjęcie lifestyle z wybranego zdjęcia: produkt wycięty z oryginału (bez przerysowania),
+   * AI dorysowuje tylko tło według opisu dla kategorii (albo d.prompt). Wynik: <Symbol>_LIFESTYLE_nn.
+   */
+  "products.lifestyle": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza Photoroom – Ustawienia → Integracje");
+    var zrodlo = d.photoId || (p.rawPhotos || [])[0];
+    if (!zrodlo) throw new Error("Produkt nie ma zdjęć");
+    upewnijKolumne_("PRODUKTY", "lifestylePhotos");
+    var folder = folderDlaProduktu_(p);
+    var wynik = packshot_(DriveApp.getFileById(zrodlo).getBlob(), p.category, "lifestyle", d.prompt);
+    var lista = p.lifestylePhotos || [];
+    var plik = folder.createFile(wynik.blob.setName(p.productId + "_LIFESTYLE_" + ("0" + (lista.length + 1)).slice(-2) + wynik.rozszerzenie));
+    try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
+    zmien_("PRODUKTY", p.id, { lifestylePhotos: lista.concat([plik.getId()]), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
+    loguj_(u, "lifestyle", "PRODUKTY", p.id, zrodlo);
+    return { fileId: plik.getId(), prompt: wynik.prompt };
+  },
+
+  /** Usuwa zdjęcie lifestyle z produktu (plik idzie do kosza). */
+  "products.removeLifestyle": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    var lista = (p.lifestylePhotos || []).filter(function (f) { return f !== d.fileId; });
+    try { DriveApp.getFileById(d.fileId).setTrashed(true); } catch (e) { /* */ }
+    zmien_("PRODUKTY", p.id, { lifestylePhotos: lista, updatedAt: new Date().toISOString() });
+    loguj_(u, "usunięto lifestyle", "PRODUKTY", p.id, d.fileId);
+    return { ok: true };
   },
 
   /** Porządkuje foldery wszystkich produktów według kategorii (np. po zmianie struktury). Można uruchamiać kilka razy. */
@@ -826,8 +892,12 @@ var AKCJE = {
     if (false) linki.magazyn = "https://docs.google.com/spreadsheets/d/" + o.MAGAZYN_ARKUSZ_ID + "/edit";
     return {
       values: o, links: linki,
-      defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "0.1",
-        PHOTOROOM_CIEN: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_CIEN, PHOTOROOM_TRYB: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_TRYB, PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT },
+      defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "według stylu",
+        PHOTOROOM_STYL: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYL, PHOTOROOM_STYLE_KATEGORII: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYLE_KATEGORII,
+        PHOTOROOM_ROZMIAR: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ROZMIAR, PHOTOROOM_FORMAT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_FORMAT,
+        PHOTOROOM_SWIATLO: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_SWIATLO, PHOTOROOM_LIFESTYLE_PROMPTY: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_LIFESTYLE_PROMPTY,
+        PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT },
+      photoroomStyles: Object.keys(STYLE_PHOTOROOM).map(function (k) { return { id: k, name: STYLE_PHOTOROOM[k].nazwa }; }),
       lastSymbol: parseInt(props.getProperty("OSTATNI_SYMBOL") || "0", 10),
       nextSymbol: (function () { try { return podgladSymbolu_(); } catch (e) { return null; } })(),
       magazynDefault: !props.getProperty("MAGAZYN_ARKUSZ_ID"),
@@ -875,9 +945,10 @@ var TESTY_ = {
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza PHOTOROOM_KEY");
     var p = czytaj_("PRODUKTY").filter(function (x) { return (x.rawPhotos || []).length; }).pop();
     if (!p) return "Klucz zapisany. Nie ma jeszcze zdjęć do testu – sprawdzi się przy pierwszym produkcie.";
-    var blob = packshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob()).setName(p.productId + "_PACKSHOT_TEST.png");
+    var wynik = packshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob(), p.category);
+    var blob = wynik.blob.setName(p.productId + "_PACKSHOT_TEST" + wynik.rozszerzenie);
     var plik = folderDlaProduktu_(p).createFile(blob);
-    var tryb = String(wlasciwosc_("PHOTOROOM_TRYB")).toLowerCase() === "ai" ? "AI z promptem" : "packshot (cień " + (wlasciwosc_("PHOTOROOM_CIEN") || "brak") + ")";
+    var tryb = "„" + STYLE_PHOTOROOM[wynik.styl].nazwa + "”";
     var sandbox = /^sandbox_/.test(wlasciwosc_("PHOTOROOM_KEY")) ? " Klucz sandbox: wynik ma znak wodny, nic nie kosztuje." : " Zużyto 1 zdjęcie z puli.";
     return "Photoroom działa, tryb " + tryb + " (test na zdjęciu Symbolu " + p.productId + ", " + Math.round(blob.getBytes().length / 1024) + " KB)." + sandbox +
       " Wynik zapisany w folderze produktu: " + plik.getUrl();
@@ -1453,7 +1524,8 @@ function przetworzProdukt_(id, kto) {
   if (!p.packshotId && wlasciwosc_("PHOTOROOM_KEY") && (p.rawPhotos || []).length) {
     try {
       var zdj = DriveApp.getFileById(p.rawPhotos[0]);
-      var png = packshot_(zdj.getBlob()).setName(p.productId + "_PACKSHOT.png");
+      var wyn = packshot_(zdj.getBlob(), nowy.category);
+      var png = wyn.blob.setName(p.productId + "_PACKSHOT" + wyn.rozszerzenie);
       var plik = DriveApp.getFolderById(p.driveFolderId).createFile(png);
       try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e2) { /* */ }
       zm.packshotId = plik.getId();
@@ -1576,44 +1648,114 @@ function parsujJson_(t) {
 }
 
 /**
- * Photoroom Image Editing API v2 (/v2/edit, plan API Plus, 1 wywołanie = 1 zdjęcie z puli).
- * Tryb packshot: removeBackground + background.color + padding + shadow.mode – produkt nie jest przerysowywany.
- * Tryb ai: Edit with AI (editWithAI.mode=ai.auto + editWithAI.prompt), jak na stronie try-api Photoroom.
+ * Photoroom Image Editing API v2 (/v2/edit, plan API Plus, 1 wywołanie = 1 zdjęcie z puli, ok. 0,10 USD).
+ *
+ * Style zdjęć. Zasada dla rękodzieła: produkt jest tylko wycinany z oryginalnego zdjęcia,
+ * nigdy przerysowywany – poza stylem „ai” (Edit with AI generuje obraz od nowa, 1024 px).
+ * cien: parametry nowego modelu cieni (nagłówek pr-ai-shadows-model-version: 2026-04-15).
  */
-function parametryPhotoroom_() {
-  if (String(wlasciwosc_("PHOTOROOM_TRYB")).toLowerCase() === "ai") {
-    return {
-      removeBackground: "false",
-      referenceBox: "originalImage",
-      "editWithAI.mode": "ai.auto",
-      "editWithAI.prompt": wlasciwosc_("PHOTOROOM_PROMPT"),
-      "editWithAI.seed": "42", // stały seed = podobny wynik przy ponownym generowaniu
-    };
-  }
-  var p = {
-    removeBackground: "true",
-    "background.color": String(wlasciwosc_("PHOTOROOM_TLO")).replace("#", ""),
-    padding: wlasciwosc_("PHOTOROOM_MARGINES"),
-  };
-  var cien = String(wlasciwosc_("PHOTOROOM_CIEN") || "").trim();
-  if (cien && cien !== "brak") p["shadow.mode"] = cien;
-  return p;
+var STYLE_PHOTOROOM = {
+  bialy: { nazwa: "Białe tło, cień dobrany przez AI", margines: "0.12", cien: {} },
+  lezacy: { nazwa: "Leżący płasko – biżuteria, chusty, opaski", margines: "0.1",
+    cien: { "shadow.subjectPoseOverride": "flatlay", "shadow.softnessOverride": "0.7", "shadow.intensityOverride": "0.35", "shadow.spreadOverride": "short" } },
+  stojacy: { nazwa: "Stojący – ceramika, torby, instrumenty, słoiki", margines: "0.12",
+    cien: { "shadow.subjectPoseOverride": "upright", "shadow.softnessOverride": "0.5", "shadow.intensityOverride": "0.55", "shadow.spreadOverride": "medium", "shadow.directionOverride": "behind" } },
+  lewitacja: { nazwa: "Lewitacja – produkt unosi się nad cieniem (styl Mateusza)", margines: "0.15", staryCien: "ai.floating" },
+  bez_cienia: { nazwa: "Białe tło bez cienia", margines: "0.1" },
+  lifestyle: { nazwa: "Lifestyle – AI tło według kategorii, produkt bez zmian", margines: "0.2", lifestyle: true },
+  ai: { nazwa: "Edit with AI według promptu (przerysowuje produkt, 1024 px)", ai: true },
+};
+
+/** Pary „początek ścieżki = wartość” z tekstu (jedna para w linii). */
+function regulyKategorii_(tekst) {
+  return String(tekst || "").split(/\n/).map(function (l) {
+    var i = l.indexOf("=");
+    return i < 0 ? null : { k: l.slice(0, i).trim(), v: l.slice(i + 1).trim() };
+  }).filter(function (r) { return r && r.k && r.v; });
 }
 
-function packshot_(blob) {
-  var payload = parametryPhotoroom_();
-  payload.imageFile = blob;
+/** Wartość dla kategorii: najdłuższy pasujący początek ścieżki, potem „*”. */
+function dlaKategorii_(tekst, kategoria) {
+  var kat = String(kategoria || "").toLowerCase(), naj = null, gw = null;
+  regulyKategorii_(tekst).forEach(function (r) {
+    if (r.k === "*") { gw = r.v; return; }
+    var k = r.k.toLowerCase();
+    if ((kat === k || kat.indexOf(k + " >") === 0) && (!naj || k.length > naj.k.length)) naj = { k: k, v: r.v };
+  });
+  return naj ? naj.v : gw;
+}
+
+function stylDlaProduktu_(kategoria, wymuszony) {
+  if (wymuszony && STYLE_PHOTOROOM[wymuszony]) return wymuszony;
+  var props = PropertiesService.getScriptProperties();
+  // Zgodność z 0.4.2: tryb „ai” ustawiony w starszej wersji
+  if (!props.getProperty("PHOTOROOM_STYL") && String(props.getProperty("PHOTOROOM_TRYB") || "").toLowerCase() === "ai") return "ai";
+  var styl = String(wlasciwosc_("PHOTOROOM_STYL") || "auto").trim();
+  if (styl !== "auto" && STYLE_PHOTOROOM[styl]) return styl;
+  var zKat = dlaKategorii_(wlasciwosc_("PHOTOROOM_STYLE_KATEGORII"), kategoria);
+  return zKat && STYLE_PHOTOROOM[zKat] && !STYLE_PHOTOROOM[zKat].lifestyle ? zKat : "bialy";
+}
+
+/** Parametry i nagłówki zapytania dla stylu. */
+function parametryPhotoroom_(styl, kategoria, prompt) {
+  var s = STYLE_PHOTOROOM[styl];
+  var naglowki = { "x-api-key": wlasciwosc_("PHOTOROOM_KEY") };
+  var format = String(wlasciwosc_("PHOTOROOM_FORMAT") || "jpeg").toLowerCase() === "png" ? "png" : "jpeg";
+  if (s.ai) {
+    return { naglowki: naglowki, format: "png", p: {
+      removeBackground: "false", referenceBox: "originalImage",
+      "editWithAI.mode": "ai.auto", "editWithAI.prompt": prompt || wlasciwosc_("PHOTOROOM_PROMPT"), "editWithAI.seed": "42",
+    } };
+  }
+  var props = PropertiesService.getScriptProperties();
+  var p = {
+    removeBackground: "true",
+    outputSize: wlasciwosc_("PHOTOROOM_ROZMIAR") || "2000x2000",
+    padding: props.getProperty("PHOTOROOM_MARGINES") || s.margines,
+    "export.format": format,
+  };
+  naglowki["pr-hd-background-removal"] = "auto"; // ostrzejsze krawędzie (frędzle, pióra, koraliki)
+  if (s.lifestyle) {
+    p["background.prompt"] = prompt || dlaKategorii_(wlasciwosc_("PHOTOROOM_LIFESTYLE_PROMPTY"), kategoria) ||
+      "on a natural light wooden surface, soft warm daylight, neutral earthy background";
+    p["background.seed"] = "42";
+    naglowki["pr-ai-background-model-version"] = "background-studio-beta-2025-03-17";
+  } else {
+    p["background.color"] = String(wlasciwosc_("PHOTOROOM_TLO") || "FFFFFF").replace("#", "");
+    if (s.cien) {
+      naglowki["pr-ai-shadows-model-version"] = "2026-04-15";
+      p["shadow.mode"] = "ai.auto-with-overrides";
+      Object.keys(s.cien).forEach(function (k) { p[k] = s.cien[k]; });
+    } else if (s.staryCien) {
+      p["shadow.mode"] = s.staryCien;
+    }
+  }
+  if (String(wlasciwosc_("PHOTOROOM_SWIATLO") || "") === "zachowaj_kolory") p["lighting.mode"] = "ai.preserve-hue-and-saturation";
+  return { naglowki: naglowki, format: format, p: p };
+}
+
+/** Obróbka zdjęcia w Photoroom. Zwraca { blob, rozszerzenie, styl, prompt }. */
+function packshot_(blob, kategoria, wymuszonyStyl, prompt) {
+  var styl = stylDlaProduktu_(kategoria, wymuszonyStyl);
+  var z = parametryPhotoroom_(styl, kategoria, prompt);
+  z.p.imageFile = blob;
   var r = UrlFetchApp.fetch("https://image-api.photoroom.com/v2/edit", {
-    method: "post", muteHttpExceptions: true,
-    headers: { "x-api-key": wlasciwosc_("PHOTOROOM_KEY") },
-    payload: payload,
+    method: "post", muteHttpExceptions: true, headers: z.naglowki, payload: z.p,
   });
   var kod = r.getResponseCode();
   if (kod === 402) throw new Error("Photoroom 402: brak zdjęć w puli API albo plan nie obejmuje /v2/edit (potrzebny plan API Plus). " + r.getContentText().slice(0, 150));
   if (kod === 401 || kod === 403) throw new Error("Photoroom " + kod + ": zły klucz albo klucz bez dostępu do Image Editing API. " + r.getContentText().slice(0, 150));
-  if (kod !== 200) throw new Error("Photoroom " + kod + ": " + r.getContentText().slice(0, 200));
-  return r.getBlob();
+  if (kod !== 200) throw new Error("Photoroom " + kod + " (styl " + styl + "): " + r.getContentText().slice(0, 200));
+  return { blob: r.getBlob(), rozszerzenie: z.format === "png" ? ".png" : ".jpg", styl: styl, prompt: z.p["background.prompt"] || z.p["editWithAI.prompt"] || "" };
 }
+
+/** Dopisuje brakującą kolumnę w karcie (żeby nowe pola działały bez ponownego `instaluj`). */
+function upewnijKolumne_(nazwa, kol) {
+  var sh = karta_(nazwa);
+  var nag = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  if (nag.indexOf(kol) < 0) sh.getRange(1, sh.getLastColumn() + 1).setValue(kol).setFontWeight("bold");
+}
+
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Pomocnicze
