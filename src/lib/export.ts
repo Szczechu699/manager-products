@@ -12,7 +12,7 @@ const HEADERS = [
 export const publicImageUrl = (id: string) => `https://drive.google.com/uc?export=download&id=${id}`;
 
 const html = (t: string) =>
-  String(t || "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`).join("\n");
+  /<(p|ul|ol|h\d|br)\b/i.test(String(t || "")) ? String(t) : String(t || "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`).join("\n");
 
 export function productImages(p: any): string[] {
   return [
@@ -45,7 +45,7 @@ export function buildWooCsv(products: any[]) {
     const qty = Number(p.quantity) || 1;
     return [
       "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "0", "0", "visible",
-      p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", String(qty),
+      p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", String(qty),
       qty === 1 ? "1" : "0", p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
       p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "), "", // Kraj pochodzenia (celny) – kod kraju, uzupełnia się w sklepie
       ...attrCells,

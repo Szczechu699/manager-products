@@ -29,7 +29,7 @@ var WERSJA_API = 2;
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
   OPENAI_KEY: { tajny: true }, ANTHROPIC_KEY: { tajny: true }, PHOTOROOM_KEY: { tajny: true },
-  MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_TRANSKRYPCJA: {},
+  MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {},
 };
 
@@ -81,7 +81,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -154,8 +154,13 @@ function uzytkownik_(token) {
   return u ? { nazwa: u.nazwa, rola: u.rola || "uzytkownik" } : null;
 }
 
+// Wartości domyślne, gdy nie ma ich we Właściwościach skryptu
+var DOMYSLNE_WLASCIWOSCI = {
+  MAGAZYN_ARKUSZ_ID: "1L-clqS5X_XRaPDE-1DwayUtK77i09v5Vp7lpaRSxhms", // Magazyn_OneRiver_Nowa_Struktura
+};
+
 function wlasciwosc_(k) {
-  return PropertiesService.getScriptProperties().getProperty(k);
+  return PropertiesService.getScriptProperties().getProperty(k) || DOMYSLNE_WLASCIWOSCI[k] || null;
 }
 
 function wymagajAdmina_(u) {
@@ -288,7 +293,7 @@ var AKCJE = {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     var pola = ["name", "category", "origin", "dimensions", "material", "descriptionRaw", "usp",
-      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags", "location", "packageNo"];
+      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags", "location", "packageNo", "descriptionShort"];
     var zm = {};
     pola.forEach(function (k) { if (d[k] !== undefined && d[k] !== null) zm[k] = d[k]; });
     if (d.attributes && typeof d.attributes === "object") {
@@ -325,12 +330,7 @@ var AKCJE = {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     if (!(d.photos || []).length) throw new Error("Brak zdjęć");
-    var folder;
-    if (p.driveFolderId) { try { folder = DriveApp.getFolderById(p.driveFolderId); } catch (e) { folder = null; } }
-    if (!folder) {
-      var s = znajdz_("DOSTAWY", p.shipmentId);
-      folder = s ? folderProduktu_(s, p) : podfolder_(podfolder_(folderGlowny_(), "Produkty"), p.productId + (p.name ? " " + p.name : ""));
-    }
+    var folder = folderDlaProduktu_(p);
     var start = (p.rawPhotos || []).length;
     var nowe = d.photos.map(function (f, i) {
       var nazwa = p.productId + "_RAW_" + ("0" + (start + i + 1)).slice(-2) + rozszerzenie_(f.contentType, "jpg");
@@ -339,6 +339,66 @@ var AKCJE = {
     zmien_("PRODUKTY", p.id, { rawPhotos: (p.rawPhotos || []).concat(nowe), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
     loguj_(u, "dodano zdjęcia", "PRODUKTY", p.id, nowe.length + " szt.");
     return { added: nowe.length };
+  },
+
+  /**
+   * Rozkłada głosówkę albo dyktowany tekst na pola produktu. Niczego nie zapisuje w produkcie –
+   * zwraca propozycję do przejrzenia w formularzu. Głosówka trafia do folderu produktu (gdy podano id).
+   * d = { id?, text?, voiceNote?: {contentBase64, contentType}, category? }
+   */
+  "ai.extract": function (d, u) {
+    var ust = AKCJE["settings.get"]({}, null);
+    var tekst = String(d.text || "").trim();
+    var transkrypcja = "";
+    if (d.voiceNote && d.voiceNote.contentBase64) {
+      var blob = Utilities.newBlob(Utilities.base64Decode(d.voiceNote.contentBase64), d.voiceNote.contentType || "audio/mp4", "glosowka" + rozszerzenie_(d.voiceNote.contentType, "m4a"));
+      var slowa = [];
+      ust.dictionaries.forEach(function (s) { if (s.type === "lista" || s.type === "wiele") slowa = slowa.concat(s.values); });
+      transkrypcja = transkrybuj_(blob, slowa);
+      if (d.id) {
+        try {
+          var p = znajdz_("PRODUKTY", d.id);
+          var folder = folderDlaProduktu_(p);
+          var nr = Utilities.formatDate(new Date(), "Europe/Warsaw", "yyMMdd-HHmm");
+          zapiszPlik_(folder, p.productId + "_VOICE_" + nr + rozszerzenie_(d.voiceNote.contentType, "m4a"), d.voiceNote);
+          zmien_("PRODUKTY", p.id, { transcription: [p.transcription, transkrypcja].filter(String).join("\n---\n"), driveFolderId: folder.getId() });
+        } catch (e) { /* zapis pliku nie blokuje podpowiedzi */ }
+      }
+      tekst = [tekst, transkrypcja].filter(String).join("\n");
+    }
+    if (!tekst) throw new Error("Nagraj głosówkę albo wpisz tekst");
+    var dane = wyciagnijDane_(tekst + (d.category ? "\n(Kategoria produktu: " + d.category + ")" : ""), ust.categories, ust.dictionaries);
+    if (dane.category && ust.categories.indexOf(dane.category) < 0) delete dane.category;
+    loguj_(u, "AI rozłożyło opis na pola", "PRODUKTY", d.id || "", Object.keys(dane).join(", "));
+    return { transcription: transkrypcja, text: tekst, data: dane };
+  },
+
+  /** Opisy AI (sklep, krótki, FB, IG) z aktualnych danych produktu – nadpisuje poprzednie. */
+  "products.generateDescriptions": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    if (d.draft) p = Object.assign(p, d.draft); // niezapisane zmiany z formularza
+    var op = generujOpisy_(p, AKCJE["settings.get"]({}, null));
+    var zm = { descriptionShop: op.shop || "", descriptionShort: op.short || "", descriptionFb: op.fb || "", descriptionIg: op.ig || "", updatedAt: new Date().toISOString() };
+    if (!d.preview) zmien_("PRODUKTY", p.id, zm);
+    loguj_(u, "AI napisało opisy", "PRODUKTY", p.id, "");
+    return zm;
+  },
+
+  /** Packshot z wybranego zdjęcia (domyślnie pierwszego) – Photoroom, zapis w folderze produktu. */
+  "products.packshot": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza Photoroom – Ustawienia → Integracje");
+    var zrodlo = d.photoId || (p.rawPhotos || [])[0];
+    if (!zrodlo) throw new Error("Produkt nie ma zdjęć");
+    var folder = folderDlaProduktu_(p);
+    var png = packshot_(DriveApp.getFileById(zrodlo).getBlob()).setName(p.productId + "_PACKSHOT" + (p.packshotId ? "_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "HHmmss") : "") + ".png");
+    var plik = folder.createFile(png);
+    try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
+    zmien_("PRODUKTY", p.id, { packshotId: plik.getId(), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
+    loguj_(u, "packshot", "PRODUKTY", p.id, zrodlo);
+    return { packshotId: plik.getId() };
   },
 
   "products.stats": function () {
@@ -724,11 +784,15 @@ var AKCJE = {
     var linki = {};
     try { linki.arkusz = arkusz_().getUrl(); } catch (e) { /* */ }
     try { linki.folder = folderGlowny_().getUrl(); } catch (e) { /* */ }
-    if (o.MAGAZYN_ARKUSZ_ID) linki.magazyn = "https://docs.google.com/spreadsheets/d/" + o.MAGAZYN_ARKUSZ_ID + "/edit";
+    var mag = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+    if (mag) linki.magazyn = "https://docs.google.com/spreadsheets/d/" + mag + "/edit";
+    if (false) linki.magazyn = "https://docs.google.com/spreadsheets/d/" + o.MAGAZYN_ARKUSZ_ID + "/edit";
     return {
       values: o, links: linki,
       defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "0.1" },
       lastSymbol: parseInt(props.getProperty("OSTATNI_SYMBOL") || "0", 10),
+      nextSymbol: (function () { try { return podgladSymbolu_(); } catch (e) { return null; } })(),
+      magazynDefault: !props.getProperty("MAGAZYN_ARKUSZ_ID"),
       triggerOk: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "przetworzKolejke"; }),
     };
   },
@@ -1028,21 +1092,47 @@ function eanZNumeru_(nr) {
 }
 
 /**
- * Następny wolny Symbol: największy zajęty + 1, jak w generatorze etykiet.
- * Zajęte = produkty w tym arkuszu + licznik OSTATNI_SYMBOL + kartoteki ST_OFI i ST_INCO
- * z arkusza magazynu (jeśli podano MAGAZYN_ARKUSZ_ID). Wołać pod blokadą.
+ * Następny wolny Symbol – jak „Następny wolny” w generatorze etykiet OFI:
+ * największy zajęty numer + 1, z pominięciem numerów już zajętych.
+ * Zajęte = Symbole i kody EAN w ST_OFI i ST_INCO (arkusz magazynu), kody w kolejce druku DRUK_KOLEJKA,
+ * produkty w tym arkuszu i ostatni nadany numer. SYMBOL_OD (Ustawienia → Integracje) podnosi dolną granicę,
+ * gdy generator na Macu wydał numery, których jeszcze nie ma w Subiekcie. Wołać pod blokadą.
  */
-function nadajSymbol_() {
-  var max = parseInt(wlasciwosc_("OSTATNI_SYMBOL") || "0", 10);
+function zajeteSymbole_() {
+  var u = {};
+  var dodaj = function (n) { n = parseInt(n, 10); if (n >= 1 && n <= SYMBOL_MAX) u[n] = true; };
   czytaj_("PRODUKTY").forEach(function (p) {
-    var n = parseInt(p.productId, 10);
-    if (n > max && n <= SYMBOL_MAX) max = n;
+    if (/^\d{1,5}$/.test(String(p.productId))) dodaj(p.productId);
+    var nk = numerZEan_(p.ean); if (nk) dodaj(nk);
   });
-  zajeteWMagazynie_().forEach(function (n) { if (n > max) max = n; });
-  var nr = max + 1;
-  if (nr > SYMBOL_MAX) throw new Error("Wyczerpany zakres Symboli 1–" + SYMBOL_MAX);
+  zajeteWMagazynie_().forEach(dodaj);
+  var max = parseInt(wlasciwosc_("OSTATNI_SYMBOL") || "0", 10);
+  var od = parseInt(wlasciwosc_("SYMBOL_OD") || "0", 10);
+  return { zajete: u, start: Math.max(max + 1, od || 0) };
+}
+
+function nastepnyWolny_(z) {
+  var max = 0;
+  Object.keys(z.zajete).forEach(function (k) { if (+k > max) max = +k; });
+  var n = Math.max(1, max + 1, z.start);
+  while (z.zajete[n]) n++;
+  if (n > SYMBOL_MAX) throw new Error("Wyczerpany zakres Symboli 1–" + SYMBOL_MAX);
+  return n;
+}
+
+function podgladSymbolu_() { return nastepnyWolny_(zajeteSymbole_()); }
+
+function nadajSymbol_() {
+  var nr = nastepnyWolny_(zajeteSymbole_());
   PropertiesService.getScriptProperties().setProperty("OSTATNI_SYMBOL", String(nr));
   return nr;
+}
+
+function numerZEan_(kod) {
+  kod = String(kod || "").trim();
+  if (!/^1234567\d{5,6}$/.test(kod)) return null;
+  var n = parseInt(kod.slice(7, 12), 10) - EAN_PRZESUNIECIE;
+  return n >= 1 && n <= SYMBOL_MAX ? n : null;
 }
 
 function zajeteWMagazynie_() {
@@ -1082,7 +1172,18 @@ function zajeteWMagazynie_() {
       }
     }
   });
-  cache.put("zajeteMagazyn", JSON.stringify(out), 300);
+  var druk = ss.getSheetByName(DRUK_KARTA);
+  if (druk && druk.getLastRow() > 1) {
+    var wd = druk.getDataRange().getValues();
+    var kk = wd[0].map(function (v) { return String(v).trim(); }).indexOf("Kod");
+    var ks = wd[0].map(function (v) { return String(v).trim(); }).indexOf("Symbol");
+    for (var r2 = 1; r2 < wd.length; r2++) {
+      var nd = kk >= 0 ? numerZEan_(wd[r2][kk]) : null;
+      if (nd) out.push(nd);
+      if (ks >= 0 && /^\d{1,5}$/.test(String(wd[r2][ks]).trim())) out.push(parseInt(wd[r2][ks], 10));
+    }
+  }
+  cache.put("zajeteMagazyn", JSON.stringify(out), 60);
   return out;
 }
 
@@ -1111,6 +1212,13 @@ function folderProduktu_(s, p) {
     zmien_("DOSTAWY", s.id, { driveFolderId: fd.getId() });
   }
   return podfolder_(fd, p.productId + (p.name ? " " + p.name : ""));
+}
+
+/** Folder produktu na Dysku: istniejący albo nowy w folderze dostawy (produkty z importu: „Produkty”). */
+function folderDlaProduktu_(p) {
+  if (p.driveFolderId) { try { return DriveApp.getFolderById(p.driveFolderId); } catch (e) { /* usunięty – tworzymy nowy */ } }
+  var s = p.shipmentId ? znajdz_("DOSTAWY", p.shipmentId) : null;
+  return s ? folderProduktu_(s, p) : podfolder_(podfolder_(folderGlowny_(), "Produkty"), p.productId + (p.name ? " " + p.name : ""));
 }
 
 function zapiszPlik_(folder, nazwa, f) {
@@ -1183,7 +1291,7 @@ function przetworzProdukt_(id, kto) {
   if ((nowy.name || nowy.descriptionRaw) && !p.descriptionShop) {
     try {
       var op = generujOpisy_(nowy, ust);
-      zm.descriptionShop = op.shop || ""; zm.descriptionFb = op.fb || ""; zm.descriptionIg = op.ig || "";
+      zm.descriptionShop = op.shop || ""; zm.descriptionShort = op.short || ""; zm.descriptionFb = op.fb || ""; zm.descriptionIg = op.ig || "";
     } catch (e) { bledy.push("opisy: " + e.message); }
   }
 
@@ -1261,15 +1369,17 @@ function wyciagnijDane_(tekst, kategorie, sl) {
 
 function generujOpisy_(p, ust) {
   var prompt =
-    "Napisz po polsku trzy opisy produktu marki OneRiver (rękodzieło i produkty z Ameryki Południowej).\n" +
+    "Napisz po polsku opisy produktu marki OneRiver (rękodzieło i produkty z Ameryki Południowej, sklep oneriver.pl na WordPress/WooCommerce).\n" +
     "Tone of voice: " + (ust.tonGlosu || "") + "\nGrupa docelowa: " + (ust.grupaDocelowa || "") + "\n" +
     (ust.zakazaneSlowa ? "Nie używaj słów: " + ust.zakazaneSlowa + "\n" : "") +
-    "Nie wymyślaj faktów, których nie ma w danych.\n\nDane:\n" +
+    "Opis ręczny od właściciela jest najważniejszym źródłem – zachowaj jego fakty i sens. Nie wymyślaj faktów, których nie ma w danych.\n\nDane:\n" +
     JSON.stringify({ nazwa: p.name, kategoria: p.category, pochodzenie: p.origin, materiał: p.material,
-      wymiary: p.dimensions, cechy: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {} }) +
-    "\n\nZwróć wyłącznie JSON: {\"shop\": opis do sklepu 100–150 słów, SEO, " +
+      wymiary: p.dimensions, waga: p.weight, opisRęczny: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {} }) +
+    "\n\nZwróć wyłącznie JSON: {" +
+    "\"shop\": opis do sklepu 120–200 słów w HTML (akapity <p>, opcjonalnie lista <ul><li> z cechami: materiał, wymiary, pochodzenie), pod SEO, " +
+    "\"short\": krótki opis do WooCommerce, 1–2 zdania, bez HTML, " +
     "\"fb\": post na Facebook 50–80 słów z wezwaniem do działania, \"ig\": post na Instagram 30–50 słów z hashtagami}.";
-  return parsujJson_(llm_(prompt));
+  return parsujJson_(llm_(prompt, 3000));
 }
 
 function llm_(prompt, maxTokens) {
