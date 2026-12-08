@@ -1,0 +1,262 @@
+import { useParams, Link } from "react-router";
+import { trpc } from "@/providers/trpc";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { ArrowLeft, FileText, Globe, Share2 } from "lucide-react";
+import { useState } from "react";
+import { driveLink, driveThumb } from "@/lib/api";
+import { eanSvg } from "@/lib/ean";
+
+const statusLabels: Record<string, string> = {
+  zarejestrowany: "Zarejestrowany",
+  w_trakcie_obrobki: "W trakcie obróbki",
+  do_uzupelnienia: "Do uzupełnienia",
+  gotowy: "Gotowy",
+  opublikowany: "Opublikowany",
+  sprzedany: "Sprzedany",
+  zarchiwizowany: "Zarchiwizowany",
+};
+
+export default function ProductView() {
+  const { id } = useParams<{ id: string }>();
+  const { data: product, refetch } = trpc.products.get.useQuery({ id: parseInt(id || "0") });
+  const processMutation = trpc.products.processAI.useMutation();
+  const setStatusMutation = trpc.products.setStatus.useMutation();
+  const gtinMutation = trpc.codes.assignGtin.useMutation();
+
+  const [activeTab, setActiveTab] = useState<"shop" | "fb" | "ig">("shop");
+
+  if (!product) {
+    return (
+      <div className="min-h-screen bg-stone-50 flex items-center justify-center">
+        <p className="text-stone-500">Ładowanie...</p>
+      </div>
+    );
+  }
+
+  const missing = (product.reviewFields as string[] | null) || [];
+
+  return (
+    <div className="min-h-screen bg-stone-50 pb-20">
+      <header className="bg-stone-900 text-stone-50 px-4 py-4">
+        <div className="max-w-4xl mx-auto flex items-center gap-3">
+          <Link to={`/dostawa/${product.shipmentId}`} className="p-1">
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+          <div>
+            <h1 className="text-lg font-semibold">{product.name || "Bez nazwy"}</h1>
+            <p className="text-xs text-stone-400 font-mono">Symbol {product.productId} · {product.entity}</p>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto p-4 space-y-4">
+        {/* Status i akcje */}
+        <Card className="bg-white border-stone-200">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div className="flex items-center gap-2">
+                <Badge className={statusLabels[product.status] === "Gotowy" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
+                  {statusLabels[product.status]}
+                </Badge>
+                {product.needsReview && (
+                  <Badge variant="secondary" className="bg-amber-100 text-amber-800">
+                    Braki: {missing.length}
+                  </Badge>
+                )}
+              </div>
+              <div className="flex gap-2">
+                {product.status === "w_trakcie_obrobki" && (
+                  <Button
+                    size="sm"
+                    onClick={() => processMutation.mutateAsync({ productId: product.id }).then(() => refetch())}
+                    disabled={processMutation.isPending}
+                  >
+                    {processMutation.isPending ? "Przetwarzanie..." : "Uruchom AI"}
+                  </Button>
+                )}
+                {product.status === "gotowy" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setStatusMutation.mutateAsync({ id: product.id, status: "opublikowany" }).then(() => refetch())}
+                  >
+                    Oznacz jako opublikowany
+                  </Button>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {product.aiError && (
+          <p className="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded-lg p-3">AI: {product.aiError}</p>
+        )}
+
+        {/* Zdjęcia */}
+        {(product.packshotId || product.rawPhotos?.length > 0) && (
+          <div className="flex gap-2 overflow-x-auto">
+            {[product.packshotId, ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
+              <a key={fid} href={driveLink(fid)} target="_blank" rel="noreferrer" className="shrink-0">
+                <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
+              </a>
+            ))}
+          </div>
+        )}
+
+        {/* Kody */}
+        <Card className="bg-white border-stone-200">
+          <CardContent className="p-4 flex flex-wrap items-center gap-6 text-sm">
+            <div>
+              <span className="text-stone-500">Symbol (SKU)</span>
+              <p className="font-mono text-lg font-semibold">{product.productId}</p>
+            </div>
+            <div>
+              <span className="text-stone-500">EAN wewnętrzny (etykieta)</span>
+              <div dangerouslySetInnerHTML={{ __html: eanSvg(product.ean) }} />
+            </div>
+            <div>
+              <span className="text-stone-500">GS1</span>
+              {product.gtin ? (
+                <div dangerouslySetInnerHTML={{ __html: eanSvg(product.gtin) }} />
+              ) : (
+                <div className="mt-1">
+                  <Button size="sm" variant="outline" disabled={gtinMutation.isPending}
+                    onClick={() => gtinMutation.mutateAsync({ id: product.id }).then(() => refetch())}>
+                    {gtinMutation.isPending ? "Nadaję..." : "Nadaj kod GS1"}
+                  </Button>
+                  {gtinMutation.error && <p className="text-xs text-red-600 mt-1">{String(gtinMutation.error.message)}</p>}
+                </div>
+              )}
+            </div>
+            {product.driveFolderId && (
+              <a className="underline text-stone-600" href={driveLink(product.driveFolderId, true)} target="_blank" rel="noreferrer">Folder na Dysku</a>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Dane podstawowe */}
+        <Card className="bg-white border-stone-200">
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <FileText className="w-4 h-4" />
+              Dane produktu
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <span className="text-stone-500">Kategoria</span>
+                <p className="font-medium">{product.category || "—"}</p>
+              </div>
+              <div>
+                <span className="text-stone-500">Pochodzenie</span>
+                <p className="font-medium">{product.origin || "—"}</p>
+              </div>
+              <div>
+                <span className="text-stone-500">Wymiary</span>
+                <p className="font-medium">{product.dimensions || "—"}</p>
+              </div>
+              <div>
+                <span className="text-stone-500">Materiał</span>
+                <p className="font-medium">{product.material || "—"}</p>
+              </div>
+              <div>
+                <span className="text-stone-500">Koszt zakupu</span>
+                <p className="font-medium">{product.purchaseCost ? `${product.purchaseCost} zł` : "—"}</p>
+              </div>
+              <div>
+                <span className="text-stone-500">Cena sprzedaży</span>
+                <p className="font-medium">{product.suggestedPrice ? `${product.suggestedPrice} zł` : "—"}</p>
+              </div>
+              <div>
+                <span className="text-stone-500">Marża</span>
+                <p className="font-medium text-emerald-600">
+                  {product.marginPercent ? `+${product.marginPercent}%` : "—"}
+                </p>
+              </div>
+              <div>
+                <span className="text-stone-500">Ilość</span>
+                <p className="font-medium">{product.quantity || 1}</p>
+              </div>
+            </div>
+            {product.descriptionRaw && (
+              <div className="pt-3 border-t border-stone-100">
+                <span className="text-stone-500">Cechy / opis surowy</span>
+                <p className="mt-1 text-stone-700">{product.descriptionRaw}</p>
+              </div>
+            )}
+            {product.usp && (
+              <div className="pt-3 border-t border-stone-100">
+                <span className="text-stone-500">Wyróżniki (USP)</span>
+                <p className="mt-1 text-stone-700">{product.usp}</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Opisy per platforma */}
+        <Card className="bg-white border-stone-200">
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Share2 className="w-4 h-4" />
+              Opisy marketingowe
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex gap-2 mb-4 border-b border-stone-200">
+              {[
+                { id: "shop" as const, label: "Sklep / WWW", icon: Globe },
+                { id: "fb" as const, label: "Facebook", icon: Share2 },
+                { id: "ig" as const, label: "Instagram", icon: Share2 },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                    activeTab === tab.id
+                      ? "border-stone-900 text-stone-900"
+                      : "border-transparent text-stone-500 hover:text-stone-700"
+                  }`}
+                >
+                  <tab.icon className="w-4 h-4" />
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="bg-stone-50 rounded-lg p-4 min-h-[120px]">
+              {activeTab === "shop" && (
+                <p className="text-sm text-stone-700 whitespace-pre-wrap">
+                  {product.descriptionShop || "Opis zostanie wygenerowany po uzupełnieniu danych."}
+                </p>
+              )}
+              {activeTab === "fb" && (
+                <p className="text-sm text-stone-700 whitespace-pre-wrap">
+                  {product.descriptionFb || "Opis zostanie wygenerowany po uzupełnieniu danych."}
+                </p>
+              )}
+              {activeTab === "ig" && (
+                <p className="text-sm text-stone-700 whitespace-pre-wrap">
+                  {product.descriptionIg || "Opis zostanie wygenerowany po uzupełnieniu danych."}
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Transkrypcja */}
+        {product.transcription && (
+          <Card className="bg-white border-stone-200">
+            <CardHeader>
+              <CardTitle className="text-base">Transkrypcja głosówki</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-stone-600 italic">"{product.transcription}"</p>
+            </CardContent>
+          </Card>
+        )}
+      </main>
+    </div>
+  );
+}
