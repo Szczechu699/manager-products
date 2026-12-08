@@ -1,11 +1,14 @@
-import { useParams, Link } from "react-router";
+import { useParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, FileText, Globe, Share2 } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, FileText, Globe, Share2, Pencil, ImagePlus, Loader2 } from "lucide-react";
+import { useRef, useState } from "react";
 import { driveLink, driveThumb } from "@/lib/api";
+import { resizeImage } from "@/lib/image";
+import { productAttributes } from "@/lib/dictionaries";
+import ProductEditDialog from "@/components/ProductEditDialog";
 import { eanSvg } from "@/lib/ean";
 
 const statusLabels: Record<string, string> = {
@@ -26,6 +29,11 @@ export default function ProductView() {
   const gtinMutation = trpc.codes.assignGtin.useMutation();
   const printMutation = trpc.products.printLabel.useMutation();
   const [printQty, setPrintQty] = useState("");
+  const [editing, setEditing] = useState(false);
+  const { data: settings } = trpc.settings.get.useQuery();
+  const addPhotos = trpc.products.addPhotos.useMutation();
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"shop" | "fb" | "ig">("shop");
 
@@ -38,18 +46,39 @@ export default function ProductView() {
   }
 
   const missing = (product.reviewFields as string[] | null) || [];
+  const attrs = productAttributes(product, settings?.dictionaries);
+
+  const onPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
+    setPhotoBusy(true);
+    try {
+      const photos: Awaited<ReturnType<typeof resizeImage>>[] = [];
+      for (const f of files) photos.push(await resizeImage(f));
+      await addPhotos.mutateAsync({ id: product.id, photos });
+      await refetch();
+    } catch (err) {
+      alert("Nie udało się dodać zdjęć: " + (err as Error).message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
       <header className="bg-stone-900 text-stone-50 px-4 py-4">
         <div className="max-w-4xl mx-auto flex items-center gap-3">
-          <Link to={`/dostawa/${product.shipmentId}`} className="p-1">
+          <button onClick={() => history.back()} className="p-1">
             <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div>
-            <h1 className="text-lg font-semibold">{product.name || "Bez nazwy"}</h1>
+          </button>
+          <div className="flex-1 min-w-0">
+            <h1 className="text-lg font-semibold truncate">{product.name || "Bez nazwy"}</h1>
             <p className="text-xs text-stone-400 font-mono">Symbol {product.productId} · {product.entity}</p>
           </div>
+          <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+            <Pencil className="w-4 h-4 mr-1" /> Edytuj
+          </Button>
         </div>
       </header>
 
@@ -97,20 +126,24 @@ export default function ProductView() {
         )}
 
         {/* Zdjęcia */}
-        {(product.packshotId || product.rawPhotos?.length > 0 || product.imageUrls?.length > 0) && (
-          <div className="flex gap-2 overflow-x-auto">
-            {[product.packshotId, ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
-              <a key={fid} href={driveLink(fid)} target="_blank" rel="noreferrer" className="shrink-0">
-                <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
-              </a>
-            ))}
-            {(product.imageUrls || []).map((u: string) => (
-              <a key={u} href={u} target="_blank" rel="noreferrer" className="shrink-0">
-                <img src={u} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
-              </a>
-            ))}
-          </div>
-        )}
+        <div className="flex gap-2 overflow-x-auto">
+          {[product.packshotId, ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
+            <a key={fid} href={driveLink(fid)} target="_blank" rel="noreferrer" className="shrink-0">
+              <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
+            </a>
+          ))}
+          {(product.imageUrls || []).map((u: string) => (
+            <a key={u} href={u} target="_blank" rel="noreferrer" className="shrink-0">
+              <img src={u} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
+            </a>
+          ))}
+          <input ref={photoInput} type="file" accept="image/*" multiple className="hidden" onChange={onPhotos} />
+          <button onClick={() => photoInput.current?.click()} disabled={photoBusy}
+            className="shrink-0 w-32 h-32 rounded-lg border-2 border-dashed border-stone-300 flex flex-col items-center justify-center gap-1 text-stone-500 text-xs">
+            {photoBusy ? <Loader2 className="w-6 h-6 animate-spin" /> : <ImagePlus className="w-6 h-6" />}
+            {photoBusy ? "Wysyłam..." : "Dodaj zdjęcia"}
+          </button>
+        </div>
 
         {/* Kody */}
         <Card className="bg-white border-stone-200">
@@ -207,6 +240,19 @@ export default function ProductView() {
                 <p className="mt-1 text-stone-700">{product.descriptionRaw}</p>
               </div>
             )}
+            {Object.keys(attrs).length > 0 && (
+              <div className="pt-3 border-t border-stone-100">
+                <span className="text-stone-500">Atrybuty sklepu</span>
+                <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
+                  {Object.entries(attrs).map(([k, v]) => (
+                    <p key={k}><span className="text-stone-500">{k}:</span> <span className="font-medium">{v}</span></p>
+                  ))}
+                </div>
+              </div>
+            )}
+            {product.tags && (
+              <p className="pt-3 border-t border-stone-100"><span className="text-stone-500">Znaczniki:</span> {product.tags}</p>
+            )}
             {product.usp && (
               <div className="pt-3 border-t border-stone-100">
                 <span className="text-stone-500">Wyróżniki (USP)</span>
@@ -277,6 +323,7 @@ export default function ProductView() {
           </Card>
         )}
       </main>
+      {editing && <ProductEditDialog product={product} onClose={() => setEditing(false)} onSaved={() => refetch()} />}
     </div>
   );
 }

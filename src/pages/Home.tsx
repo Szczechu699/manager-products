@@ -14,6 +14,7 @@ import {
   Barcode,
   MessageSquare,
   Settings as SettingsIcon,
+  LayoutList,
 } from "lucide-react";
 import OutboxBadge from "@/components/OutboxBadge";
 
@@ -133,6 +134,21 @@ export default function Home() {
           </Link>
         </div>
 
+        <Link to="/katalog" className="block mb-6">
+          <Card className="bg-white border-stone-200 hover:border-stone-300 transition-colors cursor-pointer">
+            <CardContent className="p-4 flex items-center gap-4">
+              <div className="w-10 h-10 rounded-full bg-stone-100 flex items-center justify-center">
+                <LayoutList className="w-5 h-5 text-stone-700" />
+              </div>
+              <div className="flex-1">
+                <div className="font-semibold text-stone-900">Katalog produktów</div>
+                <div className="text-sm text-stone-500">Szukaj, filtruj, edytuj, eksportuj · {stats?.total ?? 0} produktów</div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-stone-400" />
+            </CardContent>
+          </Card>
+        </Link>
+
         {/* Statusy */}
         {inProgressCount > 0 && (
           <Card className="border-stone-200">
@@ -194,6 +210,10 @@ export default function Home() {
               </span>
             )}
             <span className="text-xs">Kolejka</span>
+          </Link>
+          <Link to="/katalog" className="flex flex-col items-center gap-1 text-stone-500">
+            <LayoutList className="w-5 h-5" />
+            <span className="text-xs">Katalog</span>
           </Link>
           <Link to="/dostawy" className="flex flex-col items-center gap-1 text-stone-500">
             <Truck className="w-5 h-5" />

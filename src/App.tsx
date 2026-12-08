@@ -10,6 +10,7 @@ import Settings from "./pages/Settings"
 import Reports from "./pages/Reports"
 import Codes from "./pages/Codes"
 import ImportWoo from "./pages/ImportWoo"
+import Catalog from "./pages/Catalog"
 import ReportButton from "./components/ReportButton"
 import { isConfigured } from "./lib/api"
 
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/dostawy" element={<ShipmentsList />} />
         <Route path="/dostawa/:id" element={<ShipmentView />} />
         <Route path="/produkt/:id" element={<ProductView />} />
+        <Route path="/katalog" element={<Catalog />} />
         <Route path="/kody" element={<Codes />} />
         <Route path="/import" element={<ImportWoo />} />
         <Route path="/zgloszenia" element={<Reports />} />

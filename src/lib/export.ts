@@ -22,18 +22,36 @@ export function productImages(p: any): string[] {
   ];
 }
 
+/** Atrybuty produktu (z Ustawień → Słowniki) jako pary nazwa/wartości; Kraj pochodzenia i Materiał także z pól. */
+function attrPairs(p: any): [string, string][] {
+  const a: Record<string, string> = { ...(p.attributes || {}) };
+  if (!a["Kraj pochodzenia"] && p.origin) a["Kraj pochodzenia"] = p.origin;
+  if (!a["Materiał"] && p.material) a["Materiał"] = p.material;
+  return Object.entries(a).filter(([, v]) => v && String(v).trim()).map(([k, v]) => [k, String(v)]);
+}
+
 export function buildWooCsv(products: any[]) {
+  const nAttr = Math.max(0, ...products.map((p) => attrPairs(p).length));
+  const attrHeaders: string[] = [];
+  for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`);
   const rows = products.map((p) => {
+    const pairs = attrPairs(p);
+    const attrCells: string[] = [];
+    for (let i = 0; i < nAttr; i++) {
+      const pr = pairs[i];
+      attrCells.push(pr ? pr[0] : "", pr ? pr[1] : "", pr ? "1" : "", pr ? "1" : "");
+    }
     const dims = String(p.dimensions || "").match(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/);
     const qty = Number(p.quantity) || 1;
     return [
       "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "0", "0", "visible",
       p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", String(qty),
       qty === 1 ? "1" : "0", p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
-      p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "), p.origin || "",
+      p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "), "", // Kraj pochodzenia (celny) – kod kraju, uzupełnia się w sklepie
+      ...attrCells,
     ];
   });
-  return [HEADERS, ...rows].map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  return [[...HEADERS, ...attrHeaders], ...rows].map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
 }
 
 export function downloadText(text: string, filename: string, type = "text/csv") {

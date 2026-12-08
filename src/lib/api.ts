@@ -45,7 +45,7 @@ export async function api<T = any>(akcja: string, dane?: unknown): Promise<T> {
   return out.dane as T;
 }
 
-export const APP_VERSION = "0.2.0";
+export const APP_VERSION = "0.3.0";
 
 /** Link do podglądu pliku z Dysku (plik musi być udostępniony „każdy z linkiem”). */
 export function driveThumb(id: string | null | undefined, size = 800) {

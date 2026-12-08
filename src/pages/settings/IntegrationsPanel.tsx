@@ -1,0 +1,147 @@
+import { useState } from "react";
+import { CheckCircle2, XCircle, Loader2, ExternalLink, PlugZap } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { api } from "@/lib/api";
+import { trpc } from "@/providers/trpc";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+interface Field { key: string; label: string; secret?: boolean; hint?: string }
+interface Service { id: string; name: string; what: string; fields: Field[]; link?: string; linkLabel?: string; keyUrl?: string }
+
+const SERVICES: Service[] = [
+  {
+    id: "openai", name: "OpenAI – transkrypcja głosówek", what: "Zamienia nagranie na tekst.",
+    keyUrl: "https://platform.openai.com/api-keys",
+    fields: [
+      { key: "OPENAI_KEY", label: "Klucz API (sk-…)", secret: true },
+      { key: "MODEL_TRANSKRYPCJA", label: "Model", hint: "gpt-transcribe (whisper-1 OpenAI wyłącza 26.02.2027)" },
+    ],
+  },
+  {
+    id: "anthropic", name: "Anthropic Claude – dane i opisy", what: "Wyciąga dane z głosówki, uzupełnia atrybuty i pisze opisy do sklepu, FB i IG.",
+    keyUrl: "https://console.anthropic.com/settings/keys",
+    fields: [
+      { key: "ANTHROPIC_KEY", label: "Klucz API (sk-ant-…)", secret: true },
+      { key: "MODEL_TEKST", label: "Model", hint: "claude-sonnet-5-5" },
+    ],
+  },
+  {
+    id: "photoroom", name: "Photoroom – packshot", what: "Usuwa tło z pierwszego zdjęcia i robi zdjęcie produktowe (Image Editing API v2, plan Plus).",
+    keyUrl: "https://app.photoroom.com/api-dashboard",
+    fields: [
+      { key: "PHOTOROOM_KEY", label: "Klucz API", secret: true, hint: "Klucz sandbox (sandbox_…) służy tylko do testów" },
+      { key: "PHOTOROOM_TLO", label: "Kolor tła (HEX)", hint: "FFFFFF" },
+      { key: "PHOTOROOM_MARGINES", label: "Margines wokół produktu", hint: "0.1 = 10%" },
+      { key: "PHOTOROOM_CIEN", label: "Cień", hint: "puste = bez cienia, ai.soft = miękki" },
+    ],
+  },
+  { id: "drive", name: "Google Drive – pliki", what: "Zdjęcia, głosówki i packshoty w folderach dostaw.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
+  { id: "arkusz", name: "Arkusz Manager Products", what: "Baza produktów, dostaw, słowników i zgłoszeń.", fields: [], link: "arkusz", linkLabel: "Otwórz arkusz" },
+  {
+    id: "magazyn", name: "Arkusz Magazyn OneRiver", what: "Zajęte Symbole w ST_OFI/ST_INCO i kolejka druku etykiet DRUK_KOLEJKA.",
+    fields: [{ key: "MAGAZYN_ARKUSZ_ID", label: "Id albo adres arkusza magazynu" }], link: "magazyn", linkLabel: "Otwórz magazyn",
+  },
+];
+
+function FieldRow({ f, current, def }: { f: Field; current: string; def?: string }) {
+  const [v, setV] = useState("");
+  const [edit, setEdit] = useState(false);
+  const set = trpc.integrations.set.useMutation();
+  const shown = current || (def ? `domyślnie: ${def}` : "");
+  const submit = async (value: string) => {
+    await set.mutateAsync({ key: f.key, value });
+    setV("");
+    setEdit(false);
+  };
+  return (
+    <div>
+      <Label className="text-xs text-stone-500">{f.label}</Label>
+      {!edit ? (
+        <div className="flex items-center gap-2 mt-1">
+          <span className={`flex-1 text-sm font-mono truncate ${current ? "" : "text-stone-400"}`}>{shown || "nie ustawiono"}</span>
+          <Button size="sm" variant="outline" onClick={() => setEdit(true)}>{current ? "Zmień" : "Ustaw"}</Button>
+          {current && f.secret && (
+            <Button size="sm" variant="ghost" className="text-red-600" disabled={set.isPending}
+              onClick={() => confirm("Usunąć klucz?") && submit("")}>Usuń</Button>
+          )}
+        </div>
+      ) : (
+        <div className="flex gap-2 mt-1">
+          <Input type={f.secret ? "password" : "text"} autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder={f.hint} />
+          <Button size="sm" disabled={set.isPending} onClick={() => submit(v)}>{set.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Zapisz"}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEdit(false)}>Anuluj</Button>
+        </div>
+      )}
+      {f.hint && !edit && <p className="text-[11px] text-stone-400 mt-0.5">{f.hint}</p>}
+      {set.error && <p className="text-xs text-red-600">{String(set.error.message)}</p>}
+    </div>
+  );
+}
+
+export default function IntegrationsPanel() {
+  const { data, error } = trpc.integrations.state.useQuery();
+  const [tests, setTests] = useState<Record<string, { ok: boolean; msg: string } | "busy">>({});
+
+  const test = async (id: string) => {
+    setTests((t) => ({ ...t, [id]: "busy" }));
+    try {
+      const r: any = await api("integrations.test", { service: id });
+      setTests((t) => ({ ...t, [id]: { ok: true, msg: `${r.message} (${(r.ms / 1000).toFixed(1)} s)` } }));
+    } catch (e) {
+      setTests((t) => ({ ...t, [id]: { ok: false, msg: (e as Error).message } }));
+    }
+  };
+
+  if (error) return <p className="text-sm text-red-600 p-4">{String(error.message)}. Jeśli pisze „Nieznana akcja”, wklej nowy Kod.gs i wdróż nową wersję.</p>;
+  if (!data) return <p className="text-sm text-stone-500 p-4">Wczytuję…</p>;
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-stone-600">
+        Klucze zapisują się we Właściwościach skryptu na Twoim koncie Google, aplikacja widzi tylko 4 ostatnie znaki.
+        Po ustawieniu kliknij „Testuj”.
+      </p>
+      <Card className="bg-white">
+        <CardContent className="p-3 text-sm flex flex-wrap gap-x-6 gap-y-1">
+          <span className="flex items-center gap-1">
+            {data.triggerOk ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <XCircle className="w-4 h-4 text-red-500" />}
+            Automat AI co minutę {data.triggerOk ? "działa" : "nie działa – uruchom instaluj"}
+          </span>
+          <span>Ostatni nadany Symbol: <b>{data.lastSymbol || "—"}</b></span>
+        </CardContent>
+      </Card>
+      {SERVICES.map((s) => {
+        const t = tests[s.id];
+        const link = s.link ? data.links?.[s.link] : "";
+        return (
+          <Card key={s.id} className="bg-white">
+            <CardContent className="p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-medium">{s.name}</p>
+                  <p className="text-xs text-stone-500">{s.what}</p>
+                </div>
+                <Button size="sm" variant="outline" disabled={t === "busy"} onClick={() => test(s.id)}>
+                  {t === "busy" ? <Loader2 className="w-4 h-4 animate-spin" /> : <><PlugZap className="w-4 h-4 mr-1" /> Testuj</>}
+                </Button>
+              </div>
+              {s.fields.map((f) => <FieldRow key={f.key} f={f} current={data.values?.[f.key] || ""} def={data.defaults?.[f.key]} />)}
+              <div className="flex flex-wrap gap-3 text-xs">
+                {link && <a className="underline text-stone-600 inline-flex items-center gap-1" href={link} target="_blank" rel="noreferrer">{s.linkLabel} <ExternalLink className="w-3 h-3" /></a>}
+                {s.keyUrl && <a className="underline text-stone-600 inline-flex items-center gap-1" href={s.keyUrl} target="_blank" rel="noreferrer">Gdzie wziąć klucz <ExternalLink className="w-3 h-3" /></a>}
+              </div>
+              {t && t !== "busy" && (
+                <p className={`text-sm flex items-start gap-2 ${t.ok ? "text-emerald-700" : "text-red-600"}`}>
+                  {t.ok ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <XCircle className="w-4 h-4 shrink-0 mt-0.5" />} {t.msg}
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
