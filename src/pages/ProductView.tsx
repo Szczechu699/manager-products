@@ -30,6 +30,7 @@ export default function ProductView() {
   const setStatusMutation = trpc.products.setStatus.useMutation();
   const gtinMutation = trpc.codes.assignGtin.useMutation();
   const printMutation = trpc.products.printLabel.useMutation();
+  const cancelPrint = trpc.products.cancelPrint.useMutation();
   const [printQty, setPrintQty] = useState("");
   const [editing, setEditing] = useState(false);
   const { data: settings } = trpc.settings.get.useQuery();
@@ -245,6 +246,13 @@ export default function ProductView() {
               </Button>
               {printMutation.data && <span className="text-xs text-emerald-700">W kolejce generatora ({printMutation.data.qty} szt.)</span>}
               {printMutation.error && <span className="text-xs text-red-600">{String(printMutation.error.message)}</span>}
+              {product.printedAt && (
+                <button className="text-xs underline text-stone-500" disabled={cancelPrint.isPending}
+                  onClick={() => confirm("Anulować oczekujące zlecenia druku tego produktu? Generator ich nie pokaże.") &&
+                    cancelPrint.mutateAsync({ id: product.id }).then((r: any) => alert(r.cancelled ? `Anulowano zleceń: ${r.cancelled}` : "Brak oczekujących zleceń – wszystko wydrukowane albo już anulowane.")).catch((e: Error) => alert(e.message))}>
+                  {cancelPrint.isPending ? "anuluję…" : "anuluj zlecenie druku"}
+                </button>
+              )}
             </div>
             {product.driveFolderId && (
               <a className="underline text-stone-600" href={driveLink(product.driveFolderId, true)} target="_blank" rel="noreferrer">Folder na Dysku</a>

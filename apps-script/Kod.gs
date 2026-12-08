@@ -714,6 +714,29 @@ var AKCJE = {
     return { id: zlecenie, code: kod, qty: ilosc };
   },
 
+  /** Anuluje oczekujące zlecenia druku produktu (status „Anulowane” w DRUK_KOLEJKA) – generator ich nie pokaże. */
+  "products.cancelPrint": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    var ile = zablokuj_(function () {
+      var sh = SpreadsheetApp.openById(wlasciwosc_("MAGAZYN_ARKUSZ_ID")).getSheetByName(DRUK_KARTA);
+      if (!sh || sh.getLastRow() < 2) return 0;
+      var w = sh.getDataRange().getValues();
+      var nag = w[0].map(function (v) { return String(v).trim(); });
+      var kId = nag.indexOf("ID"), kSt = nag.indexOf("Status"), kKod = nag.indexOf("Kod"), kSym = nag.indexOf("Symbol");
+      var n = 0;
+      for (var i = 1; i < w.length; i++) {
+        var nasz = String(w[i][kId]).indexOf("MP-") === 0 &&
+          (String(w[i][kSym]).trim() === String(p.productId) || String(w[i][kKod]).replace(/^'/, "").trim() === String(p.ean) || (d.code && String(w[i][kKod]).replace(/^'/, "").trim() === String(d.code)));
+        if (nasz && String(w[i][kSt]).trim() === "Oczekuje") { sh.getRange(i + 1, kSt + 1).setValue("Anulowane"); n++; }
+      }
+      return n;
+    });
+    CacheService.getScriptCache().remove("zajeteMagazyn");
+    loguj_(u, "anulowano druk", "PRODUKTY", p.id, ile + " zleceń");
+    return { cancelled: ile };
+  },
+
   // ─── Import i dopasowanie produktów z WooCommerce ───
   /**
    * rows: [{wooId, sku, gtin, name, category, price, status, stock, images: [url], parentId, type}]
@@ -1367,7 +1390,9 @@ function zajeteWMagazynie_() {
     var wd = druk.getDataRange().getValues();
     var kk = wd[0].map(function (v) { return String(v).trim(); }).indexOf("Kod");
     var ks = wd[0].map(function (v) { return String(v).trim(); }).indexOf("Symbol");
+    var kst = wd[0].map(function (v) { return String(v).trim(); }).indexOf("Status");
     for (var r2 = 1; r2 < wd.length; r2++) {
+      if (kst >= 0 && /^anulowan/i.test(String(wd[r2][kst]).trim())) continue; // anulowane zlecenie nie blokuje numeru
       var nd = kk >= 0 ? numerZEan_(wd[r2][kk]) : null;
       if (nd) out.push(nd);
       if (ks >= 0 && /^\d{1,5}$/.test(String(wd[r2][ks]).trim())) out.push(parseInt(wd[r2][ks], 10));
