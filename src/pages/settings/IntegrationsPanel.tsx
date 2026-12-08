@@ -4,11 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { trpc } from "@/providers/trpc";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-interface Field { key: string; label: string; secret?: boolean; hint?: string }
+interface Field { key: string; label: string; secret?: boolean; hint?: string; multiline?: boolean }
 interface Service { id: string; name: string; what: string; fields: Field[]; link?: string; linkLabel?: string; keyUrl?: string }
 
 const SERVICES: Service[] = [
@@ -29,13 +30,15 @@ const SERVICES: Service[] = [
     ],
   },
   {
-    id: "photoroom", name: "Photoroom – packshot", what: "Usuwa tło z pierwszego zdjęcia i robi zdjęcie produktowe (Image Editing API v2, plan Plus).",
+    id: "photoroom", name: "Photoroom – packshot", what: "Robi zdjęcie produktowe z pierwszego zdjęcia (Image Editing API v2 /v2/edit, 1 wywołanie = 1 zdjęcie z puli).",
     keyUrl: "https://app.photoroom.com/api-dashboard",
     fields: [
-      { key: "PHOTOROOM_KEY", label: "Klucz API", secret: true, hint: "Klucz sandbox (sandbox_…) służy tylko do testów" },
-      { key: "PHOTOROOM_TLO", label: "Kolor tła (HEX)", hint: "FFFFFF" },
-      { key: "PHOTOROOM_MARGINES", label: "Margines wokół produktu", hint: "0.1 = 10%" },
-      { key: "PHOTOROOM_CIEN", label: "Cień", hint: "puste = bez cienia, ai.soft = miękki" },
+      { key: "PHOTOROOM_KEY", label: "Klucz API", secret: true, hint: "Do pracy klucz produkcyjny sk_pr_…; sandbox_… jest darmowy, ale daje znak wodny" },
+      { key: "PHOTOROOM_TRYB", label: "Tryb", hint: "packshot = usunięcie tła, białe tło, cień (produkt bez zmian); ai = Edit with AI według promptu poniżej" },
+      { key: "PHOTOROOM_TLO", label: "Kolor tła (HEX) – tryb packshot", hint: "FFFFFF" },
+      { key: "PHOTOROOM_MARGINES", label: "Margines wokół produktu – tryb packshot", hint: "0.1 = 10%" },
+      { key: "PHOTOROOM_CIEN", label: "Cień – tryb packshot", hint: "ai.floating = lewitacja, ai.soft = miękki, ai.hard = ostry, brak = bez cienia" },
+      { key: "PHOTOROOM_PROMPT", label: "Prompt – tryb ai", multiline: true, hint: "Po angielsku. Zostaw zdanie, żeby AI nie zmieniało produktu." },
     ],
   },
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
@@ -65,18 +68,23 @@ function FieldRow({ f, current, def }: { f: Field; current: string; def?: string
       <Label className="text-xs text-stone-500">{f.label}</Label>
       {!edit ? (
         <div className="flex items-center gap-2 mt-1">
-          <span className={`flex-1 text-sm font-mono truncate ${current ? "" : "text-stone-400"}`}>{shown || "nie ustawiono"}</span>
-          <Button size="sm" variant="outline" onClick={() => setEdit(true)}>{current ? "Zmień" : "Ustaw"}</Button>
+          <span className={`flex-1 text-sm ${f.multiline ? "whitespace-pre-wrap line-clamp-4" : "font-mono truncate"} ${current ? "" : "text-stone-400"}`}>{shown || "nie ustawiono"}</span>
+          <Button size="sm" variant="outline" onClick={() => { setV(f.multiline ? current || def || "" : ""); setEdit(true); }}>{current ? "Zmień" : "Ustaw"}</Button>
           {current && f.secret && (
             <Button size="sm" variant="ghost" className="text-red-600" disabled={set.isPending}
               onClick={() => confirm("Usunąć klucz?") && submit("")}>Usuń</Button>
           )}
         </div>
       ) : (
-        <div className="flex gap-2 mt-1">
-          <Input type={f.secret ? "password" : "text"} autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder={f.hint} />
+        <div className={`flex gap-2 mt-1 ${f.multiline ? "flex-col" : ""}`}>
+          {f.multiline
+            ? <Textarea rows={6} value={v} onChange={(e) => setV(e.target.value)} placeholder={f.hint} />
+            : <Input type={f.secret ? "password" : "text"} autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder={f.hint} />}
+          <div className="flex gap-2">
           <Button size="sm" disabled={set.isPending} onClick={() => submit(v)}>{set.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Zapisz"}</Button>
           <Button size="sm" variant="ghost" onClick={() => setEdit(false)}>Anuluj</Button>
+          {f.multiline && current && <Button size="sm" variant="ghost" disabled={set.isPending} onClick={() => submit("")}>Przywróć domyślny</Button>}
+          </div>
         </div>
       )}
       {f.hint && !edit && <p className="text-[11px] text-stone-400 mt-0.5">{f.hint}</p>}
