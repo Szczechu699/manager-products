@@ -370,7 +370,7 @@ var AKCJE = {
         try { DriveApp.getFileById(f).setTrashed(true); } catch (e) { /* już usunięty */ }
         if (i >= 0) { raw.splice(i, 1); zm.rawPhotos = raw; }
         if (p.packshotId === f) zm.packshotId = "";
-        if (p.lifestylePhotos) zm.lifestylePhotos = p.lifestylePhotos.filter(function (x) { return x !== f; });
+        if (p.detailPhotos) zm.detailPhotos = p.detailPhotos.filter(function (x) { return x !== f; });
       } else if (i >= 0) {
         var j = d.action === "main" ? 0 : d.action === "left" ? Math.max(0, i - 1) : Math.min(raw.length - 1, i + 1);
         raw.splice(i, 1); raw.splice(j, 0, f); zm.rawPhotos = raw;
@@ -1557,7 +1557,7 @@ function przetworzProdukt_(id, kto) {
 /**
  * Porównuje zdjęcia produktu z folderem na Dysku:
  * - plik usunięty na Dysku (kosz albo trwale) znika z produktu,
- * - nowe zdjęcie wrzucone do folderu produktu dochodzi do produktu (_PACKSHOT → packshot, _LIFESTYLE → lifestyle, reszta → zdjęcia).
+ * - nowe zdjęcie wrzucone do folderu produktu dochodzi do produktu (_PACKSHOT → packshot, _DETAL → zbliżenia, reszta → zdjęcia).
  * Zapisuje zmiany tylko, gdy coś się różni. Zwraca produkt po zmianach.
  */
 function synchronizujZdjecia_(p) {
@@ -1578,7 +1578,7 @@ function synchronizujZdjecia_(p) {
   };
   var znane = {};
   var raw = (p.rawPhotos || []).filter(function (id) { znane[id] = 1; return istnieje(id); });
-  var life = p.lifestylePhotos ? p.lifestylePhotos.filter(function (id) { znane[id] = 1; return istnieje(id); }) : null;
+  var life = p.detailPhotos ? p.detailPhotos.filter(function (id) { znane[id] = 1; return istnieje(id); }) : null;
   var pack = p.packshotId; if (pack) znane[pack] = 1;
   if (pack && !istnieje(pack)) pack = "";
   Object.keys(wFolderze).sort(function (a, b) { return wFolderze[a].localeCompare(wFolderze[b]); }).forEach(function (id) {
@@ -1586,12 +1586,12 @@ function synchronizujZdjecia_(p) {
     var n = wFolderze[id];
     if (/_PACKSHOT_TEST/i.test(n)) return;
     if (/_PACKSHOT/i.test(n)) { if (!pack) pack = id; return; }
-    if (/_LIFESTYLE/i.test(n)) { if (life) life.push(id); return; }
+    if (/_DETAL/i.test(n)) { if (life) life.push(id); return; }
     raw.push(id); nowe.push(n);
   });
   var zm = {};
   if (JSON.stringify(raw) !== JSON.stringify(p.rawPhotos || [])) zm.rawPhotos = raw;
-  if (life && JSON.stringify(life) !== JSON.stringify(p.lifestylePhotos)) zm.lifestylePhotos = life;
+  if (life && JSON.stringify(life) !== JSON.stringify(p.detailPhotos)) zm.detailPhotos = life;
   if ((pack || "") !== (p.packshotId || "")) zm.packshotId = pack || "";
   if (!Object.keys(zm).length) return p;
   zmien_("PRODUKTY", p.id, zm);
@@ -1609,8 +1609,8 @@ function synchronizujZdjeciaWszystkich_(limitMs) {
   for (var i = 0; i < lista.length; i++) {
     if (Date.now() - start > (limitMs || 60000)) break;
     var p = lista[(od + i) % lista.length];
-    var przed = JSON.stringify([p.rawPhotos, p.packshotId, p.lifestylePhotos]);
-    try { var po = synchronizujZdjecia_(p); if (JSON.stringify([po.rawPhotos, po.packshotId, po.lifestylePhotos]) !== przed) zmienione++; } catch (e) { /* */ }
+    var przed = JSON.stringify([p.rawPhotos, p.packshotId, p.detailPhotos]);
+    try { var po = synchronizujZdjecia_(p); if (JSON.stringify([po.rawPhotos, po.packshotId, po.detailPhotos]) !== przed) zmienione++; } catch (e) { /* */ }
     n++;
   }
   props.setProperty("SYNC_ZDJEC_OD", String(lista.length ? (od + n) % lista.length : 0));
