@@ -26,7 +26,8 @@ const SERVICES: Service[] = [
     keyUrl: "https://console.anthropic.com/settings/keys",
     fields: [
       { key: "ANTHROPIC_KEY", label: "Klucz API (sk-ant-…)", secret: true },
-      { key: "MODEL_TEKST", label: "Model", hint: "claude-sonnet-5-5" },
+      { key: "MODEL_EKSTRAKCJA", label: "Model do rozkładania tekstu/głosówki na pola", hint: "claude-haiku-5-5 (szybki i tani); trudniejsze opisy: claude-sonnet-5-5" },
+      { key: "MODEL_TEKST", label: "Model do opisów WordPress, FB i IG", hint: "claude-sonnet-5-5 (lepszy język); taniej: claude-haiku-5-5" },
     ],
   },
   {
@@ -41,7 +42,7 @@ const SERVICES: Service[] = [
       { key: "PHOTOROOM_PROMPT", label: "Prompt – tryb ai", multiline: true, hint: "Po angielsku. Zostaw zdanie, żeby AI nie zmieniało produktu." },
     ],
   },
-  { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
+  { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder. Zdjęcia usunięte albo dodane w folderze na Dysku aplikacja zauważa przy otwarciu produktu i co 15 minut.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
   { id: "arkusz", name: "Arkusz Manager Products", what: "Baza produktów, dostaw, słowników i zgłoszeń.", fields: [], link: "arkusz", linkLabel: "Otwórz arkusz" },
   {
     id: "magazyn", name: "Arkusz Magazyn OneRiver", what: "Zajęte Symbole w ST_OFI (numeracja tylko z magazynu OFI) i kolejka druku etykiet DRUK_KOLEJKA.",

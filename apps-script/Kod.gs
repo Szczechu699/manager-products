@@ -15,7 +15,8 @@
  *   OPENAI_KEY         klucz OpenAI (transkrypcja Whisper)
  *   ANTHROPIC_KEY      klucz Anthropic (ekstrakcja danych i opisy)
  *   PHOTOROOM_KEY      klucz Photoroom (packshot, Image Editing API v2) – opcjonalnie
- *   MODEL_TEKST        domyślnie claude-sonnet-5-5
+ *   MODEL_TEKST        model do opisów WordPress/FB/IG, domyślnie claude-sonnet-5-5
+ *   MODEL_EKSTRAKCJA   model do rozkładania głosówki/tekstu na pola, domyślnie claude-haiku-5-5
  *   MODEL_TRANSKRYPCJA domyślnie gpt-transcribe (whisper-1 jest wycofywany w lutym 2027)
  *   PHOTOROOM_TLO      kolor tła packshotu, domyślnie FFFFFF
  *   PHOTOROOM_MARGINES margines wokół produktu (0–0.4), domyślnie 0.1
@@ -28,12 +29,12 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.4.3"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.4.4"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
   OPENAI_KEY: { tajny: true }, ANTHROPIC_KEY: { tajny: true }, PHOTOROOM_KEY: { tajny: true },
-  MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
+  MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_EKSTRAKCJA: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
 };
 
@@ -254,6 +255,7 @@ var AKCJE = {
   "products.get": function (d) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
+    try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ }
     p.shipment = znajdz_("DOSTAWY", p.shipmentId);
     return p;
   },
@@ -352,6 +354,69 @@ var AKCJE = {
   },
 
   /** Dopisanie zdjęć do istniejącego produktu (z karty produktu). */
+  /**
+   * Edycja zdjęć produktu. d = { id, fileId, action: delete | main | left | right }
+   * delete: plik idzie do kosza na Dysku (30 dni) i znika z produktu; main: zdjęcie na pierwsze miejsce
+   * (pierwsze = główne w eksporcie i źródło packshotu); left/right: przesunięcie w kolejności.
+   */
+  "products.photos": function (d, u) {
+    return zablokuj_(function () {
+      var p = znajdz_("PRODUKTY", d.id);
+      if (!p) throw new Error("Produkt nie istnieje");
+      var f = d.fileId, zm = { updatedAt: new Date().toISOString() };
+      var raw = (p.rawPhotos || []).slice();
+      var i = raw.indexOf(f);
+      if (d.action === "delete") {
+        try { DriveApp.getFileById(f).setTrashed(true); } catch (e) { /* już usunięty */ }
+        if (i >= 0) { raw.splice(i, 1); zm.rawPhotos = raw; }
+        if (p.packshotId === f) zm.packshotId = "";
+        if (p.lifestylePhotos) zm.lifestylePhotos = p.lifestylePhotos.filter(function (x) { return x !== f; });
+      } else if (i >= 0) {
+        var j = d.action === "main" ? 0 : d.action === "left" ? Math.max(0, i - 1) : Math.min(raw.length - 1, i + 1);
+        raw.splice(i, 1); raw.splice(j, 0, f); zm.rawPhotos = raw;
+      } else if (d.action === "main" && p.packshotId === f) {
+        throw new Error("Packshot jest zawsze pokazywany jako pierwszy");
+      } else throw new Error("Nie znam tego zdjęcia");
+      zmien_("PRODUKTY", p.id, zm);
+      loguj_(u, d.action === "delete" ? "usunięto zdjęcie" : "zmieniono kolejność zdjęć", "PRODUKTY", p.id, f);
+      return Object.assign(p, zm);
+    });
+  },
+
+  /** Ręczna zmiana Symbolu (SKU). d = { id, symbol } – numer musi być wolny; EAN wewnętrzny liczy się od nowa. */
+  "products.changeSymbol": function (d, u) {
+    return zablokuj_(function () {
+      var p = znajdz_("PRODUKTY", d.id);
+      if (!p) throw new Error("Produkt nie istnieje");
+      var nr = parseInt(d.symbol, 10);
+      if (!/^\d{1,5}$/.test(String(d.symbol).trim()) || nr < 1 || nr > SYMBOL_MAX) throw new Error("Symbol to liczba od 1 do " + SYMBOL_MAX);
+      if (String(nr) === String(p.productId)) return p;
+      CacheService.getScriptCache().remove("zajeteMagazyn");
+      var z = zajeteSymbole_();
+      var stary = parseInt(p.productId, 10);
+      if (z.zajete[nr]) throw new Error("Symbol " + nr + " jest już zajęty (magazyn OFI, kolejka druku albo inny produkt)");
+      var zm = { productId: String(nr), updatedAt: new Date().toISOString() };
+      if (!p.ean || numerZEan_(p.ean) === stary) zm.ean = eanZNumeru_(nr);
+      zmien_("PRODUKTY", p.id, zm);
+      Object.assign(p, zm);
+      try { folderDlaProduktu_(p); } catch (e) { /* folder dopasuje „Uporządkuj foldery” */ }
+      loguj_(u, "zmieniono Symbol", "PRODUKTY", p.id, stary + " → " + nr + (p.printedAt ? " (etykieta była już drukowana)" : ""));
+      return p;
+    });
+  },
+
+  /** Wolne Symbole jak w generatorze: następny wolny i luki poniżej najwyższego zajętego. d = { limit? } */
+  "symbols.free": function (d) {
+    var z = zajeteSymbole_();
+    var max = 0;
+    Object.keys(z.zajete).forEach(function (k) { if (+k > max) max = +k; });
+    var nastepny = nastepnyWolny_(z), luki = [], limit = Math.min(500, parseInt(d && d.limit, 10) || 200);
+    for (var n = Math.max(1, parseInt(wlasciwosc_("SYMBOL_OD") || "1", 10)); n < max && luki.length < limit; n++) if (!z.zajete[n]) luki.push(n);
+    var kolejne = [];
+    for (var k = nastepny; kolejne.length < 10 && k <= SYMBOL_MAX; k++) if (!z.zajete[k]) kolejne.push(k);
+    return { next: nastepny, max: max, gaps: luki, following: kolejne, taken: Object.keys(z.zajete).length };
+  },
+
   "products.addPhotos": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
@@ -435,7 +500,7 @@ var AKCJE = {
     czytaj_("PRODUKTY").forEach(function (p) {
       if (!p.driveFolderId) return;
       if (Date.now() - start > 4.5 * 60 * 1000) { reszta++; return; }
-      try { folderDlaProduktu_(p); ok++; } catch (e) { bledy++; }
+      try { p.driveFolderId = folderDlaProduktu_(p).getId(); synchronizujZdjecia_(p); ok++; } catch (e) { bledy++; }
     });
     loguj_(u, "porządek folderów", "PRODUKTY", "", ok + " ok, " + bledy + " błędów, zostało " + reszta);
     return { moved: ok, errors: bledy, remaining: reszta, categories: kategorie };
@@ -835,7 +900,7 @@ var AKCJE = {
     if (false) linki.magazyn = "https://docs.google.com/spreadsheets/d/" + o.MAGAZYN_ARKUSZ_ID + "/edit";
     return {
       values: o, links: linki,
-      defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "0.1",
+      defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_EKSTRAKCJA: "claude-haiku-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "0.1",
         PHOTOROOM_CIEN: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_CIEN, PHOTOROOM_TRYB: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_TRYB, PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT },
       lastSymbol: parseInt(props.getProperty("OSTATNI_SYMBOL") || "0", 10),
       nextSymbol: (function () { try { return podgladSymbolu_(); } catch (e) { return null; } })(),
@@ -882,7 +947,8 @@ var TESTY_ = {
   anthropic: function () {
     if (!wlasciwosc_("ANTHROPIC_KEY")) throw new Error("Brak klucza ANTHROPIC_KEY");
     var t = llm_("Odpowiedz jednym słowem: OK", 10);
-    return "Claude odpowiada (" + (wlasciwosc_("MODEL_TEKST") || "claude-sonnet-5-5") + "): " + t.trim().slice(0, 40);
+    var t2 = llm_("Odpowiedz jednym słowem: OK", 10, modelEkstrakcji_());
+    return "Claude odpowiada – opisy: " + modelTekstu_() + " (" + t.trim().slice(0, 20) + "), rozkład na pola: " + modelEkstrakcji_() + " (" + t2.trim().slice(0, 20) + ").";
   },
   photoroom: function () {
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza PHOTOROOM_KEY");
@@ -1487,6 +1553,71 @@ function przetworzProdukt_(id, kto) {
 }
 
 /** Wyzwalacz czasowy (co minutę): przetwarza produkty czekające na AI. */
+// ─── Zdjęcia: synchronizacja z Dyskiem (w obie strony) ───
+/**
+ * Porównuje zdjęcia produktu z folderem na Dysku:
+ * - plik usunięty na Dysku (kosz albo trwale) znika z produktu,
+ * - nowe zdjęcie wrzucone do folderu produktu dochodzi do produktu (_PACKSHOT → packshot, _LIFESTYLE → lifestyle, reszta → zdjęcia).
+ * Zapisuje zmiany tylko, gdy coś się różni. Zwraca produkt po zmianach.
+ */
+function synchronizujZdjecia_(p) {
+  if (!p.driveFolderId) return p;
+  var folder;
+  try { folder = DriveApp.getFolderById(p.driveFolderId); if (folder.isTrashed()) return p; } catch (e) { return p; }
+  var wFolderze = {}, nowe = [];
+  var it = folder.getFiles();
+  while (it.hasNext()) {
+    var f = it.next();
+    if (f.isTrashed() || !/^image\//.test(f.getMimeType())) continue;
+    wFolderze[f.getId()] = f.getName();
+  }
+  var istnieje = function (id) {
+    if (!id) return false;
+    if (wFolderze[id] !== undefined) return true;
+    try { return !DriveApp.getFileById(id).isTrashed(); } catch (e) { return false; } // przeniesiony gdzie indziej – zostaje
+  };
+  var znane = {};
+  var raw = (p.rawPhotos || []).filter(function (id) { znane[id] = 1; return istnieje(id); });
+  var life = p.lifestylePhotos ? p.lifestylePhotos.filter(function (id) { znane[id] = 1; return istnieje(id); }) : null;
+  var pack = p.packshotId; if (pack) znane[pack] = 1;
+  if (pack && !istnieje(pack)) pack = "";
+  Object.keys(wFolderze).sort(function (a, b) { return wFolderze[a].localeCompare(wFolderze[b]); }).forEach(function (id) {
+    if (znane[id]) return;
+    var n = wFolderze[id];
+    if (/_PACKSHOT_TEST/i.test(n)) return;
+    if (/_PACKSHOT/i.test(n)) { if (!pack) pack = id; return; }
+    if (/_LIFESTYLE/i.test(n)) { if (life) life.push(id); return; }
+    raw.push(id); nowe.push(n);
+  });
+  var zm = {};
+  if (JSON.stringify(raw) !== JSON.stringify(p.rawPhotos || [])) zm.rawPhotos = raw;
+  if (life && JSON.stringify(life) !== JSON.stringify(p.lifestylePhotos)) zm.lifestylePhotos = life;
+  if ((pack || "") !== (p.packshotId || "")) zm.packshotId = pack || "";
+  if (!Object.keys(zm).length) return p;
+  zmien_("PRODUKTY", p.id, zm);
+  loguj_({ nazwa: "Dysk" }, "zdjęcia zsynchronizowane z Dyskiem", "PRODUKTY", p.id, nowe.length ? "nowe: " + nowe.join(", ") : "usunięte na Dysku");
+  return Object.assign(p, zm);
+}
+
+/** Co 15 minut (z wyzwalacza przetworzKolejke) przegląda kolejne produkty – najwyżej 60 s na raz. */
+function synchronizujZdjeciaWszystkich_(limitMs) {
+  var props = PropertiesService.getScriptProperties();
+  var ost = parseInt(props.getProperty("SYNC_ZDJEC_CZAS") || "0", 10);
+  if (!limitMs && Date.now() - ost < 15 * 60 * 1000) return null;
+  var start = Date.now(), lista = czytaj_("PRODUKTY").filter(function (p) { return p.driveFolderId; });
+  var od = parseInt(props.getProperty("SYNC_ZDJEC_OD") || "0", 10), n = 0, zmienione = 0;
+  for (var i = 0; i < lista.length; i++) {
+    if (Date.now() - start > (limitMs || 60000)) break;
+    var p = lista[(od + i) % lista.length];
+    var przed = JSON.stringify([p.rawPhotos, p.packshotId, p.lifestylePhotos]);
+    try { var po = synchronizujZdjecia_(p); if (JSON.stringify([po.rawPhotos, po.packshotId, po.lifestylePhotos]) !== przed) zmienione++; } catch (e) { /* */ }
+    n++;
+  }
+  props.setProperty("SYNC_ZDJEC_OD", String(lista.length ? (od + n) % lista.length : 0));
+  props.setProperty("SYNC_ZDJEC_CZAS", String(Date.now()));
+  return { checked: n, changed: zmienione, total: lista.length };
+}
+
 function przetworzKolejke() {
   var start = Date.now();
   var czekaja = czytaj_("PRODUKTY").filter(function (p) { return p.status === "w_trakcie_obrobki"; });
@@ -1497,6 +1628,7 @@ function przetworzKolejke() {
       zmien_("PRODUKTY", czekaja[i].id, { status: "do_uzupelnienia", aiError: String(e.message || e) });
     }
   }
+  if (Date.now() - start < 3 * 60 * 1000) { try { synchronizujZdjeciaWszystkich_(); } catch (e) { /* */ } }
 }
 
 function transkrybuj_(blob, slowa) {
@@ -1534,7 +1666,7 @@ function wyciagnijDane_(tekst, kategorie, sl) {
     "purchaseCost, purchaseCurrency, suggestedPrice, quantity, descriptionRaw, usp, " +
     "attributes (obiekt {nazwa atrybutu: wartość}, tylko te z tekstu).\n\n" +
     "Transkrypcja:\n\"\"\"\n" + tekst + "\n\"\"\"";
-  return parsujJson_(llm_(prompt));
+  return parsujJson_(llm_(prompt, 2000, modelEkstrakcji_()));
 }
 
 function generujOpisy_(p, ust) {
@@ -1552,14 +1684,18 @@ function generujOpisy_(p, ust) {
   return parsujJson_(llm_(prompt, 3000));
 }
 
-function llm_(prompt, maxTokens) {
+function modelTekstu_() { return wlasciwosc_("MODEL_TEKST") || "claude-sonnet-5-5"; }
+function modelEkstrakcji_() { return wlasciwosc_("MODEL_EKSTRAKCJA") || "claude-haiku-5-5"; }
+
+/** model: id modelu Claude (domyślnie MODEL_TEKST). Bez klucza Anthropic – zapasowo OpenAI. */
+function llm_(prompt, maxTokens, model) {
   var ka = wlasciwosc_("ANTHROPIC_KEY");
   if (ka) {
     var r = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", {
       method: "post", contentType: "application/json", muteHttpExceptions: true,
       headers: { "x-api-key": ka, "anthropic-version": "2023-06-01" },
       payload: JSON.stringify({
-        model: wlasciwosc_("MODEL_TEKST") || "claude-sonnet-5-5",
+        model: model || modelTekstu_(),
         max_tokens: maxTokens || 2000,
         messages: [{ role: "user", content: prompt }],
       }),
@@ -1573,7 +1709,7 @@ function llm_(prompt, maxTokens) {
     method: "post", contentType: "application/json", muteHttpExceptions: true,
     headers: { Authorization: "Bearer " + ko },
     payload: JSON.stringify({
-      model: wlasciwosc_("MODEL_TEKST") || "gpt-4o-mini",
+      model: /^gpt/.test(wlasciwosc_("MODEL_TEKST") || "") ? wlasciwosc_("MODEL_TEKST") : "gpt-4o-mini",
       response_format: { type: "json_object" },
       messages: [{ role: "user", content: prompt }],
     }),

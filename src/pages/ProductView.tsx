@@ -3,12 +3,13 @@ import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, FileText, Globe, Share2, Pencil, ImagePlus, Loader2 } from "lucide-react";
+import { ArrowLeft, FileText, Globe, Share2, Pencil, ImagePlus, Loader2, Trash2, ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { useRef, useState } from "react";
 import { driveLink, driveThumb } from "@/lib/api";
 import { resizeImage } from "@/lib/image";
 import { productAttributes } from "@/lib/dictionaries";
 import ProductEditDialog from "@/components/ProductEditDialog";
+import SymbolPicker from "@/components/SymbolPicker";
 import { eanSvg } from "@/lib/ean";
 
 const statusLabels: Record<string, string> = {
@@ -34,6 +35,8 @@ export default function ProductView() {
   const addPhotos = trpc.products.addPhotos.useMutation();
   const packshot = trpc.products.packshot.useMutation();
   const photoInput = useRef<HTMLInputElement>(null);
+  const photoEdit = trpc.products.photos.useMutation();
+  const [symbolOpen, setSymbolOpen] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"shop" | "fb" | "ig">("shop");
@@ -48,6 +51,12 @@ export default function ProductView() {
 
   const missing = (product.reviewFields as string[] | null) || [];
   const attrs = productAttributes(product, settings?.dictionaries);
+
+  const editPhoto = (fileId: string, action: "delete" | "main" | "left" | "right") => {
+    if (action === "delete" && !confirm("Usunąć to zdjęcie? Plik trafi do kosza na Dysku (można go przywrócić przez 30 dni).")) return;
+    photoEdit.mutateAsync({ id: product.id, fileId, action }).then(() => refetch()).catch((e: Error) => alert(e.message));
+  };
+  const rawList: string[] = product.rawPhotos || [];
 
   const onPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -129,7 +138,20 @@ export default function ProductView() {
         {/* Zdjęcia */}
         <div className="flex gap-2 overflow-x-auto">
           {[product.packshotId, ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
-            <div key={fid} className="shrink-0 relative">
+            <div key={fid} className={`shrink-0 relative ${photoEdit.isPending && photoEdit.variables?.fileId === fid ? "opacity-40" : ""}`}>
+              <div className="absolute top-1 right-1 flex gap-0.5 z-10">
+                {fid !== product.packshotId && rawList.indexOf(fid) > 0 && (
+                  <>
+                    <button title="Ustaw jako główne" onClick={() => editPhoto(fid, "main")} className="bg-white/90 rounded p-0.5 shadow"><Star className="w-3.5 h-3.5" /></button>
+                    <button title="W lewo" onClick={() => editPhoto(fid, "left")} className="bg-white/90 rounded p-0.5 shadow"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                  </>
+                )}
+                {fid !== product.packshotId && rawList.indexOf(fid) >= 0 && rawList.indexOf(fid) < rawList.length - 1 && (
+                  <button title="W prawo" onClick={() => editPhoto(fid, "right")} className="bg-white/90 rounded p-0.5 shadow"><ChevronRight className="w-3.5 h-3.5" /></button>
+                )}
+                <button title="Usuń zdjęcie" onClick={() => editPhoto(fid, "delete")} className="bg-white/90 text-red-600 rounded p-0.5 shadow"><Trash2 className="w-3.5 h-3.5" /></button>
+              </div>
+              {fid === rawList[0] && <span className="absolute top-1 left-1 text-[10px] bg-stone-800 text-white rounded px-1">główne</span>}
               <a href={driveLink(fid)} target="_blank" rel="noreferrer">
                 <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
               </a>
@@ -162,7 +184,10 @@ export default function ProductView() {
           <CardContent className="p-4 flex flex-wrap items-center gap-6 text-sm">
             <div>
               <span className="text-stone-500">Symbol (SKU)</span>
-              <p className="font-mono text-lg font-semibold">{product.productId}</p>
+              <p className="font-mono text-lg font-semibold flex items-center gap-2">{product.productId}
+                <button onClick={() => setSymbolOpen(true)} className="text-xs font-sans font-normal underline text-stone-500">zmień</button>
+              </p>
+              <SymbolPicker product={product} open={symbolOpen} onClose={() => setSymbolOpen(false)} onSaved={() => refetch()} />
             </div>
             <div>
               <span className="text-stone-500">EAN wewnętrzny (etykieta)</span>
