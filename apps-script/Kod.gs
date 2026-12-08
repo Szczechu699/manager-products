@@ -30,24 +30,31 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
   USTAWIENIA: ["klucz", "wartosc", "opis"],
+  KATEGORIE: ["sciezka", "aktywna"],
   LOG: ["czas", "kto", "akcja", "karta", "id", "szczegoly"],
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
   ["tonGlosu", "ciepły, autentyczny, z szacunkiem do kultur i rzemieślników", "Tone of voice marki"],
   ["grupaDocelowa", "osoby ceniące rękodzieło, unikalność i kultury Ameryki Południowej", "Do kogo piszemy"],
   ["zakazaneSlowa", "", "Słowa, których AI ma nie używać (po przecinku)"],
-  ["kategorie", "Ubrania, Biżuteria, Dodatki do ubrań, Ozdoby wnętrz, Akcesoria, Instrumenty, Nieskategoryzowane", "Zamknięta lista kategorii"],
 ];
+
+// Drzewo kategorii sklepu oneriver.pl (z eksportu WooCommerce 8.12.2026). Edytujesz je w karcie KATEGORIE.
+var DOMYSLNE_KATEGORIE = ["Biżuteria", "Biżuteria > Bransoletki", "Biżuteria > Bransoletki > Bransoletki makramowe", "Biżuteria > Bransoletki > Inne", "Biżuteria > Bransoletki > Koralikowe", "Biżuteria > Bransoletki > Skórzane", "Biżuteria > Bransoletki > Z Trawy", "Biżuteria > Bransoletki > Złota Trawa", "Biżuteria > Kolczyki", "Biżuteria > Kolczyki > Inne", "Biżuteria > Kolczyki > Kolczyki koralikowe", "Biżuteria > Kolczyki > Kolczyki makramowe", "Biżuteria > Kolczyki > Kolczyki z piór", "Biżuteria > Kolczyki > Złota Trawa", "Biżuteria > Kolie", "Biżuteria > Naszyjniki", "Biżuteria > Naszyjniki > Inne", "Biżuteria > Naszyjniki > Koralikowe", "Biżuteria > Naszyjniki > Makramowe", "Biżuteria > Naszyjniki > Skórzane", "Biżuteria > Naszyjniki > Z kamieni", "Biżuteria > Naszyjniki > Z nasion", "Biżuteria > Naszyjniki > Z piór", "Biżuteria > Naszyjniki > Złota Trawa", "Chilcuague", "Instrumenty etniczne", "Instrumenty etniczne > Grzechotki", "Kakao ceremonialne", "Odzież", "Odzież > Bluzy", "Odzież > Dodatki odzieżowe", "Odzież > Dodatki odzieżowe > Czapki", "Odzież > Dodatki odzieżowe > Kapelusze", "Odzież > Dodatki odzieżowe > Opaski", "Odzież > Dodatki odzieżowe > Paski i taśmy", "Odzież > Dodatki odzieżowe > Spinki do włosów", "Odzież > Dodatki odzieżowe > TORBY", "Odzież > Poncza", "Odzież > T-shirty", "Odzież > Ubrania damskie", "Odzież > Ubrania męskie", "Odzież > Ubrania unisex", "Rapé", "Rapé > Akcesoria do rapé", "Rapé > Akcesoria do rapé > Kuripe", "Rapé > Akcesoria do rapé > Pojemniki do rapé", "Rapé > Akcesoria do rapé > Tepi", "Rapé > Inne", "Rapé > Plemię Apurina", "Rapé > Plemię Fulni-ô", "Rapé > Plemię Huni Kuin", "Rapé > Plemię Katukina", "Rapé > Plemię Nukini", "Rapé > Plemię Shanenawa", "Rapé > Plemię Tikuna", "Rapé > Plemię Yawanawa", "Rapé > Rapé", "Rdzenna Zielarnia", "Rdzenna Zielarnia > Kadzidła naturalne", "Wystrój wnętrz i inne", "Wystrój wnętrz i inne > Inne", "Wystrój wnętrz i inne > Koliberki koralikowe", "Zapachy i olejki"];
+
+// Kolejka druku generatora etykiet OFI (karta w arkuszu magazynu, format KOD_GEN_API v2)
+var DRUK_KARTA = "DRUK_KOLEJKA";
+var DRUK_KOLUMNY = ["ID", "Data", "Kto", "Symbol", "Nazwa", "Kod", "Ilosc", "Zrodlo", "Status", "Wydrukowano"];
 
 // ─── Kody (wzór zgodny z _GENERATOR_ETYKIET_OFI.html) ───────────────────────
 var EAN_PREFIKS = "1234567";
@@ -365,11 +372,88 @@ var AKCJE = {
     return { ok: true };
   },
 
+  // ─── Druk etykiet: zlecenie do kolejki generatora OFI ───
+  "products.printLabel": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+    if (!id) throw new Error("Brak MAGAZYN_ARKUSZ_ID we Właściwościach skryptu");
+    var kod = d.useGtin && p.gtin ? p.gtin : p.ean;
+    if (!kod) throw new Error("Produkt nie ma kodu");
+    var ilosc = Math.max(1, Math.min(99, parseInt(d.qty, 10) || parseInt(p.quantity, 10) || 1));
+    var zlecenie = zablokuj_(function () {
+      var ss = SpreadsheetApp.openById(id);
+      var sh = ss.getSheetByName(DRUK_KARTA);
+      if (!sh) {
+        sh = ss.insertSheet(DRUK_KARTA);
+        sh.getRange(1, 1, 1, DRUK_KOLUMNY.length).setValues([DRUK_KOLUMNY]).setFontWeight("bold");
+        sh.setFrozenRows(1);
+      }
+      var nag = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (v) { return String(v).trim(); });
+      var zid = "MP-" + p.productId + "-" + Utilities.formatDate(new Date(), "Europe/Warsaw", "yyMMddHHmmss");
+      var w = { ID: zid, Data: new Date(), Kto: u.nazwa, Symbol: p.productId, Nazwa: p.name || "", Kod: "'" + kod,
+        Ilosc: ilosc, Zrodlo: "Manager Products", Status: "Oczekuje", Wydrukowano: "" };
+      sh.appendRow(nag.map(function (k) { return w[k] !== undefined ? w[k] : ""; }));
+      return zid;
+    });
+    zmien_("PRODUKTY", p.id, { printedAt: new Date().toISOString() });
+    loguj_(u, "zlecono druk etykiety", "PRODUKTY", p.id, kod + " × " + ilosc);
+    return { id: zlecenie, code: kod, qty: ilosc };
+  },
+
+  // ─── Import i dopasowanie produktów z WooCommerce ───
+  /**
+   * rows: [{wooId, sku, gtin, name, category, price, status, stock, images: [url], parentId, type}]
+   * Dopasowanie po SKU (= Symbol): istniejący produkt dostaje wooId i brakujące pola,
+   * nowy trafia do PRODUKTY ze źródłem „woo”. Nic nie jest wysyłane do sklepu.
+   */
+  "products.importWoo": function (d, u) {
+    wymagajAdmina_(u);
+    var rows = d.rows || [];
+    return zablokuj_(function () {
+      var po = {};
+      czytaj_("PRODUKTY").forEach(function (p) { if (p.productId) po[String(p.productId)] = p; });
+      var nowe = [], zmiany = 0, pominiete = 0, nastId = nastepneId_("PRODUKTY"), paczka = {};
+      var teraz = new Date().toISOString();
+      rows.forEach(function (r) {
+        var sku = String(r.sku || "").trim();
+        if (!sku) { pominiete++; return; }
+        var ean = /^1234567\d{6}$/.test(r.gtin || "") ? r.gtin : "";
+        var gtin = r.gtin && !ean ? r.gtin : "";
+        var ist = po[sku];
+        if (ist) {
+          var zm = { wooId: String(r.wooId || "") };
+          if (!ist.ean && ean) zm.ean = ean;
+          if (!ist.gtin && gtin) zm.gtin = gtin;
+          if (!ist.name && r.name) zm.name = r.name;
+          if (!ist.category && r.category) zm.category = r.category;
+          if (!(ist.imageUrls || []).length && (r.images || []).length) zm.imageUrls = r.images;
+          paczka[ist.id] = zm;
+          zmiany++;
+          return;
+        }
+        var p = {
+          id: nastId++, shipmentId: "", productId: sku, ean: ean, gtin: gtin, entity: d.entity || "OFI",
+          name: r.name || "", category: r.category || "", suggestedPrice: num_(r.price), quantity: parseInt(r.stock, 10) || 1,
+          status: r.status === "1" ? "opublikowany" : "gotowy", needsReview: false, reviewFields: [],
+          rawPhotos: [], imageUrls: r.images || [], wooId: String(r.wooId || ""), source: "woo",
+          createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
+        };
+        po[sku] = p;
+        nowe.push(p);
+      });
+      zmienWiele_("PRODUKTY", paczka);
+      if (nowe.length) dopiszWiele_("PRODUKTY", nowe);
+      loguj_(u, "import WooCommerce", "PRODUKTY", "", nowe.length + " nowych, " + zmiany + " dopasowanych");
+      return { added: nowe.length, matched: zmiany, skipped: pominiete };
+    });
+  },
+
   // ─── Ustawienia ───
   "settings.get": function () {
     var o = {};
     czytaj_("USTAWIENIA").forEach(function (r) { o[r.klucz] = r.wartosc; });
-    o.categories = String(o.kategorie || "").split(",").map(function (s) { return s.trim(); }).filter(String);
+    o.categories = kategorie_();
     o.ai = {
       transkrypcja: !!wlasciwosc_("OPENAI_KEY"),
       tekst: !!(wlasciwosc_("ANTHROPIC_KEY") || wlasciwosc_("OPENAI_KEY")),
@@ -383,6 +467,12 @@ var AKCJE = {
 // ═══════════════════════════════════════════════════════════════════════════
 // Arkusz – odczyt i zapis
 // ═══════════════════════════════════════════════════════════════════════════
+function kategorie_() {
+  var k = czytaj_("KATEGORIE").filter(function (r) { return String(r.aktywna).toUpperCase() !== "NIE" && r.sciezka; })
+    .map(function (r) { return String(r.sciezka).trim(); });
+  return k.length ? k : DOMYSLNE_KATEGORIE;
+}
+
 function arkusz_() {
   var id = wlasciwosc_("ARKUSZ_ID");
   if (!id) throw new Error("Brak ARKUSZ_ID – uruchom funkcję instaluj w edytorze skryptu");
@@ -465,6 +555,28 @@ function zmienPo_(nazwa, kluczKol, wartosc, zmiany) {
     }
   }
   throw new Error("Nie znaleziono w " + nazwa + ": " + wartosc);
+}
+
+/** Wiele zmian naraz: jeden odczyt i jeden zapis karty. zmiany = { id: {kolumna: wartość} } */
+function zmienWiele_(nazwa, zmiany) {
+  var ids = Object.keys(zmiany);
+  if (!ids.length) return;
+  var sh = karta_(nazwa);
+  var rng = sh.getDataRange();
+  var w = rng.getValues();
+  var nag = w[0], kid = nag.indexOf("id");
+  var tekstowe = ["gtin", "ean", "productId"].map(function (k) { return nag.indexOf(k); }).filter(function (c) { return c >= 0; });
+  for (var i = 1; i < w.length; i++) {
+    // setValues zamieniłby tekstowe kody z powrotem na liczby – zachowujemy je jako tekst
+    tekstowe.forEach(function (c) { if (w[i][c] !== "" && String(w[i][c]).charAt(0) !== "'") w[i][c] = "'" + w[i][c]; });
+    var zm = zmiany[String(w[i][kid])];
+    if (!zm) continue;
+    Object.keys(zm).forEach(function (k) {
+      var c = nag.indexOf(k);
+      if (c >= 0) w[i][c] = doKomorki_(k, zm[k]);
+    });
+  }
+  rng.setValues(w);
 }
 
 function zablokuj_(fn) {
@@ -624,7 +736,7 @@ function przetworzProdukt_(id, kto) {
   if (!p.suggestedPrice && dane.suggestedPrice) zm.suggestedPrice = num_(dane.suggestedPrice);
   if ((!p.quantity || p.quantity === 1) && dane.quantity > 1) zm.quantity = dane.quantity;
   if (dane.purchaseCurrency) zm.purchaseCurrency = dane.purchaseCurrency;
-  if (zm.category && ust.categories.indexOf(zm.category) < 0) zm.category = "Nieskategoryzowane";
+  if (zm.category && ust.categories.indexOf(zm.category) < 0) delete zm.category; // tylko ścieżki z drzewa
 
   var nowy = Object.assign({}, p, zm);
   zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
@@ -689,7 +801,7 @@ function wyciagnijDane_(tekst, kategorie) {
   var prompt =
     "Jesteś asystentem katalogowania produktów sklepu z rękodziełem z Ameryki Południowej.\n" +
     "Z transkrypcji głosówki wyciągnij dane produktu. Pomiń pola, których nie ma w tekście – nie zgaduj.\n" +
-    "Kategoria musi być jedną z: " + kategorie.join(", ") + ".\n" +
+    "Kategoria (pole category) to dokładnie jedna ścieżka z listy, najgłębsza pasująca, albo pomiń pole:\n" + kategorie.join("\n") + "\n" +
     "Wymiary w formacie \"dł. x szer. x wys. cm\" albo \"45 cm\". Ceny jako liczby. Waga w kg.\n" +
     "Zwróć wyłącznie JSON z polami: name, category, origin, dimensions, weight, material, " +
     "purchaseCost, purchaseCurrency, suggestedPrice, quantity, descriptionRaw, usp.\n\n" +
@@ -774,7 +886,7 @@ function marza_(koszt, cena) {
 function brakujacePola_(p) {
   var b = [];
   if (!p.name) b.push("name");
-  if (!p.category || p.category === "Nieskategoryzowane") b.push("category");
+  if (!p.category) b.push("category");
   if (!p.dimensions) b.push("dimensions");
   if (p.purchaseCost === "" || p.purchaseCost === null || p.purchaseCost === undefined) b.push("purchaseCost");
   if (p.suggestedPrice === "" || p.suggestedPrice === null || p.suggestedPrice === undefined) b.push("suggestedPrice");
@@ -806,6 +918,8 @@ function instaluj() {
 
   var ust = ss.getSheetByName("USTAWIENIA");
   if (ust.getLastRow() < 2) ust.getRange(2, 1, DOMYSLNE_USTAWIENIA.length, 3).setValues(DOMYSLNE_USTAWIENIA);
+  var kat = ss.getSheetByName("KATEGORIE");
+  if (kat.getLastRow() < 2) kat.getRange(2, 1, DOMYSLNE_KATEGORIE.length, 2).setValues(DOMYSLNE_KATEGORIE.map(function (k) { return [k, "TAK"]; }));
 
   if (!props.getProperty("FOLDER_ID")) {
     var f = DriveApp.createFolder("Manager Products – pliki");

@@ -14,6 +14,7 @@ type Procedure = {
   useMutation: (opts?: any) => {
     mutate: (input?: any) => void;
     mutateAsync: (input?: any) => Promise<any>;
+    data: any;
     isPending: boolean;
     error: any;
   };

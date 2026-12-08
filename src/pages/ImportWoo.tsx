@@ -1,0 +1,112 @@
+import { useMemo, useState } from "react";
+import { Upload, Loader2 } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import PageHeader from "@/components/PageHeader";
+import { trpc } from "@/providers/trpc";
+import { csvObjects } from "@/lib/csv";
+import { isValidEan } from "@/lib/ean";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Kolumny eksportu WooCommerce w wersji polskiej
+const K = { id: "Identyfikator", type: "Rodzaj", sku: "SKU", gtin: "GTIN, UPC, EAN lub ISBN", name: "Nazwa",
+  pub: "Opublikowano", stock: "Stan magazynowy", price: "Cena", cats: "Kategorie", imgs: "Obrazki", parent: "Nadrzędny" };
+
+export default function ImportWoo() {
+  const [rows, setRows] = useState<Record<string, string>[]>([]);
+  const [entity, setEntity] = useState("OFI");
+  const [fileName, setFileName] = useState("");
+  const { data: products } = trpc.products.list.useQuery({});
+  const imp = trpc.products.importWoo.useMutation();
+
+  const onFile = async (f: File) => {
+    setFileName(f.name);
+    setRows(csvObjects(await f.text()));
+  };
+
+  const report = useMemo(() => {
+    if (!rows.length) return null;
+    const mp = new Map((products || []).map((p: any) => [String(p.productId), p]));
+    const units = rows.filter((r) => r[K.type] !== "variable"); // produkt nadrzędny z wariantami nie jest sztuką
+    const bySku = new Map<string, number>();
+    units.forEach((r) => r[K.sku] && bySku.set(r[K.sku], (bySku.get(r[K.sku]) || 0) + 1));
+    const num = (s: string) => /^\d+$/.test(s) && +s <= 10999;
+    const nameDiff = units.filter((r) => mp.has(r[K.sku]) && (mp.get(r[K.sku]) as any).name && (mp.get(r[K.sku]) as any).name !== r[K.name]);
+    return {
+      units: units.length,
+      variableParents: rows.length - units.length,
+      noSku: units.filter((r) => !r[K.sku]),
+      nonNumeric: units.filter((r) => r[K.sku] && !num(r[K.sku])),
+      dupSku: [...bySku].filter(([, n]) => n > 1).map(([s]) => s),
+      badEan: units.filter((r) => r[K.gtin] && !isValidEan(r[K.gtin])),
+      noEan: units.filter((r) => r[K.sku] && !r[K.gtin]),
+      gs1: units.filter((r) => r[K.gtin] && !r[K.gtin].startsWith("1234567")).length,
+      inMp: units.filter((r) => mp.has(r[K.sku])).length,
+      newToMp: units.filter((r) => r[K.sku] && !mp.has(r[K.sku])).length,
+      nameDiff,
+    };
+  }, [rows, products]);
+
+  const run = () => {
+    const payload = rows.filter((r) => r[K.type] !== "variable" && r[K.sku]).map((r) => {
+      const cats = r[K.cats].split(",").map((c) => c.trim()).filter((c) => c && c !== "INCO");
+      return {
+        wooId: r[K.id], sku: r[K.sku], gtin: r[K.gtin], name: r[K.name], price: r[K.price].replace(",", "."),
+        status: r[K.pub], stock: r[K.stock], type: r[K.type], parentId: r[K.parent],
+        category: cats.sort((a, b) => b.split(">").length - a.split(">").length)[0] || "",
+        images: r[K.imgs].split(",").map((u) => u.trim()).filter(Boolean),
+      };
+    });
+    imp.mutate({ rows: payload, entity });
+  };
+
+  const List = ({ title, items, render }: { title: string; items: any[]; render: (x: any) => string }) =>
+    items.length ? (
+      <details className="text-sm">
+        <summary className="cursor-pointer">{title}: <b>{items.length}</b></summary>
+        <ul className="mt-1 ml-4 text-xs text-stone-600 max-h-48 overflow-auto">{items.slice(0, 200).map((x, i) => <li key={i}>{render(x)}</li>)}</ul>
+      </details>
+    ) : null;
+
+  return (
+    <div className="min-h-screen bg-stone-50 pb-20">
+      <PageHeader title="Import i dopasowanie z WooCommerce" back="/kody" />
+      <main className="max-w-4xl mx-auto p-4 space-y-4">
+        <Card className="bg-white"><CardContent className="p-4 space-y-3 text-sm">
+          <p>Wczytaj eksport produktów ze sklepu (WooCommerce → Produkty → Eksportuj, CSV). Najpierw zobaczysz raport, zapis dopiero po kliknięciu „Importuj”. Do sklepu nic nie jest wysyłane.</p>
+          <label className="inline-flex items-center gap-2 px-3 py-2 rounded-md bg-stone-900 text-white cursor-pointer">
+            <Upload className="w-4 h-4" /> Wybierz plik CSV
+            <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+          </label>
+          {fileName && <span className="ml-3 text-stone-500">{fileName}</span>}
+        </CardContent></Card>
+
+        {report && (
+          <Card className="bg-white"><CardContent className="p-4 space-y-2 text-sm">
+            <p className="font-medium">Raport</p>
+            <p>Sztuk (produkty proste i warianty): <b>{report.units}</b> · produktów nadrzędnych z wariantami (pomijam): {report.variableParents}</p>
+            <p>Już w Manager Products (po SKU): <b>{report.inMp}</b> · nowe do dodania: <b>{report.newToMp}</b></p>
+            <p>Z kodem GS1 (nie 1234567…): <b>{report.gs1}</b></p>
+            <List title="Bez SKU (pominięte)" items={report.noSku} render={(r) => `${r[K.id]} · ${r[K.name]}`} />
+            <List title="SKU nie jest Symbolem 1–10999" items={report.nonNumeric} render={(r) => `${r[K.sku]} · ${r[K.name]}`} />
+            <List title="Zdublowane SKU" items={report.dupSku} render={(s) => s} />
+            <List title="Zły kod EAN (cyfra kontrolna)" items={report.badEan} render={(r) => `${r[K.sku]} · ${r[K.gtin]}`} />
+            <List title="Bez kodu EAN" items={report.noEan} render={(r) => `${r[K.sku]} · ${r[K.name]}`} />
+            <List title="Inna nazwa niż w Manager Products" items={report.nameDiff} render={(r) => `${r[K.sku]} · sklep: ${r[K.name]}`} />
+            <div className="flex items-center gap-2 pt-2">
+              <span>Podmiot dla nowych:</span>
+              {["OFI", "INCO"].map((e) => (
+                <Button key={e} size="sm" variant={entity === e ? "default" : "outline"} onClick={() => setEntity(e)}>{e}</Button>
+              ))}
+            </div>
+            <Button onClick={run} disabled={imp.isPending}>
+              {imp.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : `Importuj (${report.newToMp} nowych, ${report.inMp} do dopasowania)`}
+            </Button>
+            {imp.data && <p className="text-emerald-700">Dodano {imp.data.added}, dopasowano {imp.data.matched}, pominięto {imp.data.skipped}.</p>}
+            {imp.error && <p className="text-red-600">{String(imp.error.message)}</p>}
+          </CardContent></Card>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 // Service worker: aplikacja działa offline (pliki z pamięci), API zawsze z sieci.
-const CACHE = "mp-v2";
+const CACHE = "mp-v3";
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.webmanifest"])));

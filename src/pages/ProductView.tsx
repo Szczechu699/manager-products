@@ -24,6 +24,8 @@ export default function ProductView() {
   const processMutation = trpc.products.processAI.useMutation();
   const setStatusMutation = trpc.products.setStatus.useMutation();
   const gtinMutation = trpc.codes.assignGtin.useMutation();
+  const printMutation = trpc.products.printLabel.useMutation();
+  const [printQty, setPrintQty] = useState("");
 
   const [activeTab, setActiveTab] = useState<"shop" | "fb" | "ig">("shop");
 
@@ -95,11 +97,16 @@ export default function ProductView() {
         )}
 
         {/* Zdjęcia */}
-        {(product.packshotId || product.rawPhotos?.length > 0) && (
+        {(product.packshotId || product.rawPhotos?.length > 0 || product.imageUrls?.length > 0) && (
           <div className="flex gap-2 overflow-x-auto">
             {[product.packshotId, ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
               <a key={fid} href={driveLink(fid)} target="_blank" rel="noreferrer" className="shrink-0">
                 <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
+              </a>
+            ))}
+            {(product.imageUrls || []).map((u: string) => (
+              <a key={u} href={u} target="_blank" rel="noreferrer" className="shrink-0">
+                <img src={u} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
               </a>
             ))}
           </div>
@@ -129,6 +136,19 @@ export default function ProductView() {
                   {gtinMutation.error && <p className="text-xs text-red-600 mt-1">{String(gtinMutation.error.message)}</p>}
                 </div>
               )}
+            </div>
+            <div className="flex items-end gap-2">
+              <div>
+                <span className="text-stone-500 text-xs">Sztuk</span>
+                <input className="block w-14 h-8 border border-stone-200 rounded px-2" inputMode="numeric"
+                  value={printQty} placeholder={String(product.quantity || 1)} onChange={(e) => setPrintQty(e.target.value.replace(/\D/g, ""))} />
+              </div>
+              <Button size="sm" disabled={printMutation.isPending}
+                onClick={() => printMutation.mutate({ id: product.id, qty: printQty || product.quantity || 1, useGtin: !!product.gtin })}>
+                {printMutation.isPending ? "Zlecam..." : "Drukuj etykietę"}
+              </Button>
+              {printMutation.data && <span className="text-xs text-emerald-700">W kolejce generatora ({printMutation.data.qty} szt.)</span>}
+              {printMutation.error && <span className="text-xs text-red-600">{String(printMutation.error.message)}</span>}
             </div>
             {product.driveFolderId && (
               <a className="underline text-stone-600" href={driveLink(product.driveFolderId, true)} target="_blank" rel="noreferrer">Folder na Dysku</a>

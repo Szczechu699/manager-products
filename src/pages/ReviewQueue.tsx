@@ -6,13 +6,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -20,7 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { ArrowLeft, CheckCircle2, Edit2, Save } from "lucide-react";
-import { DEFAULT_CATEGORIES, REVIEW_FIELDS } from "@contracts/index";
+import { REVIEW_FIELDS } from "@contracts/index";
+import CategoryPicker from "@/components/CategoryPicker";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Product = any;
 
@@ -49,6 +43,8 @@ export default function ReviewQueue() {
   );
 
   const updateMutation = trpc.products.update.useMutation();
+  const { data: settings } = trpc.settings.get.useQuery();
+  const categories: string[] = settings?.categories || [];
   const processMutation = trpc.products.processAI.useMutation();
 
   const openEdit = (product: Product) => {
@@ -203,20 +199,7 @@ export default function ReviewQueue() {
               />
             </div>
             <div>
-              <Label>Kategoria</Label>
-              <Select
-                value={editForm.category}
-                onValueChange={(v) => setEditForm((p) => ({ ...p, category: v }))}
-              >
-                <SelectTrigger className="mt-1">
-                  <SelectValue placeholder="Wybierz" />
-                </SelectTrigger>
-                <SelectContent>
-                  {DEFAULT_CATEGORIES.map((cat) => (
-                    <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <CategoryPicker paths={categories} value={editForm.category} onChange={(v) => setEditForm((p) => ({ ...p, category: v }))} />
             </div>
             <div>
               <Label>Wymiary</Label>

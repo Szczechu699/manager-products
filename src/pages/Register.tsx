@@ -5,18 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Camera, Mic, MicOff, Send, Loader2, CheckCircle2, X } from "lucide-react";
 import { DEFAULT_CATEGORIES } from "@contracts/index";
 import { enqueue } from "@/lib/outbox";
 import { blobToBase64, resizeImage } from "@/lib/image";
 import OutboxBadge from "@/components/OutboxBadge";
+import CategoryPicker from "@/components/CategoryPicker";
 
 interface PhotoPreview {
   file: File;
@@ -296,20 +290,7 @@ export default function Register() {
             </div>
 
             <div>
-              <Label htmlFor="category" className="text-xs text-stone-500">Kategoria</Label>
-              <Select
-                value={manualData.category}
-                onValueChange={(v) => setManualData((p) => ({ ...p, category: v }))}
-              >
-                <SelectTrigger className="mt-1">
-                  <SelectValue placeholder="Wybierz kategorię" />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.map((cat) => (
-                    <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <CategoryPicker paths={categories} value={manualData.category} onChange={(v) => setManualData((p) => ({ ...p, category: v }))} />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
