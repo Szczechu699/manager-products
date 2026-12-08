@@ -169,7 +169,8 @@ export default function IntegrationsPanel() {
               </div>
               {t && t !== "busy" && (
                 <p className={`text-sm flex items-start gap-2 ${t.ok ? "text-emerald-700" : "text-red-600"}`}>
-                  {t.ok ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <XCircle className="w-4 h-4 shrink-0 mt-0.5" />} {t.msg}
+                  {t.ok ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <XCircle className="w-4 h-4 shrink-0 mt-0.5" />}
+                  <span>{t.msg.split(/(https:\/\/\S+)/).map((x, i) => x.startsWith("https://") ? <a key={i} href={x} target="_blank" rel="noreferrer" className="underline">otwórz plik</a> : x)}</span>
                 </p>
               )}
             </CardContent>

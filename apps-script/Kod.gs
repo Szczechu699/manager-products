@@ -28,6 +28,7 @@
  */
 
 var WERSJA_API = 2;
+var WERSJA_SKRYPTU = "0.4.2"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -646,6 +647,7 @@ var AKCJE = {
     };
     o.role = u ? u.rola : "";
     o.apiVersion = WERSJA_API;
+    o.scriptVersion = WERSJA_SKRYPTU;
     return o;
   },
 
@@ -873,10 +875,12 @@ var TESTY_ = {
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza PHOTOROOM_KEY");
     var p = czytaj_("PRODUKTY").filter(function (x) { return (x.rawPhotos || []).length; }).pop();
     if (!p) return "Klucz zapisany. Nie ma jeszcze zdjęć do testu – sprawdzi się przy pierwszym produkcie.";
-    var blob = packshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob());
+    var blob = packshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob()).setName(p.productId + "_PACKSHOT_TEST.png");
+    var plik = folderDlaProduktu_(p).createFile(blob);
     var tryb = String(wlasciwosc_("PHOTOROOM_TRYB")).toLowerCase() === "ai" ? "AI z promptem" : "packshot (cień " + (wlasciwosc_("PHOTOROOM_CIEN") || "brak") + ")";
     var sandbox = /^sandbox_/.test(wlasciwosc_("PHOTOROOM_KEY")) ? " Klucz sandbox: wynik ma znak wodny, nic nie kosztuje." : " Zużyto 1 zdjęcie z puli.";
-    return "Photoroom działa, tryb " + tryb + " (test na zdjęciu Symbolu " + p.productId + ", " + Math.round(blob.getBytes().length / 1024) + " KB)." + sandbox;
+    return "Photoroom działa, tryb " + tryb + " (test na zdjęciu Symbolu " + p.productId + ", " + Math.round(blob.getBytes().length / 1024) + " KB)." + sandbox +
+      " Wynik zapisany w folderze produktu: " + plik.getUrl();
   },
   drive: function () {
     var f = folderGlowny_();
