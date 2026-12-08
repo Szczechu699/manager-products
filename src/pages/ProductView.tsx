@@ -11,6 +11,7 @@ import { productAttributes } from "@/lib/dictionaries";
 import ProductEditDialog from "@/components/ProductEditDialog";
 import SymbolPicker from "@/components/SymbolPicker";
 import { eanSvg } from "@/lib/ean";
+import { PHOTO_STYLES } from "@/lib/photoroom";
 
 const statusLabels: Record<string, string> = {
   zarejestrowany: "Zarejestrowany",
@@ -34,6 +35,17 @@ export default function ProductView() {
   const { data: settings } = trpc.settings.get.useQuery();
   const addPhotos = trpc.products.addPhotos.useMutation();
   const packshot = trpc.products.packshot.useMutation();
+  const detail = trpc.products.detail.useMutation();
+  const askDetail = (fid: string) => {
+    const focus = prompt("Na czym ma się skupić zbliżenie? (np. koliber z koralików)", product?.photoPrompt || "");
+    if (!focus) return;
+    detail.mutateAsync({ id: product.id, photoId: fid, focus }).then(() => refetch()).catch((e: Error) => alert(e.message));
+  };
+  const makePackshot = (fid: string) =>
+    packshot.mutateAsync({ id: product.id, photoId: fid, style: photoStyle || undefined })
+      .then((r: { warning?: string }) => { refetch(); if (r?.warning) alert("Uwaga: " + r.warning); })
+      .catch((e: Error) => alert(e.message));
+  const [photoStyle, setPhotoStyle] = useState("");
   const photoInput = useRef<HTMLInputElement>(null);
   const photoEdit = trpc.products.photos.useMutation();
   const [symbolOpen, setSymbolOpen] = useState(false);
@@ -136,8 +148,15 @@ export default function ProductView() {
         )}
 
         {/* Zdjęcia */}
+        {product.photoPrompt && <p className="text-xs text-stone-500">Wskazówka do zdjęcia: <i>{product.photoPrompt}</i></p>}
+        <div className="flex items-center gap-2 text-xs text-stone-500">
+          <span>Styl packshotu:</span>
+          <select value={photoStyle} onChange={(e) => setPhotoStyle(e.target.value)} className="border rounded px-1 py-0.5 bg-white text-stone-700">
+            {PHOTO_STYLES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
         <div className="flex gap-2 overflow-x-auto">
-          {[product.packshotId, ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
+          {[product.packshotId, ...(product.detailPhotos || []), ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
             <div key={fid} className={`shrink-0 relative ${photoEdit.isPending && photoEdit.variables?.fileId === fid ? "opacity-40" : ""}`}>
               <div className="absolute top-1 right-1 flex gap-0.5 z-10">
                 {fid !== product.packshotId && rawList.indexOf(fid) > 0 && (
@@ -157,12 +176,23 @@ export default function ProductView() {
               </a>
               {fid === product.packshotId ? (
                 <span className="absolute bottom-1 left-1 text-[10px] bg-emerald-600 text-white rounded px-1">packshot</span>
+              ) : (product.detailPhotos || []).includes(fid) ? (
+                <>
+                  <span className="absolute bottom-1 left-1 text-[10px] bg-amber-600 text-white rounded px-1">zbliżenie</span>
+                </>
               ) : (
-                <button disabled={packshot.isPending} title="Zrób packshot z tego zdjęcia (Photoroom)"
-                  onClick={() => packshot.mutateAsync({ id: product.id, photoId: fid }).then(() => refetch()).catch((e: Error) => alert(e.message))}
-                  className="absolute bottom-1 left-1 text-[10px] bg-white/90 rounded px-1.5 py-0.5 shadow">
-                  {packshot.isPending && packshot.variables?.photoId === fid ? "robię…" : "✨ packshot"}
-                </button>
+                <div className="absolute bottom-1 left-1 flex flex-col gap-1 items-start">
+                  <button disabled={packshot.isPending} title="Zrób packshot z tego zdjęcia (Photoroom)"
+                    onClick={() => makePackshot(fid)}
+                    className="text-[10px] bg-white/90 rounded px-1.5 py-0.5 shadow">
+                    {packshot.isPending && packshot.variables?.photoId === fid ? "robię…" : "✨ packshot"}
+                  </button>
+                  <button disabled={detail.isPending} title="Zbliżenie na cechę: kadr z oryginalnego zdjęcia, nic nie jest generowane"
+                    onClick={() => askDetail(fid)}
+                    className="text-[10px] bg-white/90 rounded px-1.5 py-0.5 shadow">
+                    {detail.isPending && detail.variables?.photoId === fid ? "robię…" : "🔍 zbliżenie"}
+                  </button>
+                </div>
               )}
             </div>
           ))}

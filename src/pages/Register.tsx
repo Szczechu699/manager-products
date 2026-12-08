@@ -21,7 +21,7 @@ import { DictList } from "@/components/ProductEditDialog";
 const MAX_PHOTOS = 6;
 const emptyForm = {
   name: "", category: "", purchaseCost: "", suggestedPrice: "", quantity: "1",
-  dimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "",
+  dimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "", photoPrompt: "",
 };
 
 interface Draft {
@@ -170,6 +170,7 @@ export default function Register() {
             dimensions: form.dimensions || undefined,
             weight: form.weight || undefined,
             descriptionRaw: form.descriptionRaw || undefined,
+            photoPrompt: form.photoPrompt || undefined,
             tags: form.tags || undefined,
             location: form.location || undefined,
             packageNo: form.packageNo || undefined,
@@ -273,6 +274,13 @@ export default function Register() {
               </div>
             ))}
           </div>
+          {photos.length > 0 && (
+            <div className="mt-2">
+              <Input value={form.photoPrompt} onChange={set("photoPrompt")}
+                placeholder="Wskazówka do zdjęcia (opcjonalnie), np. pokaż z bliska kolibra z koralików" />
+              <p className="text-[11px] text-stone-400 mt-0.5">AI zrobi dodatkowe zbliżenie na tę cechę – wycięte z Twojego zdjęcia, bez przerysowania. Dłoń trzymającą produkt usuwa samo.</p>
+            </div>
+          )}
           {photos.length < MAX_PHOTOS && (
             <div className="grid grid-cols-2 gap-2 mt-2">
               <Button variant="outline" className="h-12" onClick={() => cameraRef.current?.click()}>
