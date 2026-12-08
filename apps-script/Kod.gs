@@ -523,14 +523,29 @@ function zajeteWMagazynie_() {
     var sh = ss.getSheetByName(nazwa);
     if (!sh) return;
     var w = sh.getDataRange().getValues();
-    var kol = 0;
-    for (var j = 0; j < w[0].length; j++) if (/^symbol$/i.test(String(w[0][j]).trim())) { kol = j; break; }
-    for (var i = 1; i < w.length; i++) {
+    // Nagłówek nie jest w 1. wierszu (nad nim jest opis importu) – szukamy wiersza z „Symbol”
+    var nagW = -1, kol = 0, kolKod = -1;
+    for (var r = 0; r < Math.min(w.length, 15) && nagW < 0; r++) {
+      for (var j = 0; j < w[r].length; j++) {
+        if (/^symbol$/i.test(String(w[r][j]).trim())) { nagW = r; kol = j; }
+      }
+    }
+    if (nagW < 0) return;
+    for (var j2 = 0; j2 < w[nagW].length; j2++) if (/^kod_kreskowy$/i.test(String(w[nagW][j2]).trim())) kolKod = j2;
+    for (var i = nagW + 1; i < w.length; i++) {
       var sym = String(w[i][kol]).trim();
       var n = null;
       if (/^\d{1,6}$/.test(sym)) n = parseInt(sym, 10);
       else { var m = sym.match(/_(\d{4,5})$/); if (m) n = parseInt(m[1], 10); }
       if (n && n <= SYMBOL_MAX) out.push(n);
+      // Numer zakodowany w EAN wewnętrznym (1234567 + 89000+nr) też jest zajęty
+      if (kolKod >= 0) {
+        var kod = String(w[i][kolKod]).trim();
+        if (/^1234567\d{5,6}$/.test(kod)) {
+          var nk = parseInt(kod.slice(7, 12), 10) - EAN_PRZESUNIECIE;
+          if (nk >= 1 && nk <= SYMBOL_MAX) out.push(nk);
+        }
+      }
     }
   });
   cache.put("zajeteMagazyn", JSON.stringify(out), 300);
