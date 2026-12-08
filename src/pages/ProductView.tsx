@@ -32,6 +32,7 @@ export default function ProductView() {
   const [editing, setEditing] = useState(false);
   const { data: settings } = trpc.settings.get.useQuery();
   const addPhotos = trpc.products.addPhotos.useMutation();
+  const packshot = trpc.products.packshot.useMutation();
   const photoInput = useRef<HTMLInputElement>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
@@ -128,9 +129,20 @@ export default function ProductView() {
         {/* Zdjęcia */}
         <div className="flex gap-2 overflow-x-auto">
           {[product.packshotId, ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
-            <a key={fid} href={driveLink(fid)} target="_blank" rel="noreferrer" className="shrink-0">
-              <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
-            </a>
+            <div key={fid} className="shrink-0 relative">
+              <a href={driveLink(fid)} target="_blank" rel="noreferrer">
+                <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
+              </a>
+              {fid === product.packshotId ? (
+                <span className="absolute bottom-1 left-1 text-[10px] bg-emerald-600 text-white rounded px-1">packshot</span>
+              ) : (
+                <button disabled={packshot.isPending} title="Zrób packshot z tego zdjęcia (Photoroom)"
+                  onClick={() => packshot.mutateAsync({ id: product.id, photoId: fid }).then(() => refetch()).catch((e: Error) => alert(e.message))}
+                  className="absolute bottom-1 left-1 text-[10px] bg-white/90 rounded px-1.5 py-0.5 shadow">
+                  {packshot.isPending && packshot.variables?.photoId === fid ? "robię…" : "✨ packshot"}
+                </button>
+              )}
+            </div>
           ))}
           {(product.imageUrls || []).map((u: string) => (
             <a key={u} href={u} target="_blank" rel="noreferrer" className="shrink-0">
@@ -293,9 +305,15 @@ export default function ProductView() {
             </div>
             <div className="bg-stone-50 rounded-lg p-4 min-h-[120px]">
               {activeTab === "shop" && (
-                <p className="text-sm text-stone-700 whitespace-pre-wrap">
-                  {product.descriptionShop || "Opis zostanie wygenerowany po uzupełnieniu danych."}
-                </p>
+                product.descriptionShop ? (
+                  <div className="text-sm text-stone-700 space-y-2 [&_ul]:list-disc [&_ul]:pl-5"
+                    dangerouslySetInnerHTML={{ __html: /<(p|ul|h\d)\b/i.test(product.descriptionShop) ? product.descriptionShop.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/ on\w+="[^"]*"/gi, "") : product.descriptionShop.replace(/[<>&]/g, "").replace(/\n/g, "<br>") }} />
+                ) : (
+                  <p className="text-sm text-stone-500">Brak – kliknij „Edytuj” i „Napisz opisy AI do WordPress”.</p>
+                )
+              )}
+              {activeTab === "shop" && product.descriptionShort && (
+                <p className="text-xs text-stone-500 mt-3 border-t border-stone-200 pt-2">Krótki opis: {product.descriptionShort}</p>
               )}
               {activeTab === "fb" && (
                 <p className="text-sm text-stone-700 whitespace-pre-wrap">

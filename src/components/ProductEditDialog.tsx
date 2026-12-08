@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Save } from "lucide-react";
+import { Save, Mic, MicOff, Sparkles, Loader2, X, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,13 +8,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import CategoryPicker from "@/components/CategoryPicker";
 import AttributeFields from "@/components/AttributeFields";
 import { trpc } from "@/providers/trpc";
+import { api } from "@/lib/api";
+import { blobToBase64 } from "@/lib/image";
+import { useRecorder } from "@/lib/useRecorder";
 import { dictByField, productAttributes, type Dict } from "@/lib/dictionaries";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const empty = {
   name: "", category: "", origin: "", material: "", dimensions: "", weight: "",
   purchaseCost: "", suggestedPrice: "", quantity: "1", descriptionRaw: "", usp: "", tags: "", location: "", packageNo: "",
+  descriptionShort: "", descriptionShop: "", descriptionFb: "", descriptionIg: "",
 };
+type Form = typeof empty;
+const AI_FIELDS: (keyof Form)[] = ["name", "category", "origin", "material", "dimensions", "weight", "purchaseCost", "suggestedPrice", "quantity", "descriptionRaw", "usp"];
 
 /** Lista podpowiedzi ze słownika (Ustawienia → Słowniki). Można wpisać też inną wartość. */
 export function DictList({ id, values }: { id: string; values?: string[] }) {
@@ -28,8 +34,14 @@ export function DictList({ id, values }: { id: string; values?: string[] }) {
 export default function ProductEditDialog({ product, onClose, onSaved, title = "Edytuj produkt" }: {
   product: any | null; onClose: () => void; onSaved?: () => void; title?: string;
 }) {
-  const [f, setF] = useState(empty);
+  const [f, setF] = useState<Form>(empty);
   const [attrs, setAttrs] = useState<Record<string, string>>({});
+  const [changed, setChanged] = useState<Set<string>>(new Set());
+  const [dictation, setDictation] = useState("");
+  const [aiBusy, setAiBusy] = useState<"" | "extract" | "desc">("");
+  const [aiMsg, setAiMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [social, setSocial] = useState(false);
+  const rec = useRecorder();
   const { data: settings } = trpc.settings.get.useQuery();
   const update = trpc.products.update.useMutation();
   const dicts: Dict[] = settings?.dictionaries || [];
@@ -41,10 +53,65 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
     Object.keys(empty).forEach((k) => { if (product[k] !== undefined && product[k] !== null) o[k] = String(product[k]); });
     setF(o);
     setAttrs(productAttributes(product, dicts));
+    setChanged(new Set());
+    setAiMsg(null);
+    setDictation("");
+    rec.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product, settings]);
 
-  const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const set = (k: keyof Form) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const hl = (k: string) => (changed.has(k) ? "ring-2 ring-emerald-400" : "");
+
+  /** Głosówka / dyktowany tekst → AI → pola formularza (do przejrzenia przed zapisem). */
+  const extract = async () => {
+    setAiBusy("extract");
+    setAiMsg(null);
+    try {
+      const voiceNote = rec.blob ? { contentBase64: await blobToBase64(rec.blob), contentType: rec.mime.split(";")[0] } : undefined;
+      const r: any = await api("ai.extract", { id: product.id, text: dictation, voiceNote, category: f.category });
+      const d = r.data || {};
+      const nf: any = { ...f };
+      const ch = new Set<string>();
+      AI_FIELDS.forEach((k) => {
+        const v = d[k];
+        if (v === undefined || v === null || v === "") return;
+        // Opis ręczny dopisujemy, resztę zastępujemy
+        nf[k] = k === "descriptionRaw" && f.descriptionRaw ? `${f.descriptionRaw}\n${v}` : String(v);
+        ch.add(k);
+      });
+      const na = { ...attrs };
+      Object.entries(d.attributes || {}).forEach(([k, v]: [string, any]) => {
+        const val = Array.isArray(v) ? v.join(", ") : String(v ?? "").trim();
+        if (val) { na[k] = val; ch.add("attr:" + k); }
+      });
+      setF(nf);
+      setAttrs(na);
+      setChanged(ch);
+      rec.clear();
+      setDictation("");
+      setAiMsg({ ok: true, text: ch.size ? `Uzupełniono ${ch.size} pól (zielona ramka). Sprawdź i zapisz.` + (r.transcription ? ` Transkrypcja: „${r.transcription}”` : "") : "AI nie znalazło nowych danych." });
+    } catch (e) {
+      setAiMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setAiBusy("");
+    }
+  };
+
+  const describe = async () => {
+    setAiBusy("desc");
+    setAiMsg(null);
+    try {
+      const r: any = await api("products.generateDescriptions", { id: product.id, preview: true, draft: { ...f, attributes: attrs } });
+      setF((p) => ({ ...p, descriptionShop: r.descriptionShop, descriptionShort: r.descriptionShort, descriptionFb: r.descriptionFb, descriptionIg: r.descriptionIg }));
+      setChanged(new Set(["descriptionShop", "descriptionShort", "descriptionFb", "descriptionIg"]));
+      setAiMsg({ ok: true, text: "Opisy gotowe – popraw, jeśli trzeba, i zapisz." });
+    } catch (e) {
+      setAiMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setAiBusy("");
+    }
+  };
 
   const save = async () => {
     await update.mutateAsync({
@@ -57,36 +124,62 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
 
   return (
     <Dialog open={!!product} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}{product?.productId ? ` · ${product.productId}` : ""}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3 mt-2">
+        <div className="space-y-3 mt-1">
+          {/* Głos / tekst → pola */}
+          <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2">
+            <p className="text-sm font-medium flex items-center gap-1"><Wand2 className="w-4 h-4" /> Uzupełnij z głosu albo tekstu</p>
+            <p className="text-xs text-stone-500">Nagraj głosówkę albo podyktuj tekst (klawiatura telefonu, Wispr) – AI rozłoży go na pola i atrybuty poniżej.</p>
+            <div className="flex gap-2">
+              {!rec.url ? (
+                <Button type="button" size="sm" variant={rec.recording ? "destructive" : "outline"} onClick={rec.recording ? rec.stop : rec.start}>
+                  {rec.recording ? <><MicOff className="w-4 h-4 mr-1" /> Stop</> : <><Mic className="w-4 h-4 mr-1" /> Nagraj</>}
+                </Button>
+              ) : (
+                <div className="flex items-center gap-1 flex-1">
+                  <audio src={rec.url} controls className="h-8 flex-1" />
+                  <Button type="button" size="icon" variant="ghost" onClick={rec.clear}><X className="w-4 h-4" /></Button>
+                </div>
+              )}
+            </div>
+            <Textarea rows={2} value={dictation} onChange={(e) => setDictation(e.target.value)}
+              placeholder="np. kolczyki z piór z Meksyku, plemię Huichol, długość 7 cm, bigiel, kolor czerwony, cena 120" />
+            <Button type="button" size="sm" className="w-full" disabled={aiBusy !== "" || rec.recording || (!rec.blob && !dictation.trim())} onClick={extract}>
+              {aiBusy === "extract" ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Sparkles className="w-4 h-4 mr-1" />} Rozłóż na pola
+            </Button>
+          </div>
+          {aiMsg && <p className={`text-xs ${aiMsg.ok ? "text-emerald-700" : "text-red-600"}`}>{aiMsg.text}</p>}
+
           <div>
             <Label>Nazwa</Label>
-            <Input className="mt-1" value={f.name} onChange={set("name")} />
+            <Input className={`mt-1 ${hl("name")}`} value={f.name} onChange={set("name")} />
           </div>
-          <CategoryPicker paths={settings?.categories || []} value={f.category} onChange={(v) => setF((p) => ({ ...p, category: v }))} />
+          <div className={`rounded-md ${hl("category")}`}>
+            <CategoryPicker paths={settings?.categories || []} value={f.category} onChange={(v) => setF((p) => ({ ...p, category: v }))} />
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Wymiary</Label>
-              <Input className="mt-1" value={f.dimensions} onChange={set("dimensions")} placeholder="10 x 5 x 3 cm" />
+              <Input className={`mt-1 ${hl("dimensions")}`} value={f.dimensions} onChange={set("dimensions")} placeholder="10 x 5 x 3 cm" />
             </div>
             <div>
               <Label>Waga (kg)</Label>
-              <Input className="mt-1" inputMode="decimal" value={f.weight} onChange={set("weight")} />
+              <Input className={`mt-1 ${hl("weight")}`} inputMode="decimal" value={f.weight} onChange={set("weight")} />
             </div>
             <div>
               <Label>Koszt zakupu</Label>
-              <Input className="mt-1" inputMode="decimal" value={f.purchaseCost} onChange={set("purchaseCost")} />
+              <Input className={`mt-1 ${hl("purchaseCost")}`} inputMode="decimal" value={f.purchaseCost} onChange={set("purchaseCost")} />
             </div>
             <div>
               <Label>Cena sprzedaży</Label>
-              <Input className="mt-1" inputMode="decimal" value={f.suggestedPrice} onChange={set("suggestedPrice")} />
+              <Input className={`mt-1 ${hl("suggestedPrice")}`} inputMode="decimal" value={f.suggestedPrice} onChange={set("suggestedPrice")} />
             </div>
             <div>
               <Label>Ilość sztuk</Label>
-              <Input className="mt-1" inputMode="numeric" value={f.quantity} onChange={set("quantity")} />
+              <Input className={`mt-1 ${hl("quantity")}`} inputMode="numeric" value={f.quantity} onChange={set("quantity")} />
             </div>
             <div>
               <Label>Znaczniki</Label>
@@ -106,21 +199,57 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
           </div>
           <div className="border-t border-stone-100 pt-3">
             <p className="text-sm font-medium mb-2">Atrybuty sklepu</p>
-            <AttributeFields dicts={dicts} category={f.category} value={attrs} onChange={setAttrs} />
+            <AttributeFields dicts={dicts} category={f.category} value={attrs} onChange={setAttrs} highlight={changed} />
           </div>
-          <div>
-            <Label>Cechy / opis surowy</Label>
-            <Textarea className="mt-1" rows={3} value={f.descriptionRaw} onChange={set("descriptionRaw")} />
+
+          {/* Opisy */}
+          <div className="border-t border-stone-100 pt-3 space-y-3">
+            <div>
+              <Label>Opis ręczny (Twoje informacje o produkcie)</Label>
+              <Textarea className={`mt-1 ${hl("descriptionRaw")}`} rows={3} value={f.descriptionRaw} onChange={set("descriptionRaw")}
+                placeholder="Historia, kto zrobił, jak używać, na co uważać – z tego AI napisze opis do sklepu" />
+            </div>
+            <div>
+              <Label>Wyróżniki (USP)</Label>
+              <Textarea className={`mt-1 ${hl("usp")}`} rows={2} value={f.usp} onChange={set("usp")} />
+            </div>
+            <Button type="button" variant="outline" className="w-full" disabled={aiBusy !== ""} onClick={describe}>
+              {aiBusy === "desc" ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Sparkles className="w-4 h-4 mr-1" />}
+              {f.descriptionShop ? "Napisz opisy AI od nowa" : "Napisz opisy AI do WordPress"}
+            </Button>
+            <div>
+              <Label>Krótki opis (WooCommerce)</Label>
+              <Textarea className={`mt-1 ${hl("descriptionShort")}`} rows={2} value={f.descriptionShort} onChange={set("descriptionShort")} />
+            </div>
+            <div>
+              <Label>Opis do sklepu (WordPress, trafia do eksportu CSV)</Label>
+              <Textarea className={`mt-1 font-mono text-xs ${hl("descriptionShop")}`} rows={7} value={f.descriptionShop} onChange={set("descriptionShop")}
+                placeholder="Pusty = w eksporcie pójdzie opis ręczny" />
+            </div>
+            <button type="button" className="text-xs underline text-stone-600" onClick={() => setSocial(!social)}>
+              {social ? "Ukryj" : "Pokaż"} posty na Facebook i Instagram
+            </button>
+            {social && (
+              <>
+                <div>
+                  <Label>Facebook</Label>
+                  <Textarea className={`mt-1 ${hl("descriptionFb")}`} rows={3} value={f.descriptionFb} onChange={set("descriptionFb")} />
+                </div>
+                <div>
+                  <Label>Instagram</Label>
+                  <Textarea className={`mt-1 ${hl("descriptionIg")}`} rows={3} value={f.descriptionIg} onChange={set("descriptionIg")} />
+                </div>
+              </>
+            )}
           </div>
-          <div>
-            <Label>Wyróżniki (USP)</Label>
-            <Textarea className="mt-1" rows={2} value={f.usp} onChange={set("usp")} />
-          </div>
+
           {update.error && <p className="text-sm text-red-600">{String(update.error.message)}</p>}
-          <Button className="w-full" onClick={save} disabled={update.isPending}>
-            <Save className="w-4 h-4 mr-2" />
-            {update.isPending ? "Zapisywanie..." : "Zapisz"}
-          </Button>
+          <div className="sticky bottom-0 bg-white pt-2">
+            <Button className="w-full" onClick={save} disabled={update.isPending || aiBusy !== ""}>
+              <Save className="w-4 h-4 mr-2" />
+              {update.isPending ? "Zapisywanie..." : "Zapisz"}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

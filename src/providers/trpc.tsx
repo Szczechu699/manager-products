@@ -16,6 +16,7 @@ type Procedure = {
     mutateAsync: (input?: any) => Promise<any>;
     data: any;
     isPending: boolean;
+    variables: any;
     error: any;
   };
 };
