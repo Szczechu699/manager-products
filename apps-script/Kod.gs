@@ -19,18 +19,22 @@
  *   MODEL_TRANSKRYPCJA domyślnie gpt-transcribe (whisper-1 jest wycofywany w lutym 2027)
  *   PHOTOROOM_TLO      kolor tła packshotu, domyślnie FFFFFF
  *   PHOTOROOM_MARGINES margines wokół produktu (0–0.4), domyślnie 0.1
- *   PHOTOROOM_CIEN     tryb cienia, np. ai.soft (pusty = bez cienia)
+ *   PHOTOROOM_CIEN     cień: ai.floating (domyślnie, lewitacja), ai.soft, ai.hard, brak
+ *   PHOTOROOM_TRYB     packshot (domyślnie: usunięcie tła + tło + cień, produkt bez zmian)
+ *                      albo ai (Edit with AI według PHOTOROOM_PROMPT)
+ *   PHOTOROOM_PROMPT   polecenie dla trybu ai (domyślne w DOMYSLNE_WLASCIWOSCI)
  *
  * Klucze i modele admin może też ustawić w aplikacji: Ustawienia → Integracje.
  */
 
 var WERSJA_API = 2;
+var WERSJA_SKRYPTU = "0.4.2"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
   OPENAI_KEY: { tajny: true }, ANTHROPIC_KEY: { tajny: true }, PHOTOROOM_KEY: { tajny: true },
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
-  PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {},
+  PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
 };
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
@@ -157,6 +161,16 @@ function uzytkownik_(token) {
 // Wartości domyślne, gdy nie ma ich we Właściwościach skryptu
 var DOMYSLNE_WLASCIWOSCI = {
   MAGAZYN_ARKUSZ_ID: "1L-clqS5X_XRaPDE-1DwayUtK77i09v5Vp7lpaRSxhms", // Magazyn_OneRiver_Nowa_Struktura
+  PHOTOROOM_TLO: "FFFFFF",
+  PHOTOROOM_MARGINES: "0.1",
+  PHOTOROOM_CIEN: "ai.floating",
+  PHOTOROOM_TRYB: "packshot",
+  // Prompt Mateusza dopracowany pod Edit with AI: najważniejsze, żeby AI nie zmieniało samego produktu (rękodzieło)
+  PHOTOROOM_PROMPT: "Turn this photo into a professional e-commerce studio packshot. Keep the product exactly as it is: " +
+    "same shape, proportions, colors, materials, textures, patterns and small details; do not add, remove or redraw anything on the product. " +
+    "Remove the original background and place the product centered, floating slightly mid-air above a seamless pure white (#FFFFFF) background, " +
+    "with a soft natural drop shadow on the ground directly underneath to show levitation. Clean, even softbox studio lighting, crisp details, " +
+    "true-to-life colors, no props, no text, no reflections, minimalist look.",
 };
 
 function wlasciwosc_(k) {
@@ -633,6 +647,7 @@ var AKCJE = {
     };
     o.role = u ? u.rola : "";
     o.apiVersion = WERSJA_API;
+    o.scriptVersion = WERSJA_SKRYPTU;
     return o;
   },
 
@@ -811,7 +826,8 @@ var AKCJE = {
     if (false) linki.magazyn = "https://docs.google.com/spreadsheets/d/" + o.MAGAZYN_ARKUSZ_ID + "/edit";
     return {
       values: o, links: linki,
-      defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "0.1" },
+      defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "0.1",
+        PHOTOROOM_CIEN: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_CIEN, PHOTOROOM_TRYB: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_TRYB, PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT },
       lastSymbol: parseInt(props.getProperty("OSTATNI_SYMBOL") || "0", 10),
       nextSymbol: (function () { try { return podgladSymbolu_(); } catch (e) { return null; } })(),
       magazynDefault: !props.getProperty("MAGAZYN_ARKUSZ_ID"),
@@ -859,8 +875,12 @@ var TESTY_ = {
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza PHOTOROOM_KEY");
     var p = czytaj_("PRODUKTY").filter(function (x) { return (x.rawPhotos || []).length; }).pop();
     if (!p) return "Klucz zapisany. Nie ma jeszcze zdjęć do testu – sprawdzi się przy pierwszym produkcie.";
-    var blob = packshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob());
-    return "Packshot działa (test na zdjęciu Symbolu " + p.productId + ", " + Math.round(blob.getBytes().length / 1024) + " KB). Zużyto 1 kredyt.";
+    var blob = packshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob()).setName(p.productId + "_PACKSHOT_TEST.png");
+    var plik = folderDlaProduktu_(p).createFile(blob);
+    var tryb = String(wlasciwosc_("PHOTOROOM_TRYB")).toLowerCase() === "ai" ? "AI z promptem" : "packshot (cień " + (wlasciwosc_("PHOTOROOM_CIEN") || "brak") + ")";
+    var sandbox = /^sandbox_/.test(wlasciwosc_("PHOTOROOM_KEY")) ? " Klucz sandbox: wynik ma znak wodny, nic nie kosztuje." : " Zużyto 1 zdjęcie z puli.";
+    return "Photoroom działa, tryb " + tryb + " (test na zdjęciu Symbolu " + p.productId + ", " + Math.round(blob.getBytes().length / 1024) + " KB)." + sandbox +
+      " Wynik zapisany w folderze produktu: " + plik.getUrl();
   },
   drive: function () {
     var f = folderGlowny_();
@@ -1555,22 +1575,43 @@ function parsujJson_(t) {
   return JSON.parse(m[0]);
 }
 
-/** Photoroom Image Editing API v2: usunięcie tła, białe (lub ustawione) tło, margines, opcjonalny cień. */
-function packshot_(blob) {
-  var payload = {
-    imageFile: blob,
+/**
+ * Photoroom Image Editing API v2 (/v2/edit, plan API Plus, 1 wywołanie = 1 zdjęcie z puli).
+ * Tryb packshot: removeBackground + background.color + padding + shadow.mode – produkt nie jest przerysowywany.
+ * Tryb ai: Edit with AI (editWithAI.mode=ai.auto + editWithAI.prompt), jak na stronie try-api Photoroom.
+ */
+function parametryPhotoroom_() {
+  if (String(wlasciwosc_("PHOTOROOM_TRYB")).toLowerCase() === "ai") {
+    return {
+      removeBackground: "false",
+      referenceBox: "originalImage",
+      "editWithAI.mode": "ai.auto",
+      "editWithAI.prompt": wlasciwosc_("PHOTOROOM_PROMPT"),
+      "editWithAI.seed": "42", // stały seed = podobny wynik przy ponownym generowaniu
+    };
+  }
+  var p = {
     removeBackground: "true",
-    "background.color": wlasciwosc_("PHOTOROOM_TLO") || "FFFFFF",
-    padding: wlasciwosc_("PHOTOROOM_MARGINES") || "0.1",
+    "background.color": String(wlasciwosc_("PHOTOROOM_TLO")).replace("#", ""),
+    padding: wlasciwosc_("PHOTOROOM_MARGINES"),
   };
-  var cien = wlasciwosc_("PHOTOROOM_CIEN");
-  if (cien) payload["shadow.mode"] = cien;
+  var cien = String(wlasciwosc_("PHOTOROOM_CIEN") || "").trim();
+  if (cien && cien !== "brak") p["shadow.mode"] = cien;
+  return p;
+}
+
+function packshot_(blob) {
+  var payload = parametryPhotoroom_();
+  payload.imageFile = blob;
   var r = UrlFetchApp.fetch("https://image-api.photoroom.com/v2/edit", {
     method: "post", muteHttpExceptions: true,
     headers: { "x-api-key": wlasciwosc_("PHOTOROOM_KEY") },
     payload: payload,
   });
-  if (r.getResponseCode() !== 200) throw new Error("Photoroom " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
+  var kod = r.getResponseCode();
+  if (kod === 402) throw new Error("Photoroom 402: brak zdjęć w puli API albo plan nie obejmuje /v2/edit (potrzebny plan API Plus). " + r.getContentText().slice(0, 150));
+  if (kod === 401 || kod === 403) throw new Error("Photoroom " + kod + ": zły klucz albo klucz bez dostępu do Image Editing API. " + r.getContentText().slice(0, 150));
+  if (kod !== 200) throw new Error("Photoroom " + kod + ": " + r.getContentText().slice(0, 200));
   return r.getBlob();
 }
 

@@ -117,7 +117,12 @@ export default function Settings() {
             Serwer ma starszy Kod.gs. Wklej nowy Kod.gs z repozytorium, uruchom „instaluj” i wdróż nową wersję – wtedy zadziałają słowniki i integracje.
           </p>
         )}
-        <p className="text-xs text-stone-400 text-center">Manager Products {APP_VERSION}{server?.role ? ` · ${server.role}` : ""}</p>
+        {server && server.apiVersion === 2 && server.scriptVersion !== APP_VERSION && (
+          <p className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3">
+            Skrypt na serwerze ma wersję {server.scriptVersion || "starszą niż 0.4.2"}, a aplikacja {APP_VERSION}. Wklej nowy Kod.gs z repozytorium, zapisz i wdróż nową wersję (Wdróż → Zarządzaj wdrożeniami → ołówek → Nowa wersja). Do tego czasu nowe funkcje (np. foldery według kategorii) nie działają.
+          </p>
+        )}
+        <p className="text-xs text-stone-400 text-center">Aplikacja {APP_VERSION} · skrypt {server?.scriptVersion || "?"}{server?.role ? ` · ${server.role}` : ""}</p>
       </main>
       )}
     </div>
