@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
+import { DictList } from "@/components/ProductEditDialog";
+import { dictByField } from "@/lib/dictionaries";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,6 +20,7 @@ import { ArrowLeft, Plus, Truck, Package, Calendar } from "lucide-react";
 
 export default function ShipmentsList() {
   const [open, setOpen] = useState(false);
+  const { data: settings } = trpc.settings.get.useQuery();
   const [newShipment, setNewShipment] = useState({ name: "", supplier: "", entity: "", currency: "PLN" });
 
   const { data: shipments, refetch } = trpc.shipments.list.useQuery();
@@ -74,7 +77,9 @@ export default function ShipmentsList() {
                     onChange={(e) => setNewShipment((p) => ({ ...p, supplier: e.target.value }))}
                     placeholder="np. Hurtownia ABC"
                     className="mt-1"
+                    list="dl-suppliers"
                   />
+                  <DictList id="dl-suppliers" values={dictByField(settings?.dictionaries, "supplier")?.values} />
                 </div>
                 <div>
                   <Label>Podmiot (baza Subiekta)</Label>

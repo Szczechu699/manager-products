@@ -14,6 +14,7 @@ import {
   Barcode,
   MessageSquare,
   Settings as SettingsIcon,
+  LayoutList,
 } from "lucide-react";
 import OutboxBadge from "@/components/OutboxBadge";
 
@@ -89,7 +90,7 @@ export default function Home() {
                 <Link to={`/rejestracja/${shipments[0].id}`} className="flex-1">
                   <Button className="w-full bg-stone-900 hover:bg-stone-800 text-white">
                     <Camera className="w-4 h-4 mr-2" />
-                    Rejestruj produkty
+                    Dodaj produkty
                   </Button>
                 </Link>
                 <Link to={`/dostawa/${shipments[0].id}`}>
@@ -111,8 +112,8 @@ export default function Home() {
                   <Camera className="w-6 h-6" />
                 </div>
                 <div>
-                  <div className="font-semibold">Nowa rejestracja</div>
-                  <div className="text-sm text-stone-400">Zdjęcia + głosówka</div>
+                  <div className="font-semibold">Dodaj produkt</div>
+                  <div className="text-sm text-stone-400">Zdjęcia + głosówka, Symbol i EAN nadają się same</div>
                 </div>
               </CardContent>
             </Card>
@@ -132,6 +133,21 @@ export default function Home() {
             </Card>
           </Link>
         </div>
+
+        <Link to="/katalog" className="block mb-6">
+          <Card className="bg-white border-stone-200 hover:border-stone-300 transition-colors cursor-pointer">
+            <CardContent className="p-4 flex items-center gap-4">
+              <div className="w-10 h-10 rounded-full bg-stone-100 flex items-center justify-center">
+                <LayoutList className="w-5 h-5 text-stone-700" />
+              </div>
+              <div className="flex-1">
+                <div className="font-semibold text-stone-900">Katalog produktów</div>
+                <div className="text-sm text-stone-500">Szukaj, filtruj, edytuj, eksportuj · {stats?.total ?? 0} produktów</div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-stone-400" />
+            </CardContent>
+          </Card>
+        </Link>
 
         {/* Statusy */}
         {inProgressCount > 0 && (
@@ -184,7 +200,7 @@ export default function Home() {
           </Link>
           <Link to="/rejestracja" className="flex flex-col items-center gap-1 text-stone-500">
             <Camera className="w-5 h-5" />
-            <span className="text-xs">Rejestracja</span>
+            <span className="text-xs">Dodaj</span>
           </Link>
           <Link to="/kolejka" className="flex flex-col items-center gap-1 text-stone-500 relative">
             <ListChecks className="w-5 h-5" />
@@ -194,6 +210,10 @@ export default function Home() {
               </span>
             )}
             <span className="text-xs">Kolejka</span>
+          </Link>
+          <Link to="/katalog" className="flex flex-col items-center gap-1 text-stone-500">
+            <LayoutList className="w-5 h-5" />
+            <span className="text-xs">Katalog</span>
           </Link>
           <Link to="/dostawy" className="flex flex-col items-center gap-1 text-stone-500">
             <Truck className="w-5 h-5" />

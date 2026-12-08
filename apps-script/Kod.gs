@@ -14,12 +14,63 @@
  *                      do sprawdzania zajętych Symboli w ST_OFI i ST_INCO)
  *   OPENAI_KEY         klucz OpenAI (transkrypcja Whisper)
  *   ANTHROPIC_KEY      klucz Anthropic (ekstrakcja danych i opisy)
- *   PHOTOROOM_KEY      klucz Photoroom (packshot) – opcjonalnie
+ *   PHOTOROOM_KEY      klucz Photoroom (packshot, Image Editing API v2) – opcjonalnie
  *   MODEL_TEKST        domyślnie claude-sonnet-5-5
- *   MODEL_TRANSKRYPCJA domyślnie whisper-1
+ *   MODEL_TRANSKRYPCJA domyślnie gpt-transcribe (whisper-1 jest wycofywany w lutym 2027)
+ *   PHOTOROOM_TLO      kolor tła packshotu, domyślnie FFFFFF
+ *   PHOTOROOM_MARGINES margines wokół produktu (0–0.4), domyślnie 0.1
+ *   PHOTOROOM_CIEN     tryb cienia, np. ai.soft (pusty = bez cienia)
+ *
+ * Klucze i modele admin może też ustawić w aplikacji: Ustawienia → Integracje.
  */
 
-var WERSJA_API = 1;
+var WERSJA_API = 2;
+
+// Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
+var WLASCIWOSCI_Z_APLIKACJI = {
+  OPENAI_KEY: { tajny: true }, ANTHROPIC_KEY: { tajny: true }, PHOTOROOM_KEY: { tajny: true },
+  MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_TRANSKRYPCJA: {},
+  PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {},
+};
+
+// Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
+// Definicje w karcie ATRYBUTY, wartości w karcie SLOWNIKI. Edytujesz je w aplikacji: Ustawienia → Słowniki.
+// [nazwa, rodzaj (atrybut = eksport do Woo | slownik = tylko podpowiedzi), typ (lista | wiele | liczba | tekst),
+//  kategorie (początki ścieżek po przecinku, puste = wszystkie), pole produktu (origin/material/tags/supplier), opis, wartości]
+var DOMYSLNE_ATRYBUTY = [
+  ["Kraj pochodzenia", "atrybut", "lista", "", "origin", "", ["Meksyk", "Kolumbia", "Brazylia", "Peru", "Ekwador", "Boliwia", "Gwatemala", "Wenezuela"]],
+  ["Plemię", "atrybut", "lista", "", "", "Lud / społeczność", ["Huichol", "Fulni-o", "Zenú", "Kaxinawa - Huni Kuin", "Kamëntsá", "Yawanawa", "Shanenawa", "Inga", "Piaroa", "Wayuu", "Arhuaco", "Kuna"]],
+  ["Materiał", "atrybut", "wiele", "Biżuteria, Odzież, Wystrój wnętrz i inne, Instrumenty etniczne", "material", "", ["Koraliki", "Woskowana nić bawełniana", "Bawełna", "Złota Trawa", "Kamień", "Nasiona", "Pióro", "Trawa", "Metal", "Akryl", "Drewno", "Poliester", "Muszla", "Skóra", "Rafa", "Płótno", "Jeans", "Ząb", "Filc"]],
+  ["Kolor", "atrybut", "wiele", "Biżuteria, Odzież, Wystrój wnętrz i inne", "", "", ["Wielokolorowy", "Czarny", "Niebieski", "Zielony", "Biały", "Czerwony", "Brązowy", "Żółty", "Pomarańczowy", "Złoty", "Fioletowy", "Beżowy", "Różowy", "Szary", "Bordowy", "Granatowy", "Półprzezroczysty", "Oliwkowy"]],
+  ["Kamień", "atrybut", "wiele", "Biżuteria", "", "", ["Lapis lazuli", "Labradoryt", "Lawa wulkaniczna", "Ametyst", "Kwarc mleczny", "Agat", "Karneol", "Opalit", "Jadeit", "Obsydian", "Awenturyn", "Kwarc różowy", "Malachit", "Jaspis", "Hematyt", "Amazonit", "Kwarc cytryn", "Howlit", "Rubin w zoizycie", "Onyks", "Kwarc kryształ górski", "Bursztyn", "Turkus", "Tygrysie oko", "Lepidolit", "Chalcedon biały"]],
+  ["Płeć", "atrybut", "lista", "Biżuteria, Odzież", "", "", ["Unisex", "Damskie", "Męskie"]],
+  ["Styl", "atrybut", "wiele", "Biżuteria, Odzież", "", "", ["Boho", "Etniczny"]],
+  ["Rękodzieło", "atrybut", "lista", "", "", "", ["Tak", "Nie"]],
+  ["Symbol", "atrybut", "wiele", "Biżuteria, Odzież", "", "Motyw na produkcie (atrybut WooCommerce, nie SKU)", ["Kwiat", "Gwiazda", "Pióro", "Jeleń", "Motyl", "Serce", "Koło \"chropowate\"", "Liść \"gładki\"", "Pejotl", "Romb", "Liść \"struktura\"", "Oko Boga", "Koliber", "Orzeł", "Torebka", "Papuga", "Kojot"]],
+  ["Regulacja", "atrybut", "lista", "Biżuteria, Odzież", "", "", ["Nie", "Tak"]],
+  ["Zapięcie kolczyków", "atrybut", "lista", "Biżuteria > Kolczyki", "", "", ["Bigiel", "Sztyft"]],
+  ["Długość kolczyków [mm]", "atrybut", "liczba", "Biżuteria > Kolczyki", "", "", []],
+  ["Zapiecie bransoletki naszyjnika", "atrybut", "lista", "Biżuteria > Bransoletki, Biżuteria > Naszyjniki, Biżuteria > Kolie", "", "", ["Kulka-oczko", "Wiązane", "Zakładany przez głowę", "Przesuwne", "Zakładana przez dłoń", "Łańcuszek z karabińczykiem"]],
+  ["Długość naszyjnika [cm]", "atrybut", "liczba", "Biżuteria > Naszyjniki, Biżuteria > Kolie", "", "", []],
+  ["Długość bransoletki [cm]", "atrybut", "liczba", "Biżuteria > Bransoletki", "", "", []],
+  ["Obwód nadgarstka [cm]", "atrybut", "liczba", "Biżuteria > Bransoletki", "", "", []],
+  ["Szerokość [mm]", "atrybut", "liczba", "Biżuteria, Odzież", "", "", []],
+  ["Rozmiar", "atrybut", "wiele", "Odzież", "", "", ["M", "L", "S", "XL", "XXL"]],
+  ["Rękaw", "atrybut", "lista", "Odzież", "", "", ["Krótki", "Długi"]],
+  ["Kaptur", "atrybut", "lista", "Odzież", "", "", ["Tak", "Nie"]],
+  ["Emblemat", "atrybut", "lista", "Odzież", "", "", ["Synesthesia", "Parica", "Yawanawa", "Veia Depaje", "Apurina", "Sete Ervas", "Jurema Preta", "Nukini", "One River", "Bunatura", "Paramoyuyo", "Piaroa", "Tikuna", "Samauma", "Katsarau"]],
+  ["Obwód głowy [cm]", "atrybut", "liczba", "Odzież > Dodatki odzieżowe", "", "", []],
+  ["Zapiecie czapki i inne", "atrybut", "lista", "Odzież > Dodatki odzieżowe", "", "", ["Igła - drewniana", "Zatrzask", "Metalowy mechanizm", "Rzep"]],
+  ["Długość [mm]", "atrybut", "liczba", "Odzież", "", "", []],
+  ["Długość paska torby [cm]", "atrybut", "liczba", "Odzież > Dodatki odzieżowe > TORBY", "", "", []],
+  ["Pojemność [l]", "atrybut", "liczba", "Odzież > Dodatki odzieżowe > TORBY", "", "", []],
+  ["Waga netto Rape [g]", "atrybut", "lista", "Rapé", "", "", ["12g", "24g", "6g"]],
+  ["Intensywność Rape", "atrybut", "lista", "Rapé", "", "", ["Mocna", "Średnia"]],
+  ["Dostawcy", "slownik", "lista", "", "supplier", "Podpowiedzi przy nowej dostawie", []],
+  ["Lokalizacja", "slownik", "lista", "", "location", "Gdzie leży produkt (magazyn)", ["WETERANÓW", "ELSTERSKA"]],
+  ["Nr opakowania", "slownik", "lista", "", "packageNo", "Opakowanie zbiorcze, np. TOR1", ["TOR1", "TOR2", "TOR3", "TOR4", "TOR5", "TOR6"]],
+  ["Znaczniki", "slownik", "wiele", "", "tags", "Tagi WooCommerce", []]
+];
 
 // ─── Karty arkusza: nazwa → kolumny ─────────────────────────────────────────
 var KARTY = {
@@ -30,17 +81,19 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
   USTAWIENIA: ["klucz", "wartosc", "opis"],
   KATEGORIE: ["sciezka", "aktywna"],
+  ATRYBUTY: ["nazwa", "rodzaj", "typ", "kategorie", "pole", "aktywna", "kolejnosc", "opis"],
+  SLOWNIKI: ["slownik", "wartosc", "aktywna"],
   LOG: ["czas", "kto", "akcja", "karta", "id", "szczegoly"],
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
@@ -190,15 +243,17 @@ var AKCJE = {
       var teraz = new Date().toISOString();
       var rekord = {
         id: nastepneId_("PRODUKTY"), shipmentId: s.id, productId: String(nr), ean: eanZNumeru_(nr),
-        gtin: "", entity: s.entity, name: m.name || "", category: m.category || "", origin: "",
-        dimensions: "", weight: "", material: "", purchaseCost: num_(m.purchaseCost),
+        gtin: "", entity: s.entity, name: m.name || "", category: m.category || "", origin: m.origin || "",
+        dimensions: m.dimensions || "", weight: m.weight || "", material: m.material || "", purchaseCost: num_(m.purchaseCost),
         purchaseCurrency: s.currency || "PLN", suggestedPrice: num_(m.suggestedPrice),
         marginPercent: marza_(m.purchaseCost, m.suggestedPrice), quantity: m.quantity || 1,
-        descriptionRaw: "", descriptionShop: "", descriptionFb: "", descriptionIg: "", usp: "",
+        descriptionRaw: m.descriptionRaw || "", descriptionShop: "", descriptionFb: "", descriptionIg: "", usp: "",
+        attributes: m.attributes || {}, tags: m.tags || "", location: m.location || "", packageNo: m.packageNo || "",
         rawPhotos: [], packshotId: "", driveFolderId: "", voiceNoteId: "", transcription: "",
         status: "zarejestrowany", needsReview: false, reviewFields: [], aiError: "",
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
       };
+      synchronizujPola_(rekord, rekord);
       dopisz_("PRODUKTY", rekord);
       return rekord;
     });
@@ -213,9 +268,12 @@ var AKCJE = {
       ? zapiszPlik_(folder, p.productId + "_VOICE" + rozszerzenie_(d.voiceNote.contentType, "m4a"), d.voiceNote).getId()
       : "";
 
+    var doAI = !!(glos || zdjecia.length || p.name || p.descriptionRaw);
+    var braki = brakujacePola_(p);
     zmien_("PRODUKTY", p.id, {
       rawPhotos: zdjecia, voiceNoteId: glos, driveFolderId: folder.getId(),
-      status: glos || zdjecia.length ? "w_trakcie_obrobki" : "do_uzupelnienia",
+      status: doAI ? "w_trakcie_obrobki" : (braki.length ? "do_uzupelnienia" : "gotowy"),
+      reviewFields: braki, needsReview: braki.length > 0,
       updatedAt: new Date().toISOString(),
     });
     loguj_(u, "zarejestrowano produkt", "PRODUKTY", p.id, "Symbol " + p.productId + " · " + s.entity);
@@ -230,9 +288,15 @@ var AKCJE = {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     var pola = ["name", "category", "origin", "dimensions", "material", "descriptionRaw", "usp",
-      "descriptionShop", "descriptionFb", "descriptionIg", "weight"];
+      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags", "location", "packageNo"];
     var zm = {};
     pola.forEach(function (k) { if (d[k] !== undefined && d[k] !== null) zm[k] = d[k]; });
+    if (d.attributes && typeof d.attributes === "object") {
+      var at = {};
+      Object.keys(d.attributes).forEach(function (k) { var v = String(d.attributes[k] || "").trim(); if (v) at[k] = v; });
+      zm.attributes = at;
+      synchronizujPola_(at && { attributes: at }, zm);
+    }
     if (d.purchaseCost !== undefined) zm.purchaseCost = num_(d.purchaseCost);
     if (d.suggestedPrice !== undefined) zm.suggestedPrice = num_(d.suggestedPrice);
     if (d.quantity !== undefined) zm.quantity = parseInt(d.quantity, 10) || 1;
@@ -254,6 +318,27 @@ var AKCJE = {
     zmien_("PRODUKTY", d.id, { status: d.status, updatedAt: new Date().toISOString() });
     loguj_(u, "status " + d.status, "PRODUKTY", d.id, "");
     return { ok: true };
+  },
+
+  /** Dopisanie zdjęć do istniejącego produktu (z karty produktu). */
+  "products.addPhotos": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    if (!(d.photos || []).length) throw new Error("Brak zdjęć");
+    var folder;
+    if (p.driveFolderId) { try { folder = DriveApp.getFolderById(p.driveFolderId); } catch (e) { folder = null; } }
+    if (!folder) {
+      var s = znajdz_("DOSTAWY", p.shipmentId);
+      folder = s ? folderProduktu_(s, p) : podfolder_(podfolder_(folderGlowny_(), "Produkty"), p.productId + (p.name ? " " + p.name : ""));
+    }
+    var start = (p.rawPhotos || []).length;
+    var nowe = d.photos.map(function (f, i) {
+      var nazwa = p.productId + "_RAW_" + ("0" + (start + i + 1)).slice(-2) + rozszerzenie_(f.contentType, "jpg");
+      return zapiszPlik_(folder, nazwa, f).getId();
+    });
+    zmien_("PRODUKTY", p.id, { rawPhotos: (p.rawPhotos || []).concat(nowe), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
+    loguj_(u, "dodano zdjęcia", "PRODUKTY", p.id, nowe.length + " szt.");
+    return { added: nowe.length };
   },
 
   "products.stats": function () {
@@ -428,6 +513,8 @@ var AKCJE = {
           if (!ist.name && r.name) zm.name = r.name;
           if (!ist.category && r.category) zm.category = r.category;
           if (!(ist.imageUrls || []).length && (r.images || []).length) zm.imageUrls = r.images;
+          if (!ist.tags && r.tags) zm.tags = r.tags;
+          if (r.attributes && Object.keys(r.attributes).length) zm.attributes = Object.assign({}, r.attributes, ist.attributes || {});
           paczka[ist.id] = zm;
           zmiany++;
           return;
@@ -437,8 +524,10 @@ var AKCJE = {
           name: r.name || "", category: r.category || "", suggestedPrice: num_(r.price), quantity: parseInt(r.stock, 10) || 1,
           status: r.status === "1" ? "opublikowany" : "gotowy", needsReview: false, reviewFields: [],
           rawPhotos: [], imageUrls: r.images || [], wooId: String(r.wooId || ""), source: "woo",
+          tags: r.tags || "", weight: r.weight || "", attributes: r.attributes || {}, origin: r.origin || "",
           createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
         };
+        synchronizujPola_(p, p);
         po[sku] = p;
         nowe.push(p);
       });
@@ -450,19 +539,352 @@ var AKCJE = {
   },
 
   // ─── Ustawienia ───
-  "settings.get": function () {
+  "settings.get": function (d, u) {
     var o = {};
     czytaj_("USTAWIENIA").forEach(function (r) { o[r.klucz] = r.wartosc; });
     o.categories = kategorie_();
+    // Aktywne słowniki z aktywnymi wartościami – do formularzy i podpowiedzi
+    o.dictionaries = slowniki_().filter(function (s) { return s.active; }).map(function (s) {
+      return { name: s.name, kind: s.kind, type: s.type, categories: s.categories, field: s.field, description: s.description,
+        values: s.items.filter(function (i) { return i.aktywna; }).map(function (i) { return i.wartosc; }) };
+    });
     o.ai = {
       transkrypcja: !!wlasciwosc_("OPENAI_KEY"),
       tekst: !!(wlasciwosc_("ANTHROPIC_KEY") || wlasciwosc_("OPENAI_KEY")),
       packshot: !!wlasciwosc_("PHOTOROOM_KEY"),
       magazyn: !!wlasciwosc_("MAGAZYN_ARKUSZ_ID"),
     };
+    o.role = u ? u.rola : "";
+    o.apiVersion = WERSJA_API;
     return o;
   },
+
+  /** Teksty marki i inne ustawienia z karty USTAWIENIA. */
+  "settings.save": function (d, u) {
+    wymagajAdmina_(u);
+    var wartosci = d.values || {};
+    return zablokuj_(function () {
+      var sh = karta_("USTAWIENIA");
+      var w = sh.getDataRange().getValues();
+      Object.keys(wartosci).forEach(function (k) {
+        if (!/^[A-Za-z0-9_]+$/.test(k)) return;
+        var znaleziony = false;
+        for (var i = 1; i < w.length; i++) {
+          if (w[i][0] === k) { sh.getRange(i + 1, 2).setValue(String(wartosci[k])); znaleziony = true; break; }
+        }
+        if (!znaleziony) sh.appendRow([k, String(wartosci[k]), ""]);
+      });
+      loguj_(u, "zmieniono ustawienia", "USTAWIENIA", "", Object.keys(wartosci).join(", "));
+      return { ok: true };
+    });
+  },
+
+  // ─── Słowniki i kategorie ───
+  "dict.get": function () {
+    var kat = czytaj_("KATEGORIE").filter(function (r) { return r.sciezka; }).map(function (r) {
+      return { sciezka: String(r.sciezka).trim(), aktywna: String(r.aktywna).toUpperCase() !== "NIE" };
+    });
+    if (!kat.length) kat = DOMYSLNE_KATEGORIE.map(function (k) { return { sciezka: k, aktywna: true }; });
+    var produkty = czytaj_("PRODUKTY");
+    var uzycie = {};
+    produkty.forEach(function (p) { if (p.category) uzycie[p.category] = (uzycie[p.category] || 0) + 1; });
+    var sl = slowniki_().map(function (s) {
+      var licz = {};
+      produkty.forEach(function (p) {
+        wartosciAtrybutu_(p, s).forEach(function (v) { licz[v] = (licz[v] || 0) + 1; });
+      });
+      s.items.forEach(function (i) { i.uses = licz[i.wartosc] || 0; });
+      return s;
+    });
+    return { categories: kat, categoryUses: uzycie, dictionaries: sl };
+  },
+
+  /**
+   * Zapis drzewa kategorii. items: [{sciezka, aktywna}], renames: [{from, to}].
+   * Zmiana nazwy przenosi też produkty (ich kategorię i podkategorie) na nową ścieżkę.
+   */
+  "dict.saveCategories": function (d, u) {
+    wymagajAdmina_(u);
+    var items = (d.items || []).map(function (r) {
+      return { sciezka: String(r.sciezka || "").split(">").map(function (x) { return x.trim(); }).filter(String).join(" > "), aktywna: r.aktywna !== false };
+    }).filter(function (r) { return r.sciezka; });
+    if (!items.length) throw new Error("Lista kategorii jest pusta");
+    var widziane = {};
+    items = items.filter(function (r) { if (widziane[r.sciezka]) return false; widziane[r.sciezka] = true; return true; });
+    // Brakujący rodzice (np. „A > B > C” bez „A > B”) są dodawani automatycznie
+    items.slice().forEach(function (r) {
+      var cz = r.sciezka.split(" > ");
+      for (var n = 1; n < cz.length; n++) {
+        var rodzic = cz.slice(0, n).join(" > ");
+        if (!widziane[rodzic]) { widziane[rodzic] = true; items.push({ sciezka: rodzic, aktywna: true }); }
+      }
+    });
+    items.sort(function (a, b) { return a.sciezka.localeCompare(b.sciezka, "pl"); });
+    return zablokuj_(function () {
+      var sh = karta_("KATEGORIE");
+      if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(2, sh.getLastColumn())).clearContent();
+      sh.getRange(2, 1, items.length, 2).setValues(items.map(function (r) { return [r.sciezka, r.aktywna ? "TAK" : "NIE"]; }));
+      var renames = (d.renames || []).filter(function (r) { return r && r.from && r.to && r.from !== r.to; });
+      var zmiany = {}, n = 0;
+      if (renames.length) {
+        czytaj_("PRODUKTY").forEach(function (p) {
+          var v = String(p.category || ""), nowa = v;
+          renames.forEach(function (r) {
+            if (nowa === r.from) nowa = r.to;
+            else if (nowa.indexOf(r.from + " > ") === 0) nowa = r.to + nowa.slice(r.from.length);
+          });
+          if (nowa !== v) { zmiany[p.id] = { category: nowa, updatedAt: new Date().toISOString() }; n++; }
+        });
+        zmienWiele_("PRODUKTY", zmiany);
+        // Atrybuty przypięte do przemianowanych kategorii też dostają nową ścieżkę
+        var defs = czytaj_("ATRYBUTY");
+        defs.forEach(function (r) {
+          var k = String(r.kategorie || "");
+          renames.forEach(function (rn) {
+            k = k.split(",").map(function (x) {
+              x = x.trim();
+              return x === rn.from ? rn.to : x.indexOf(rn.from + " > ") === 0 ? rn.to + x.slice(rn.from.length) : x;
+            }).join(", ");
+          });
+          if (k !== String(r.kategorie || "")) zmienPo_("ATRYBUTY", "nazwa", r.nazwa, { kategorie: k });
+        });
+      }
+      loguj_(u, "zapisano kategorie", "KATEGORIE", "", items.length + " kategorii, przeniesiono produktów: " + n);
+      return { saved: items.length, productsMoved: n };
+    });
+  },
+
+  /**
+   * Zapis jednego słownika / atrybutu.
+   * d = { oldName, name, kind, type, categories: [..], field, active, description, items: [{wartosc, aktywna}], renames: [{from, to}] }
+   * Zmiana nazwy słownika (oldName → name) i zmiany nazw wartości są przenoszone do produktów.
+   */
+  "dict.save": function (d, u) {
+    wymagajAdmina_(u);
+    var nazwa = String(d.name || "").trim();
+    if (!nazwa) throw new Error("Podaj nazwę słownika");
+    var stara = String(d.oldName || "").trim();
+    var widziane = {};
+    var items = (d.items || []).map(function (r) { return { wartosc: String(r.wartosc || "").trim(), aktywna: r.aktywna !== false }; })
+      .filter(function (r) { if (!r.wartosc || widziane[r.wartosc]) return false; widziane[r.wartosc] = true; return true; });
+    return zablokuj_(function () {
+      zapewnijSlowniki_();
+      var defs = czytaj_("ATRYBUTY");
+      if (nazwa !== stara && defs.some(function (r) { return r.nazwa === nazwa; })) throw new Error("Słownik „" + nazwa + "” już istnieje");
+      var def = {
+        nazwa: nazwa, rodzaj: d.kind === "slownik" ? "slownik" : "atrybut",
+        typ: ["lista", "wiele", "liczba", "tekst"].indexOf(d.type) >= 0 ? d.type : "lista",
+        kategorie: (d.categories || []).join(", "), pole: d.field || "", aktywna: d.active === false ? "NIE" : "TAK",
+        kolejnosc: d.order || "", opis: d.description || "",
+      };
+      var istniejacy = defs.filter(function (r) { return r.nazwa === (stara || nazwa); })[0];
+      if (istniejacy) { if (!def.kolejnosc) def.kolejnosc = istniejacy.kolejnosc; zmienPo_("ATRYBUTY", "nazwa", stara || nazwa, def); }
+      else { def.kolejnosc = defs.length + 1; dopisz_("ATRYBUTY", def); }
+
+      // Wartości: usuwamy stare wiersze słownika i zapisujemy nowe
+      var sh = karta_("SLOWNIKI");
+      var w = sh.getDataRange().getValues();
+      var nag = w[0];
+      var zostaja = w.slice(1).filter(function (r) { return r.join("") !== "" && r[0] !== nazwa && r[0] !== stara; });
+      var nowe = items.map(function (o) { return nag.map(function (k) { return k === "slownik" ? nazwa : k === "wartosc" ? o.wartosc : k === "aktywna" ? (o.aktywna ? "TAK" : "NIE") : ""; }); });
+      var wszystkie = zostaja.concat(nowe);
+      if (w.length > 1) sh.getRange(2, 1, w.length - 1, nag.length).clearContent();
+      if (wszystkie.length) sh.getRange(2, 1, wszystkie.length, nag.length).setValues(wszystkie);
+
+      DEFS_CACHE_ = null;
+      var n = przemianujWProduktach_(stara || nazwa, nazwa, def.pole, d.renames || []);
+      loguj_(u, "zapisano słownik", "ATRYBUTY", "", nazwa + ": " + items.length + " wartości, zmienione produkty: " + n);
+      return { saved: items.length, productsUpdated: n };
+    });
+  },
+
+  "dict.delete": function (d, u) {
+    wymagajAdmina_(u);
+    return zablokuj_(function () {
+      var sh = karta_("ATRYBUTY");
+      var w = sh.getDataRange().getValues();
+      for (var i = w.length - 1; i >= 1; i--) if (w[i][0] === d.name) sh.deleteRow(i + 1);
+      var s2 = karta_("SLOWNIKI");
+      var w2 = s2.getDataRange().getValues();
+      for (var j = w2.length - 1; j >= 1; j--) if (w2[j][0] === d.name) s2.deleteRow(j + 1);
+      loguj_(u, "usunięto słownik", "ATRYBUTY", "", d.name);
+      return { ok: true };
+    });
+  },
+
+  // ─── Integracje (tylko admin) ───
+  "integrations.state": function (d, u) {
+    wymagajAdmina_(u);
+    var props = PropertiesService.getScriptProperties();
+    var o = {};
+    Object.keys(WLASCIWOSCI_Z_APLIKACJI).forEach(function (k) {
+      var v = props.getProperty(k) || "";
+      o[k] = WLASCIWOSCI_Z_APLIKACJI[k].tajny ? (v ? "••••" + v.slice(-4) : "") : v;
+    });
+    var linki = {};
+    try { linki.arkusz = arkusz_().getUrl(); } catch (e) { /* */ }
+    try { linki.folder = folderGlowny_().getUrl(); } catch (e) { /* */ }
+    if (o.MAGAZYN_ARKUSZ_ID) linki.magazyn = "https://docs.google.com/spreadsheets/d/" + o.MAGAZYN_ARKUSZ_ID + "/edit";
+    return {
+      values: o, links: linki,
+      defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "0.1" },
+      lastSymbol: parseInt(props.getProperty("OSTATNI_SYMBOL") || "0", 10),
+      triggerOk: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "przetworzKolejke"; }),
+    };
+  },
+
+  "integrations.set": function (d, u) {
+    wymagajAdmina_(u);
+    if (!WLASCIWOSCI_Z_APLIKACJI[d.key]) throw new Error("Tej właściwości nie można zmienić z aplikacji");
+    var props = PropertiesService.getScriptProperties();
+    var v = String(d.value || "").trim();
+    if (d.key === "MAGAZYN_ARKUSZ_ID") { var m = v.match(/\/d\/([a-zA-Z0-9_-]{20,})/); if (m) v = m[1]; }
+    if (v) props.setProperty(d.key, v); else props.deleteProperty(d.key);
+    if (d.key === "MAGAZYN_ARKUSZ_ID") CacheService.getScriptCache().remove("zajeteMagazyn");
+    loguj_(u, v ? "ustawiono " + d.key : "usunięto " + d.key, "WLASCIWOSCI", "", "");
+    return { ok: true };
+  },
+
+  /** Test połączenia z jedną usługą. service: openai | anthropic | photoroom | drive | magazyn | arkusz */
+  "integrations.test": function (d, u) {
+    wymagajAdmina_(u);
+    var t0 = Date.now();
+    var msg = TESTY_[d.service] ? TESTY_[d.service]() : (function () { throw new Error("Nieznana usługa"); })();
+    return { ok: true, message: msg, ms: Date.now() - t0 };
+  },
 };
+
+var TESTY_ = {
+  openai: function () {
+    var k = wlasciwosc_("OPENAI_KEY");
+    if (!k) throw new Error("Brak klucza OPENAI_KEY");
+    var r = UrlFetchApp.fetch("https://api.openai.com/v1/models", { headers: { Authorization: "Bearer " + k }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error("OpenAI " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
+    var model = wlasciwosc_("MODEL_TRANSKRYPCJA") || "gpt-transcribe";
+    var jest = JSON.parse(r.getContentText()).data.some(function (m) { return m.id === model; });
+    return "Klucz działa. Model transkrypcji „" + model + "”" + (jest ? " jest dostępny." : " nie jest widoczny na koncie – sprawdź nazwę.");
+  },
+  anthropic: function () {
+    if (!wlasciwosc_("ANTHROPIC_KEY")) throw new Error("Brak klucza ANTHROPIC_KEY");
+    var t = llm_("Odpowiedz jednym słowem: OK", 10);
+    return "Claude odpowiada (" + (wlasciwosc_("MODEL_TEKST") || "claude-sonnet-5-5") + "): " + t.trim().slice(0, 40);
+  },
+  photoroom: function () {
+    if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza PHOTOROOM_KEY");
+    var p = czytaj_("PRODUKTY").filter(function (x) { return (x.rawPhotos || []).length; }).pop();
+    if (!p) return "Klucz zapisany. Nie ma jeszcze zdjęć do testu – sprawdzi się przy pierwszym produkcie.";
+    var blob = packshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob());
+    return "Packshot działa (test na zdjęciu Symbolu " + p.productId + ", " + Math.round(blob.getBytes().length / 1024) + " KB). Zużyto 1 kredyt.";
+  },
+  drive: function () {
+    var f = folderGlowny_();
+    var test = f.createFile("test_polaczenia.txt", "Manager Products " + new Date().toISOString());
+    test.setTrashed(true);
+    return "Dysk działa: folder „" + f.getName() + "” (zapis i usunięcie pliku testowego).";
+  },
+  arkusz: function () {
+    var ss = arkusz_();
+    return "Arkusz „" + ss.getName() + "”: " + czytaj_("PRODUKTY").length + " produktów, " + czytaj_("DOSTAWY").length + " dostaw.";
+  },
+  magazyn: function () {
+    var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+    if (!id) throw new Error("Brak MAGAZYN_ARKUSZ_ID");
+    var ss = SpreadsheetApp.openById(id);
+    CacheService.getScriptCache().remove("zajeteMagazyn");
+    var zajete = zajeteWMagazynie_();
+    var max = zajete.reduce(function (a, b) { return Math.max(a, b); }, 0);
+    return "Magazyn „" + ss.getName() + "”: " + zajete.length + " zajętych Symboli, najwyższy " + max +
+      (ss.getSheetByName(DRUK_KARTA) ? ", kolejka druku jest." : ", kolejka druku powstanie przy pierwszym wydruku.");
+  },
+};
+
+var DEFS_CACHE_ = null; // na czas jednego wywołania
+
+/** Atrybuty przypięte do pól produktu (np. Kraj pochodzenia → origin, Materiał → material) przepisuje do tych pól. */
+function synchronizujPola_(zrodlo, cel) {
+  var a = (zrodlo && zrodlo.attributes) || {};
+  if (!Object.keys(a).length) return;
+  if (!DEFS_CACHE_) { try { DEFS_CACHE_ = slowniki_(); } catch (e) { return; } }
+  DEFS_CACHE_.forEach(function (s) { if (s.field && a[s.name]) cel[s.field] = a[s.name]; });
+}
+
+/** Wartości słownika użyte w produkcie (z atrybutów albo z przypiętego pola). */
+function wartosciAtrybutu_(p, s) {
+  var v = (p.attributes || {})[s.name];
+  if ((v === undefined || v === "") && s.field) v = p[s.field];
+  if (v === undefined || v === null || v === "") return [];
+  return s.type === "wiele" || s.field === "tags" ? String(v).split(",").map(function (x) { return x.trim(); }).filter(String) : [String(v).trim()];
+}
+
+/**
+ * Przenosi zmiany nazw do produktów: klucz atrybutu (stara → nowa nazwa słownika)
+ * i wartości (renames [{from, to}]) w atrybutach i w przypiętym polu. Wołać pod blokadą.
+ */
+function przemianujWProduktach_(staraNazwa, nazwa, pole, renames) {
+  renames = renames.filter(function (r) { return r && r.from && r.to && r.from !== r.to; });
+  if (staraNazwa === nazwa && !renames.length) return 0;
+  var zamien = function (txt) {
+    return String(txt).split(",").map(function (x) {
+      x = x.trim();
+      renames.forEach(function (r) { if (x === r.from) x = r.to; });
+      return x;
+    }).filter(String).join(", ");
+  };
+  var zmiany = {}, n = 0;
+  czytaj_("PRODUKTY").forEach(function (p) {
+    var zm = {}, a = p.attributes || {};
+    if (a[staraNazwa] !== undefined) {
+      var na = {};
+      Object.keys(a).forEach(function (k) { na[k === staraNazwa ? nazwa : k] = k === staraNazwa ? zamien(a[k]) : a[k]; });
+      if (JSON.stringify(na) !== JSON.stringify(a)) zm.attributes = na;
+    }
+    if (pole && p[pole]) { var nv = zamien(p[pole]); if (nv !== p[pole]) zm[pole] = nv; }
+    if (Object.keys(zm).length) { zm.updatedAt = new Date().toISOString(); zmiany[p.id] = zm; n++; }
+  });
+  zmienWiele_("PRODUKTY", zmiany);
+  return n;
+}
+
+/** Karty ATRYBUTY i SLOWNIKI – tworzy i wypełnia domyślnymi (z eksportu WooCommerce), gdy ich brak. */
+function zapewnijSlowniki_() {
+  var ss = arkusz_();
+  ["ATRYBUTY", "SLOWNIKI"].forEach(function (nazwa) {
+    var sh = ss.getSheetByName(nazwa);
+    if (!sh) {
+      sh = ss.insertSheet(nazwa);
+      sh.getRange(1, 1, 1, KARTY[nazwa].length).setValues([KARTY[nazwa]]).setFontWeight("bold");
+      sh.setFrozenRows(1);
+    }
+  });
+  var def = ss.getSheetByName("ATRYBUTY");
+  if (def.getLastRow() < 2) {
+    def.getRange(2, 1, DOMYSLNE_ATRYBUTY.length, 8).setValues(DOMYSLNE_ATRYBUTY.map(function (a, i) {
+      return [a[0], a[1], a[2], a[3], a[4], "TAK", i + 1, a[5]];
+    }));
+    var w = [];
+    DOMYSLNE_ATRYBUTY.forEach(function (a) { a[6].forEach(function (v) { w.push([a[0], v, "TAK"]); }); });
+    var sl = ss.getSheetByName("SLOWNIKI");
+    if (sl.getLastRow() < 2 && w.length) sl.getRange(2, 1, w.length, 3).setValues(w);
+  }
+}
+
+/** Wszystkie słowniki z wartościami, w kolejności. */
+function slowniki_() {
+  zapewnijSlowniki_();
+  var wart = {};
+  czytaj_("SLOWNIKI").forEach(function (r) {
+    if (!r.slownik || !r.wartosc) return;
+    (wart[r.slownik] = wart[r.slownik] || []).push({ wartosc: String(r.wartosc), aktywna: String(r.aktywna).toUpperCase() !== "NIE" });
+  });
+  return czytaj_("ATRYBUTY").filter(function (r) { return r.nazwa; }).map(function (r) {
+    return {
+      name: String(r.nazwa), kind: r.rodzaj || "atrybut", type: r.typ || "lista",
+      categories: String(r.kategorie || "").split(",").map(function (x) { return x.trim(); }).filter(String),
+      field: r.pole || "", active: String(r.aktywna).toUpperCase() !== "NIE", order: Number(r.kolejnosc) || 999,
+      description: r.opis || "", items: wart[r.nazwa] || [],
+    };
+  }).sort(function (a, b) { return a.order - b.order; });
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Arkusz – odczyt i zapis
@@ -501,7 +923,7 @@ function czytaj_(nazwa) {
 }
 
 function zKomorki_(k, v) {
-  if (KOLUMNY_JSON[k]) { try { return v ? JSON.parse(v) : []; } catch (e) { return []; } }
+  if (KOLUMNY_JSON[k]) { var pusty = k === "attributes" ? {} : []; try { return v ? JSON.parse(v) : pusty; } catch (e) { return pusty; } }
   if (KOLUMNY_LICZBOWE[k]) return v === "" ? null : Number(v);
   if (k === "needsReview") return v === true || v === "TRUE" || v === "true";
   if (v instanceof Date) return v.toISOString();
@@ -509,7 +931,7 @@ function zKomorki_(k, v) {
 }
 
 function doKomorki_(k, v) {
-  if (KOLUMNY_JSON[k]) return JSON.stringify(v || []);
+  if (KOLUMNY_JSON[k]) return JSON.stringify(v || (k === "attributes" ? {} : []));
   if (v === null || v === undefined) return "";
   if (k === "needsReview") return !!v;
   // Kody i symbole jako tekst, żeby arkusz nie zjadał zer i nie robił 1,23E+12
@@ -711,21 +1133,26 @@ function rozszerzenie_(typ, domyslne) {
 function przetworzProdukt_(id, kto) {
   var p = znajdz_("PRODUKTY", id);
   if (!p) throw new Error("Produkt nie istnieje");
-  var ust = AKCJE["settings.get"]();
+  var ust = AKCJE["settings.get"]({}, null);
   var zm = { aiError: "" };
   var bledy = [];
 
   // 1. Transkrypcja
   var tekst = p.transcription;
   if (!tekst && p.voiceNoteId) {
-    try { tekst = transkrybuj_(DriveApp.getFileById(p.voiceNoteId).getBlob()); zm.transcription = tekst; }
+    try {
+      var slowa = [];
+      ust.dictionaries.forEach(function (s) { if (s.type === "lista" || s.type === "wiele") slowa = slowa.concat(s.values); });
+      tekst = transkrybuj_(DriveApp.getFileById(p.voiceNoteId).getBlob(), slowa);
+      zm.transcription = tekst;
+    }
     catch (e) { bledy.push("transkrypcja: " + e.message); }
   }
 
   // 2. Ekstrakcja danych (ręczne dane mają pierwszeństwo)
   var dane = {};
   if (tekst) {
-    try { dane = wyciagnijDane_(tekst, ust.categories); }
+    try { dane = wyciagnijDane_(tekst, ust.categories, ust.dictionaries); }
     catch (e) { bledy.push("ekstrakcja: " + e.message); }
   }
   ["name", "category", "origin", "dimensions", "material", "descriptionRaw", "usp"].forEach(function (k) {
@@ -737,6 +1164,16 @@ function przetworzProdukt_(id, kto) {
   if ((!p.quantity || p.quantity === 1) && dane.quantity > 1) zm.quantity = dane.quantity;
   if (dane.purchaseCurrency) zm.purchaseCurrency = dane.purchaseCurrency;
   if (zm.category && ust.categories.indexOf(zm.category) < 0) delete zm.category; // tylko ścieżki z drzewa
+  if (dane.attributes && typeof dane.attributes === "object") {
+    var at = Object.assign({}, p.attributes || {});
+    Object.keys(dane.attributes).forEach(function (k) {
+      var v = dane.attributes[k];
+      if (Array.isArray(v)) v = v.join(", ");
+      if (v !== null && v !== undefined && String(v).trim() && !at[k]) at[k] = String(v).trim();
+    });
+    zm.attributes = at;
+    synchronizujPola_({ attributes: at }, zm);
+  }
 
   var nowy = Object.assign({}, p, zm);
   zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
@@ -784,27 +1221,40 @@ function przetworzKolejke() {
   }
 }
 
-function transkrybuj_(blob) {
+function transkrybuj_(blob, slowa) {
   var klucz = wlasciwosc_("OPENAI_KEY");
   if (!klucz) throw new Error("brak OPENAI_KEY");
+  var model = wlasciwosc_("MODEL_TRANSKRYPCJA") || "gpt-transcribe";
+  var payload = { file: blob, model: model,
+    prompt: "Nagranie przy rozpakowywaniu dostawy rękodzieła z Ameryki Południowej: nazwa produktu, materiał, pochodzenie, wymiary, ceny, ilość." +
+      (slowa && slowa.length ? " Słownictwo: " + slowa.slice(0, 60).join(", ") + "." : "") };
+  // Nowe modele (gpt-transcribe) przyjmują listę języków, starsze (whisper-1, gpt-4o-*) – jeden język
+  if (/^(whisper|gpt-4o)/.test(model)) payload.language = "pl"; else payload["languages[]"] = "pl";
   var r = UrlFetchApp.fetch("https://api.openai.com/v1/audio/transcriptions", {
     method: "post",
     headers: { Authorization: "Bearer " + klucz },
-    payload: { file: blob, model: wlasciwosc_("MODEL_TRANSKRYPCJA") || "whisper-1", language: "pl" },
+    payload: payload,
     muteHttpExceptions: true,
   });
   if (r.getResponseCode() !== 200) throw new Error("OpenAI " + r.getResponseCode() + ": " + r.getContentText().slice(0, 300));
   return JSON.parse(r.getContentText()).text;
 }
 
-function wyciagnijDane_(tekst, kategorie) {
+function wyciagnijDane_(tekst, kategorie, sl) {
+  var atrybuty = (sl || []).filter(function (s) { return s.kind === "atrybut"; }).map(function (s) {
+    return "- " + s.name + " (" + (s.type === "wiele" ? "jedna lub kilka wartości po przecinku" : s.type === "liczba" ? "liczba" : "jedna wartość") +
+      (s.categories.length ? "; tylko dla kategorii: " + s.categories.join(", ") : "") + ")" +
+      (s.values.length ? ": " + s.values.join(", ") : "");
+  }).join("\n");
   var prompt =
     "Jesteś asystentem katalogowania produktów sklepu z rękodziełem z Ameryki Południowej.\n" +
     "Z transkrypcji głosówki wyciągnij dane produktu. Pomiń pola, których nie ma w tekście – nie zgaduj.\n" +
     "Kategoria (pole category) to dokładnie jedna ścieżka z listy, najgłębsza pasująca, albo pomiń pole:\n" + kategorie.join("\n") + "\n" +
     "Wymiary w formacie \"dł. x szer. x wys. cm\" albo \"45 cm\". Ceny jako liczby. Waga w kg.\n" +
+    (atrybuty ? "Atrybuty sklepu – używaj dokładnie wartości z listy, jeśli pasują:\n" + atrybuty + "\n" : "") +
     "Zwróć wyłącznie JSON z polami: name, category, origin, dimensions, weight, material, " +
-    "purchaseCost, purchaseCurrency, suggestedPrice, quantity, descriptionRaw, usp.\n\n" +
+    "purchaseCost, purchaseCurrency, suggestedPrice, quantity, descriptionRaw, usp, " +
+    "attributes (obiekt {nazwa atrybutu: wartość}, tylko te z tekstu).\n\n" +
     "Transkrypcja:\n\"\"\"\n" + tekst + "\n\"\"\"";
   return parsujJson_(llm_(prompt));
 }
@@ -816,13 +1266,13 @@ function generujOpisy_(p, ust) {
     (ust.zakazaneSlowa ? "Nie używaj słów: " + ust.zakazaneSlowa + "\n" : "") +
     "Nie wymyślaj faktów, których nie ma w danych.\n\nDane:\n" +
     JSON.stringify({ nazwa: p.name, kategoria: p.category, pochodzenie: p.origin, materiał: p.material,
-      wymiary: p.dimensions, cechy: p.descriptionRaw, wyróżniki: p.usp }) +
+      wymiary: p.dimensions, cechy: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {} }) +
     "\n\nZwróć wyłącznie JSON: {\"shop\": opis do sklepu 100–150 słów, SEO, " +
     "\"fb\": post na Facebook 50–80 słów z wezwaniem do działania, \"ig\": post na Instagram 30–50 słów z hashtagami}.";
   return parsujJson_(llm_(prompt));
 }
 
-function llm_(prompt) {
+function llm_(prompt, maxTokens) {
   var ka = wlasciwosc_("ANTHROPIC_KEY");
   if (ka) {
     var r = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", {
@@ -830,7 +1280,7 @@ function llm_(prompt) {
       headers: { "x-api-key": ka, "anthropic-version": "2023-06-01" },
       payload: JSON.stringify({
         model: wlasciwosc_("MODEL_TEKST") || "claude-sonnet-5-5",
-        max_tokens: 2000,
+        max_tokens: maxTokens || 2000,
         messages: [{ role: "user", content: prompt }],
       }),
     });
@@ -858,11 +1308,20 @@ function parsujJson_(t) {
   return JSON.parse(m[0]);
 }
 
+/** Photoroom Image Editing API v2: usunięcie tła, białe (lub ustawione) tło, margines, opcjonalny cień. */
 function packshot_(blob) {
-  var r = UrlFetchApp.fetch("https://sdk.photoroom.com/v1/segment", {
+  var payload = {
+    imageFile: blob,
+    removeBackground: "true",
+    "background.color": wlasciwosc_("PHOTOROOM_TLO") || "FFFFFF",
+    padding: wlasciwosc_("PHOTOROOM_MARGINES") || "0.1",
+  };
+  var cien = wlasciwosc_("PHOTOROOM_CIEN");
+  if (cien) payload["shadow.mode"] = cien;
+  var r = UrlFetchApp.fetch("https://image-api.photoroom.com/v2/edit", {
     method: "post", muteHttpExceptions: true,
     headers: { "x-api-key": wlasciwosc_("PHOTOROOM_KEY") },
-    payload: { image_file: blob, bg_color: "FFFFFF", format: "png" },
+    payload: payload,
   });
   if (r.getResponseCode() !== 200) throw new Error("Photoroom " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
   return r.getBlob();
@@ -920,6 +1379,8 @@ function instaluj() {
   if (ust.getLastRow() < 2) ust.getRange(2, 1, DOMYSLNE_USTAWIENIA.length, 3).setValues(DOMYSLNE_USTAWIENIA);
   var kat = ss.getSheetByName("KATEGORIE");
   if (kat.getLastRow() < 2) kat.getRange(2, 1, DOMYSLNE_KATEGORIE.length, 2).setValues(DOMYSLNE_KATEGORIE.map(function (k) { return [k, "TAK"]; }));
+
+  zapewnijSlowniki_();
 
   if (!props.getProperty("FOLDER_ID")) {
     var f = DriveApp.createFolder("Manager Products – pliki");

@@ -1,41 +1,56 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useParams, useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Camera, Mic, MicOff, Send, Loader2, CheckCircle2, X } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Camera, Images, Mic, MicOff, Send, Loader2, CheckCircle2, X, ChevronDown, ChevronUp } from "lucide-react";
 import { DEFAULT_CATEGORIES } from "@contracts/index";
 import { enqueue } from "@/lib/outbox";
-import { blobToBase64, resizeImage } from "@/lib/image";
+import { blobToBase64, photoSrc, resizeImage, type PhotoData } from "@/lib/image";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
+import { dictByField, type Dict } from "@/lib/dictionaries";
 import OutboxBadge from "@/components/OutboxBadge";
 import CategoryPicker from "@/components/CategoryPicker";
+import AttributeFields from "@/components/AttributeFields";
+import { DictList } from "@/components/ProductEditDialog";
 
-interface PhotoPreview {
-  file: File;
-  preview: string;
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const MAX_PHOTOS = 6;
+const emptyForm = {
+  name: "", category: "", purchaseCost: "", suggestedPrice: "", quantity: "1",
+  dimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "",
+};
+
+interface Draft {
+  form: typeof emptyForm;
+  attrs: Record<string, string>;
+  photos: PhotoData[];
+  audio?: Blob | null;
+  audioType?: string;
+  more?: boolean;
 }
 
 export default function Register() {
   const { shipmentId } = useParams<{ shipmentId: string }>();
   const navigate = useNavigate();
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
 
-  const [photos, setPhotos] = useState<PhotoPreview[]>([]);
+  const [photos, setPhotos] = useState<PhotoData[]>([]);
+  const [loadingPhotos, setLoadingPhotos] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
-
-  const [manualData, setManualData] = useState({
-    name: "",
-    category: "",
-    purchaseCost: "",
-    suggestedPrice: "",
-    quantity: "1",
-  });
+  const [form, setForm] = useState(emptyForm);
+  const [attrs, setAttrs] = useState<Record<string, string>>({});
+  const [more, setMore] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const [mimeType, setMimeType] = useState("audio/mp4");
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -43,26 +58,55 @@ export default function Register() {
   const { data: shipments } = trpc.shipments.list.useQuery();
   const { data: settings } = trpc.settings.get.useQuery();
   const categories: string[] = settings?.categories?.length ? settings.categories : [...DEFAULT_CATEGORIES];
+  const dicts: Dict[] = settings?.dictionaries || [];
   const activeShipments = (shipments || []).filter((s: any) => s.status === "active");
   const shipment = (shipments || []).find((s: any) => String(s.id) === String(shipmentId));
-  const [mimeType, setMimeType] = useState("audio/mp4");
+  const draftKey = `rejestracja-${shipmentId || ""}`;
 
-  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    const newPhotos = files.map((file) => ({
-      file,
-      preview: URL.createObjectURL(file),
-    }));
-    setPhotos((prev) => [...prev, ...newPhotos].slice(0, 4));
-  };
-
-  const removePhoto = (index: number) => {
-    setPhotos((prev) => {
-      const removed = prev[index];
-      URL.revokeObjectURL(removed.preview);
-      return prev.filter((_, i) => i !== index);
+  // Szkic: wczytanie po wejściu (także po przeładowaniu strony przez aparat)…
+  useEffect(() => {
+    if (!shipmentId) return;
+    setRestored(false);
+    loadDraft<Draft>(draftKey).then((d) => {
+      if (d) {
+        setForm({ ...emptyForm, ...d.form });
+        setAttrs(d.attrs || {});
+        setPhotos(d.photos || []);
+        setMore(!!d.more);
+        if (d.audio) {
+          setAudioBlob(d.audio);
+          setAudioUrl(URL.createObjectURL(d.audio));
+          setMimeType(d.audioType || "audio/mp4");
+        }
+      }
+      setRestored(true);
     });
+  }, [draftKey, shipmentId]);
+
+  // …i zapis przy każdej zmianie
+  useEffect(() => {
+    if (!restored || !shipmentId) return;
+    void saveDraft(draftKey, { form, attrs, photos, audio: audioBlob, audioType: mimeType, more } satisfies Draft);
+  }, [restored, draftKey, shipmentId, form, attrs, photos, audioBlob, mimeType, more]);
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = ""; // to samo zdjęcie można wybrać jeszcze raz
+    if (!files.length) return;
+    setLoadingPhotos((n) => n + files.length);
+    for (const f of files) {
+      try {
+        const p = await resizeImage(f);
+        setPhotos((prev) => [...prev, p].slice(0, MAX_PHOTOS));
+      } catch (err) {
+        alert("Nie udało się wczytać zdjęcia: " + (err as Error).message);
+      } finally {
+        setLoadingPhotos((n) => n - 1);
+      }
+    }
   };
+
+  const removePhoto = (index: number) => setPhotos((prev) => prev.filter((_, i) => i !== index));
 
   const startRecording = useCallback(async () => {
     try {
@@ -70,7 +114,6 @@ export default function Register() {
       const recorder = new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
-
       recorder.ondataavailable = (e) => chunksRef.current.push(e.data);
       setMimeType(recorder.mimeType || "audio/mp4");
       recorder.onstop = () => {
@@ -79,7 +122,6 @@ export default function Register() {
         setAudioUrl(URL.createObjectURL(blob));
         stream.getTracks().forEach((t) => t.stop());
       };
-
       recorder.start();
       setIsRecording(true);
     } catch {
@@ -92,41 +134,53 @@ export default function Register() {
     setIsRecording(false);
   }, []);
 
+  const resetForm = () => {
+    setPhotos([]);
+    setAudioBlob(null);
+    setAudioUrl(null);
+    setForm(emptyForm);
+    setAttrs({});
+    void clearDraft(draftKey);
+  };
+
   const handleSubmit = async () => {
     if (!shipment) return;
-    if (photos.length === 0 && !audioBlob) {
-      alert("Dodaj zdjęcie albo nagraj opis");
+    if (photos.length === 0 && !audioBlob && !form.name) {
+      alert("Dodaj zdjęcie, nagraj opis albo wpisz nazwę");
       return;
     }
     setIsSubmitting(true);
     try {
-      const photosData = await Promise.all(photos.map((p) => resizeImage(p.file)));
       const voiceData = audioBlob
         ? { name: "voice", contentBase64: await blobToBase64(audioBlob), contentType: mimeType.split(";")[0] }
         : undefined;
+      const cleanAttrs = Object.fromEntries(Object.entries(attrs).filter(([, v]) => v && String(v).trim()));
       await enqueue(
         "products.register",
         {
           shipmentId: shipment.id,
-          photos: photosData,
+          photos,
           voiceNote: voiceData,
           manualData: {
-            name: manualData.name || undefined,
-            category: manualData.category || undefined,
-            purchaseCost: manualData.purchaseCost ? parseFloat(manualData.purchaseCost) : undefined,
-            suggestedPrice: manualData.suggestedPrice ? parseFloat(manualData.suggestedPrice) : undefined,
-            quantity: manualData.quantity ? parseInt(manualData.quantity) : 1,
+            name: form.name || undefined,
+            category: form.category || undefined,
+            purchaseCost: form.purchaseCost ? parseFloat(form.purchaseCost.replace(",", ".")) : undefined,
+            suggestedPrice: form.suggestedPrice ? parseFloat(form.suggestedPrice.replace(",", ".")) : undefined,
+            quantity: form.quantity ? parseInt(form.quantity) : 1,
+            dimensions: form.dimensions || undefined,
+            weight: form.weight || undefined,
+            descriptionRaw: form.descriptionRaw || undefined,
+            tags: form.tags || undefined,
+            location: form.location || undefined,
+            packageNo: form.packageNo || undefined,
+            attributes: cleanAttrs,
           },
         },
-        manualData.name || `Produkt z ${new Date().toLocaleTimeString("pl-PL")}`,
+        form.name || `Produkt z ${new Date().toLocaleTimeString("pl-PL")}`,
       );
       // Telefon od razu gotowy na kolejny produkt – wysyłka idzie w tle
       setSuccess(true);
-      photos.forEach((p) => URL.revokeObjectURL(p.preview));
-      setPhotos([]);
-      setAudioBlob(null);
-      setAudioUrl(null);
-      setManualData({ name: "", category: "", purchaseCost: "", suggestedPrice: "", quantity: "1" });
+      resetForm();
       setTimeout(() => setSuccess(false), 900);
     } catch (error) {
       console.error(error);
@@ -136,14 +190,19 @@ export default function Register() {
     }
   };
 
+  const set = (k: keyof typeof emptyForm) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+
   if (!shipmentId || (shipments && !shipment)) {
     return (
       <div className="min-h-screen bg-stone-50">
         <header className="bg-stone-900 text-stone-50 px-4 py-4 flex items-center gap-3">
           <button onClick={() => navigate(-1)} className="p-1"><X className="w-5 h-5" /></button>
-          <h1 className="text-lg font-semibold">Wybierz dostawę</h1>
+          <h1 className="text-lg font-semibold">Dodaj produkt</h1>
         </header>
         <main className="max-w-lg mx-auto p-4 space-y-3">
+          <p className="text-sm text-stone-600">
+            Z której dostawy jest produkt? Dostawa to paczka od dostawcy (podmiot OFI albo INCO) – produkty trafiają do jej folderu na Dysku.
+          </p>
           {activeShipments.map((s: any) => (
             <Button key={s.id} variant="outline" className="w-full h-14 justify-between" onClick={() => navigate(`/rejestracja/${s.id}`)}>
               <span>{s.name}</span>
@@ -151,7 +210,7 @@ export default function Register() {
             </Button>
           ))}
           {shipments && !activeShipments.length && <p className="text-sm text-stone-500">Brak aktywnych dostaw.</p>}
-          <Button className="w-full" onClick={() => navigate("/dostawy")}>Nowa dostawa</Button>
+          <Button variant={activeShipments.length ? "ghost" : "default"} className="w-full" onClick={() => navigate("/dostawy")}>+ Załóż nową dostawę</Button>
         </main>
       </div>
     );
@@ -170,6 +229,9 @@ export default function Register() {
     );
   }
 
+  const tagsDict = dictByField(dicts, "tags");
+  const hasContent = photos.length > 0 || !!audioBlob || !!form.name;
+
   return (
     <div className="min-h-screen bg-stone-50 pb-24">
       <header className="bg-stone-900 text-stone-50 px-4 py-4 flex items-center gap-3">
@@ -177,7 +239,7 @@ export default function Register() {
           <X className="w-5 h-5" />
         </button>
         <div className="flex-1">
-          <h1 className="text-lg font-semibold">Rejestracja produktu</h1>
+          <h1 className="text-lg font-semibold">Dodaj produkt</h1>
           <p className="text-xs text-stone-400">{shipment?.name} · {shipment?.entity}</p>
         </div>
         <OutboxBadge />
@@ -187,169 +249,158 @@ export default function Register() {
         {/* Zdjęcia */}
         <section>
           <Label className="text-sm font-medium text-stone-700 mb-3 block">
-            Zdjęcia produktu ({photos.length}/4)
+            Zdjęcia produktu ({photos.length}/{MAX_PHOTOS})
           </Label>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            capture="environment"
-            onChange={handlePhotoSelect}
-            className="hidden"
-          />
+          {/* Aparat: jedno zdjęcie naraz (Android nie łączy aparatu z wieloma plikami). Galeria: kilka naraz. */}
+          <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={handlePhotoSelect} className="hidden" />
+          <input ref={galleryRef} type="file" accept="image/*" multiple onChange={handlePhotoSelect} className="hidden" />
 
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {photos.map((p, i) => (
               <div key={i} className="relative aspect-square">
-                <img
-                  src={p.preview}
-                  alt={`Zdjęcie ${i + 1}`}
-                  className="w-full h-full object-cover rounded-lg"
-                />
+                <img src={photoSrc(p)} alt={`Zdjęcie ${i + 1}`} className="w-full h-full object-cover rounded-lg" />
                 <button
                   onClick={() => removePhoto(i)}
-                  className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full text-xs flex items-center justify-center"
+                  className="absolute -top-1 -right-1 w-6 h-6 bg-red-500 text-white rounded-full text-sm flex items-center justify-center"
                 >
                   ×
                 </button>
               </div>
             ))}
-            {photos.length < 4 && (
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="aspect-square rounded-lg border-2 border-dashed border-stone-300 flex flex-col items-center justify-center gap-1 text-stone-400 hover:border-stone-400 hover:text-stone-500 transition-colors"
-              >
-                <Camera className="w-6 h-6" />
-                <span className="text-xs">Dodaj</span>
-              </button>
-            )}
+            {Array.from({ length: loadingPhotos }).map((_, i) => (
+              <div key={`l${i}`} className="aspect-square rounded-lg bg-stone-200 flex items-center justify-center">
+                <Loader2 className="w-5 h-5 animate-spin text-stone-500" />
+              </div>
+            ))}
           </div>
+          {photos.length < MAX_PHOTOS && (
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              <Button variant="outline" className="h-12" onClick={() => cameraRef.current?.click()}>
+                <Camera className="w-5 h-5 mr-2" /> Aparat
+              </Button>
+              <Button variant="outline" className="h-12" onClick={() => galleryRef.current?.click()}>
+                <Images className="w-5 h-5 mr-2" /> Z galerii
+              </Button>
+            </div>
+          )}
         </section>
 
         {/* Głosówka */}
         <section>
           <Label className="text-sm font-medium text-stone-700 mb-3 block">Opis głosowy</Label>
           {!audioUrl ? (
-            <Button
-              variant={isRecording ? "destructive" : "outline"}
-              className="w-full h-14"
-              onClick={isRecording ? stopRecording : startRecording}
-            >
+            <Button variant={isRecording ? "destructive" : "outline"} className="w-full h-14" onClick={isRecording ? stopRecording : startRecording}>
               {isRecording ? (
-                <>
-                  <MicOff className="w-5 h-5 mr-2" />
-                  Zatrzymaj nagrywanie
-                </>
+                <><MicOff className="w-5 h-5 mr-2" /> Zatrzymaj nagrywanie</>
               ) : (
-                <>
-                  <Mic className="w-5 h-5 mr-2" />
-                  Nagraj opis produktu
-                </>
+                <><Mic className="w-5 h-5 mr-2" /> Nagraj opis produktu</>
               )}
             </Button>
           ) : (
             <Card className="bg-stone-100 border-stone-200">
               <CardContent className="p-3 flex items-center gap-3">
                 <audio src={audioUrl} controls className="flex-1 h-10" />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setAudioBlob(null);
-                    setAudioUrl(null);
-                  }}
-                >
+                <Button variant="ghost" size="icon" onClick={() => { setAudioBlob(null); setAudioUrl(null); }}>
                   <X className="w-4 h-4" />
                 </Button>
               </CardContent>
             </Card>
           )}
           <p className="text-xs text-stone-500 mt-2">
-            Powiedz: nazwa, kategoria, pochodzenie, wymiary, koszt zakupu, cena, cechy
+            Powiedz: nazwa, kategoria, pochodzenie, plemię, materiał, kolor, wymiary, koszt zakupu, cena, cechy
           </p>
         </section>
 
-        {/* Dane ręczne (opcjonalne) */}
+        {/* Dane ręczne */}
         <section className="space-y-4">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-stone-700">Dane ręczne</span>
-            <span className="text-xs text-stone-400">(opcjonalne, nadpiszą głosówkę)</span>
+            <span className="text-xs text-stone-400">(opcjonalne, mają pierwszeństwo przed głosówką)</span>
           </div>
 
           <div className="space-y-3">
             <div>
               <Label htmlFor="name" className="text-xs text-stone-500">Nazwa produktu</Label>
-              <Input
-                id="name"
-                value={manualData.name}
-                onChange={(e) => setManualData((p) => ({ ...p, name: e.target.value }))}
-                placeholder="np. Naszyjnik z kamieni"
-                className="mt-1"
-              />
+              <Input id="name" value={form.name} onChange={set("name")} placeholder="np. Naszyjnik z kamieni" className="mt-1" />
             </div>
 
-            <div>
-              <CategoryPicker paths={categories} value={manualData.category} onChange={(v) => setManualData((p) => ({ ...p, category: v }))} />
-            </div>
+            <CategoryPicker paths={categories} value={form.category} onChange={(v) => setForm((p) => ({ ...p, category: v }))} />
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div>
-                <Label htmlFor="purchaseCost" className="text-xs text-stone-500">Koszt zakupu (zł)</Label>
-                <Input
-                  id="purchaseCost"
-                  type="number"
-                  value={manualData.purchaseCost}
-                  onChange={(e) => setManualData((p) => ({ ...p, purchaseCost: e.target.value }))}
-                  placeholder="0.00"
-                  className="mt-1"
-                />
+                <Label htmlFor="purchaseCost" className="text-xs text-stone-500">Koszt (zł)</Label>
+                <Input id="purchaseCost" inputMode="decimal" value={form.purchaseCost} onChange={set("purchaseCost")} placeholder="0" className="mt-1" />
               </div>
               <div>
-                <Label htmlFor="suggestedPrice" className="text-xs text-stone-500">Cena sprzedaży (zł)</Label>
-                <Input
-                  id="suggestedPrice"
-                  type="number"
-                  value={manualData.suggestedPrice}
-                  onChange={(e) => setManualData((p) => ({ ...p, suggestedPrice: e.target.value }))}
-                  placeholder="0.00"
-                  className="mt-1"
-                />
+                <Label htmlFor="suggestedPrice" className="text-xs text-stone-500">Cena (zł)</Label>
+                <Input id="suggestedPrice" inputMode="decimal" value={form.suggestedPrice} onChange={set("suggestedPrice")} placeholder="0" className="mt-1" />
               </div>
-            </div>
-
-            <div>
-              <Label htmlFor="quantity" className="text-xs text-stone-500">Ilość sztuk</Label>
-              <Input
-                id="quantity"
-                type="number"
-                min="1"
-                value={manualData.quantity}
-                onChange={(e) => setManualData((p) => ({ ...p, quantity: e.target.value }))}
-                className="mt-1"
-              />
+              <div>
+                <Label htmlFor="quantity" className="text-xs text-stone-500">Sztuk</Label>
+                <Input id="quantity" inputMode="numeric" value={form.quantity} onChange={set("quantity")} className="mt-1" />
+              </div>
             </div>
           </div>
+
+          <button type="button" onClick={() => setMore(!more)} className="w-full flex items-center justify-between text-sm font-medium text-stone-700 border border-stone-200 rounded-lg px-3 py-2 bg-white">
+            Więcej danych (atrybuty sklepu, wymiary, lokalizacja, cechy)
+            {more ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+          {more && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-xs text-stone-500">Wymiary</Label>
+                  <Input className="mt-1" value={form.dimensions} onChange={set("dimensions")} placeholder="10 x 5 x 3 cm" />
+                </div>
+                <div>
+                  <Label className="text-xs text-stone-500">Waga (kg)</Label>
+                  <Input className="mt-1" inputMode="decimal" value={form.weight} onChange={set("weight")} placeholder="0.05" />
+                </div>
+              </div>
+              {!form.category && <p className="text-xs text-stone-500">Wybierz kategorię, żeby zobaczyć atrybuty dla niej (np. zapięcie kolczyków, długość naszyjnika, rozmiar).</p>}
+              <AttributeFields dicts={dicts} category={form.category} value={attrs} onChange={setAttrs} />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-xs text-stone-500">Lokalizacja</Label>
+                  <Input className="mt-1" list="dl-loc-reg" value={form.location} onChange={set("location")} />
+                  <DictList id="dl-loc-reg" values={dictByField(dicts, "location")?.values} />
+                </div>
+                <div>
+                  <Label className="text-xs text-stone-500">Nr opakowania</Label>
+                  <Input className="mt-1" list="dl-pack-reg" value={form.packageNo} onChange={set("packageNo")} />
+                  <DictList id="dl-pack-reg" values={dictByField(dicts, "packageNo")?.values} />
+                </div>
+              </div>
+              <div>
+                <Label className="text-xs text-stone-500">Znaczniki (tagi)</Label>
+                <Input className="mt-1" list="dl-tags-reg" value={form.tags} onChange={set("tags")} placeholder="po przecinku" />
+                <DictList id="dl-tags-reg" values={tagsDict?.values} />
+              </div>
+              <div>
+                <Label className="text-xs text-stone-500">Cechy / notatki</Label>
+                <Textarea className="mt-1" rows={3} value={form.descriptionRaw} onChange={set("descriptionRaw")} placeholder="Co warto wiedzieć o produkcie" />
+              </div>
+            </div>
+          )}
         </section>
 
-        {/* Submit */}
         <Button
           className="w-full h-14 bg-stone-900 hover:bg-stone-800 text-white text-base"
           onClick={handleSubmit}
-          disabled={isSubmitting || (photos.length === 0 && !audioBlob)}
+          disabled={isSubmitting || loadingPhotos > 0 || !hasContent}
         >
           {isSubmitting ? (
-            <>
-              <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-              Przetwarzanie...
-            </>
+            <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Przetwarzanie...</>
           ) : (
-            <>
-              <Send className="w-5 h-5 mr-2" />
-              Zarejestruj produkt
-            </>
+            <><Send className="w-5 h-5 mr-2" /> Zarejestruj produkt</>
           )}
         </Button>
+        {hasContent && (
+          <button type="button" className="w-full text-xs text-stone-500 underline" onClick={() => confirm("Wyczyścić formularz?") && resetForm()}>
+            Wyczyść formularz
+          </button>
+        )}
       </main>
     </div>
   );

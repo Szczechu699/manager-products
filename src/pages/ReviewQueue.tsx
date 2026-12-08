@@ -4,17 +4,9 @@ import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { ArrowLeft, CheckCircle2, Edit2, Save } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Edit2 } from "lucide-react";
 import { REVIEW_FIELDS } from "@contracts/index";
-import CategoryPicker from "@/components/CategoryPicker";
+import ProductEditDialog from "@/components/ProductEditDialog";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Product = any;
 
@@ -29,50 +21,15 @@ const fieldLabels: Record<string, string> = {
 export default function ReviewQueue() {
   const [filter, setFilter] = useState<string>("all");
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [editForm, setEditForm] = useState({
-    name: "",
-    category: "",
-    dimensions: "",
-    purchaseCost: "",
-    suggestedPrice: "",
-    quantity: "1",
-  });
+
 
   const { data: products, refetch } = trpc.products.list.useQuery(
     filter === "all" ? { needsReview: true } : { needsReview: true, missingField: filter }
   );
 
-  const updateMutation = trpc.products.update.useMutation();
-  const { data: settings } = trpc.settings.get.useQuery();
-  const categories: string[] = settings?.categories || [];
   const processMutation = trpc.products.processAI.useMutation();
 
-  const openEdit = (product: Product) => {
-    setEditingProduct(product);
-    setEditForm({
-      name: product.name || "",
-      category: product.category || "",
-      dimensions: product.dimensions || "",
-      purchaseCost: product.purchaseCost || "",
-      suggestedPrice: product.suggestedPrice || "",
-      quantity: product.quantity?.toString() || "1",
-    });
-  };
-
-  const handleSave = async () => {
-    if (!editingProduct) return;
-    await updateMutation.mutateAsync({
-      id: editingProduct.id,
-      name: editForm.name || undefined,
-      category: editForm.category || undefined,
-      dimensions: editForm.dimensions || undefined,
-      purchaseCost: editForm.purchaseCost ? parseFloat(editForm.purchaseCost) : undefined,
-      suggestedPrice: editForm.suggestedPrice ? parseFloat(editForm.suggestedPrice) : undefined,
-      quantity: parseInt(editForm.quantity) || 1,
-    });
-    setEditingProduct(null);
-    refetch();
-  };
+  const openEdit = (product: Product) => setEditingProduct(product);
 
   const handleProcessAI = async (id: number) => {
     await processMutation.mutateAsync({ productId: id });
@@ -183,74 +140,7 @@ export default function ReviewQueue() {
         </div>
       </main>
 
-      {/* Dialog edycji */}
-      <Dialog open={!!editingProduct} onOpenChange={() => setEditingProduct(null)}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Uzupełnij dane produktu</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 mt-4">
-            <div>
-              <Label>Nazwa</Label>
-              <Input
-                value={editForm.name}
-                onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))}
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <CategoryPicker paths={categories} value={editForm.category} onChange={(v) => setEditForm((p) => ({ ...p, category: v }))} />
-            </div>
-            <div>
-              <Label>Wymiary</Label>
-              <Input
-                value={editForm.dimensions}
-                onChange={(e) => setEditForm((p) => ({ ...p, dimensions: e.target.value }))}
-                placeholder="np. 10 x 5 x 3 cm"
-                className="mt-1"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Koszt zakupu</Label>
-                <Input
-                  type="number"
-                  value={editForm.purchaseCost}
-                  onChange={(e) => setEditForm((p) => ({ ...p, purchaseCost: e.target.value }))}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label>Cena sprzedaży</Label>
-                <Input
-                  type="number"
-                  value={editForm.suggestedPrice}
-                  onChange={(e) => setEditForm((p) => ({ ...p, suggestedPrice: e.target.value }))}
-                  className="mt-1"
-                />
-              </div>
-            </div>
-            <div>
-              <Label>Ilość sztuk</Label>
-              <Input
-                type="number"
-                min="1"
-                value={editForm.quantity}
-                onChange={(e) => setEditForm((p) => ({ ...p, quantity: e.target.value }))}
-                className="mt-1"
-              />
-            </div>
-            <Button
-              className="w-full bg-stone-900 hover:bg-stone-800"
-              onClick={handleSave}
-              disabled={updateMutation.isPending}
-            >
-              <Save className="w-4 h-4 mr-2" />
-              {updateMutation.isPending ? "Zapisywanie..." : "Zapisz i oznacz jako gotowe"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ProductEditDialog product={editingProduct} title="Uzupełnij dane" onClose={() => setEditingProduct(null)} onSaved={() => refetch()} />
     </div>
   );
 }

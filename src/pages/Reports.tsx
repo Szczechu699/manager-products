@@ -20,6 +20,7 @@ export default function Reports() {
   const [onlyOpen, setOnlyOpen] = useState(true);
   const { data } = trpc.reports.list.useQuery();
   const update = trpc.reports.update.useMutation();
+  const [answer, setAnswer] = useState<Record<number, string>>({});
 
   const list = (data || []).filter((r: any) =>
     (filter === "wszystkie" || r.type === filter) && (!onlyOpen || r.status === "nowe" || r.status === "w_pracy"));
@@ -55,6 +56,26 @@ export default function Reports() {
                   </a>
                 )}
               </p>
+              {r.response && answer[r.id] === undefined && (
+                <p className="text-sm bg-stone-50 border-l-2 border-emerald-500 pl-2 py-1 whitespace-pre-wrap">{r.response}</p>
+              )}
+              {answer[r.id] !== undefined ? (
+                <div className="space-y-1">
+                  <textarea className="w-full border border-stone-200 rounded-md p-2 text-sm" rows={3} value={answer[r.id]}
+                    onChange={(e) => setAnswer({ ...answer, [r.id]: e.target.value })} placeholder="Odpowiedź / co zrobiono" />
+                  <div className="flex gap-2">
+                    <Button size="sm" disabled={update.isPending}
+                      onClick={() => update.mutateAsync({ id: r.id, response: answer[r.id] }).then(() => { const a = { ...answer }; delete a[r.id]; setAnswer(a); })}>
+                      Zapisz odpowiedź
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => { const a = { ...answer }; delete a[r.id]; setAnswer(a); }}>Anuluj</Button>
+                  </div>
+                </div>
+              ) : (
+                <Button size="sm" variant="ghost" className="h-7 text-xs px-0" onClick={() => setAnswer({ ...answer, [r.id]: r.response || "" })}>
+                  {r.response ? "Zmień odpowiedź" : "Odpowiedz"}
+                </Button>
+              )}
               <div className="flex flex-wrap gap-1 pt-1">
                 {REPORT_STATUSES.filter((s) => s !== r.status).map((s) => (
                   <Button key={s} size="sm" variant="ghost" className="h-7 text-xs" disabled={update.isPending}

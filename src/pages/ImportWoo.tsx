@@ -55,6 +55,12 @@ export default function ImportWoo() {
         status: r[K.pub], stock: r[K.stock], type: r[K.type], parentId: r[K.parent],
         category: cats.sort((a, b) => b.split(">").length - a.split(">").length)[0] || "",
         images: r[K.imgs].split(",").map((u) => u.trim()).filter(Boolean),
+        tags: r["Znaczniki"] || "", origin: r["Kraj pochodzenia"] || "", weight: r["Waga (kg)"] && r["Waga (kg)"] !== "0" ? r["Waga (kg)"] : "",
+        attributes: Object.fromEntries(
+          Array.from({ length: 20 }, (_, i) => [r[`Nazwa atrybutu ${i + 1}`], r[`Wartości atrybutu ${i + 1}`]])
+            .filter(([n, v]) => n && v)
+            .map(([n, v]) => [String(n).trim(), String(v).split(",").map((x) => x.trim()).join(", ")]),
+        ),
       };
     });
     imp.mutate({ rows: payload, entity });

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -8,6 +8,18 @@ import { Label } from "@/components/ui/label";
 import PageHeader from "@/components/PageHeader";
 import { api, APP_VERSION, getSettings, saveSettings } from "@/lib/api";
 import { queryClient, trpc } from "@/providers/trpc";
+import CategoriesEditor from "./settings/CategoriesEditor";
+import DictionariesEditor from "./settings/DictionariesEditor";
+import IntegrationsPanel from "./settings/IntegrationsPanel";
+import BrandPanel from "./settings/BrandPanel";
+
+const TABS = [
+  { id: "polaczenie", label: "Połączenie" },
+  { id: "kategorie", label: "Kategorie" },
+  { id: "slowniki", label: "Słowniki i atrybuty" },
+  { id: "integracje", label: "Integracje", admin: true },
+  { id: "marka", label: "Teksty marki" },
+];
 
 export default function Settings() {
   const [s, setS] = useState(getSettings());
@@ -15,6 +27,10 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const { data: server } = trpc.settings.get.useQuery(undefined, { enabled: !!(s.url && s.token) });
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("t") || "polaczenie";
+  const admin = server?.role === "admin";
+  const connected = !!server;
 
   const save = async () => {
     saveSettings(s);
@@ -23,7 +39,7 @@ export default function Settings() {
       const r = await api("ping");
       setTest({ ok: true, msg: `Połączono (rola: ${r.rola})` });
       queryClient.invalidateQueries();
-      setTimeout(() => navigate("/"), 800);
+      if (!connected) setTimeout(() => navigate("/"), 800);
     } catch (e) {
       setTest({ ok: false, msg: (e as Error).message });
     } finally {
@@ -35,6 +51,23 @@ export default function Settings() {
     <div className="min-h-screen bg-stone-50 pb-20">
       <PageHeader title="Ustawienia" />
       {/* Szare X = klucz jeszcze nie dodany we Właściwościach skryptu */}
+      {connected && (
+        <div className="bg-white border-b border-stone-200 sticky top-0 z-10">
+          <div className="max-w-3xl mx-auto flex gap-1 overflow-x-auto px-2">
+            {TABS.filter((t) => !t.admin || admin).map((t) => (
+              <button key={t.id} onClick={() => setParams({ t: t.id }, { replace: true })}
+                className={`px-3 py-3 text-sm whitespace-nowrap border-b-2 ${tab === t.id ? "border-stone-900 font-medium" : "border-transparent text-stone-500"}`}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {connected && tab === "kategorie" && <main className="max-w-3xl mx-auto p-4"><CategoriesEditor admin={admin} /></main>}
+      {connected && tab === "slowniki" && <main className="max-w-3xl mx-auto p-4"><DictionariesEditor admin={admin} /></main>}
+      {connected && tab === "integracje" && admin && <main className="max-w-3xl mx-auto p-4"><IntegrationsPanel /></main>}
+      {connected && tab === "marka" && <main className="max-w-3xl mx-auto p-4"><BrandPanel admin={admin} /></main>}
+      {(!connected || tab === "polaczenie") && (
       <main className="max-w-lg mx-auto p-4 space-y-4">
         <Card className="bg-white">
           <CardContent className="p-4 space-y-4">
@@ -75,12 +108,18 @@ export default function Settings() {
                   {ok ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <XCircle className="w-4 h-4 text-stone-400" />} {n}
                 </p>
               ))}
-              <p className="text-xs text-stone-500 pt-2">Szary X oznacza, że klucz nie jest jeszcze dodany we Właściwościach skryptu (Apps Script → Ustawienia projektu). Rejestracja działa i bez nich, tylko AI nic nie uzupełni.</p>
+              <p className="text-xs text-stone-500 pt-2">Szary X oznacza, że klucz nie jest jeszcze ustawiony. {admin ? "Ustawisz go w zakładce Integracje." : "Poproś administratora."} Rejestracja działa i bez nich, tylko AI nic nie uzupełni.</p>
             </CardContent>
           </Card>
         )}
-        <p className="text-xs text-stone-400 text-center">Manager Products {APP_VERSION}</p>
+        {server && server.apiVersion !== 2 && (
+          <p className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3">
+            Serwer ma starszy Kod.gs. Wklej nowy Kod.gs z repozytorium, uruchom „instaluj” i wdróż nową wersję – wtedy zadziałają słowniki i integracje.
+          </p>
+        )}
+        <p className="text-xs text-stone-400 text-center">Manager Products {APP_VERSION}{server?.role ? ` · ${server.role}` : ""}</p>
       </main>
+      )}
     </div>
   );
 }
