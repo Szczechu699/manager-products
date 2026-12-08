@@ -38,7 +38,7 @@ const SERVICES: Service[] = [
       { key: "PHOTOROOM_CIEN", label: "Cień", hint: "puste = bez cienia, ai.soft = miękki" },
     ],
   },
-  { id: "drive", name: "Google Drive – pliki", what: "Zdjęcia, głosówki i packshoty w folderach dostaw.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
+  { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
   { id: "arkusz", name: "Arkusz Manager Products", what: "Baza produktów, dostaw, słowników i zgłoszeń.", fields: [], link: "arkusz", linkLabel: "Otwórz arkusz" },
   {
     id: "magazyn", name: "Arkusz Magazyn OneRiver", what: "Zajęte Symbole w ST_OFI/ST_INCO i kolejka druku etykiet DRUK_KOLEJKA.",
@@ -81,6 +81,26 @@ function FieldRow({ f, current, def }: { f: Field; current: string; def?: string
       )}
       {f.hint && !edit && <p className="text-[11px] text-stone-400 mt-0.5">{f.hint}</p>}
       {set.error && <p className="text-xs text-red-600">{String(set.error.message)}</p>}
+    </div>
+  );
+}
+
+function ReorganizeButton() {
+  const [st, setSt] = useState<string>("");
+  const run = async () => {
+    if (!confirm("Przenieść foldery wszystkich produktów do układu Katalog produktów / kategorie / Symbol?")) return;
+    setSt("Porządkuję… (może potrwać kilka minut)");
+    try {
+      const r: any = await api("drive.reorganize", {});
+      setSt(`Gotowe: ${r.moved} folderów na miejscu${r.errors ? `, błędy: ${r.errors}` : ""}${r.remaining ? `, zostało ${r.remaining} – kliknij jeszcze raz` : ""}.`);
+    } catch (e) {
+      setSt("Błąd: " + (e as Error).message);
+    }
+  };
+  return (
+    <div className="text-sm">
+      <Button size="sm" variant="outline" onClick={run} disabled={st.startsWith("Porządkuję")}>Uporządkuj foldery produktów</Button>
+      {st && <p className="text-xs text-stone-600 mt-1">{st}</p>}
     </div>
   );
 }
@@ -134,6 +154,7 @@ export default function IntegrationsPanel() {
                 </Button>
               </div>
               {s.fields.map((f) => <FieldRow key={f.key} f={f} current={data.values?.[f.key] || ""} def={data.defaults?.[f.key]} />)}
+              {s.id === "drive" && <ReorganizeButton />}
               <div className="flex flex-wrap gap-3 text-xs">
                 {link && <a className="underline text-stone-600 inline-flex items-center gap-1" href={link} target="_blank" rel="noreferrer">{s.linkLabel} <ExternalLink className="w-3 h-3" /></a>}
                 {s.keyUrl && <a className="underline text-stone-600 inline-flex items-center gap-1" href={s.keyUrl} target="_blank" rel="noreferrer">Gdzie wziąć klucz <ExternalLink className="w-3 h-3" /></a>}
