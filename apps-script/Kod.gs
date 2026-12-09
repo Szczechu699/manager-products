@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.5.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.5.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -1893,9 +1893,11 @@ function parametryPhotoroom_(styl, kategoria, analiza) {
   };
   naglowki["pr-hd-background-removal"] = "auto"; // ostrzejsze krawędzie (frędzle, pióra, koraliki)
   // Dłoń albo inne rzeczy na zdjęciu: tnij tylko sam produkt (piksele produktu bez zmian)
+  // (Photoroom nie łączy segmentacji tekstem z HD wycinaniem – wtedy bez nagłówka HD)
   if (analiza && (analiza.hand || analiza.remove)) {
     p["segmentation.prompt"] = analiza.keep || "product";
     p["segmentation.negativePrompt"] = analiza.remove || "hand, finger, arm";
+    delete naglowki["pr-hd-background-removal"];
   }
   {
     p["background.color"] = String(wlasciwosc_("PHOTOROOM_TLO") || "FFFFFF").replace("#", "");
