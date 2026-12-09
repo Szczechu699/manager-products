@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { buildWooCsv, downloadText } from "@/lib/export";
+import { internalNames } from "@/lib/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,7 @@ export default function ShipmentView() {
   const [selected, setSelected] = useState<number[]>([]);
 
   const { data: shipment } = trpc.shipments.get.useQuery({ id: parseInt(id || "0") });
+  const { data: settings } = trpc.settings.get.useQuery();
 
   const toggleSelect = (productId: number) => {
     setSelected((prev) =>
@@ -59,7 +61,7 @@ export default function ShipmentView() {
 
   const handleExport = () => {
     const items = (shipment?.products || []).filter((p: any) => selected.includes(p.id));
-    downloadText(buildWooCsv(items), `woocommerce-${shipment?.entity || ""}-D${shipment?.id}-${new Date().toISOString().slice(0, 10)}.csv`);
+    downloadText(buildWooCsv(items, internalNames(settings?.dictionaries)), `woocommerce-${shipment?.entity || ""}-D${shipment?.id}-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   const totalPurchase = shipment?.products.reduce(

@@ -11,6 +11,7 @@ import { trpc } from "@/providers/trpc";
 import { driveLink, driveThumb } from "@/lib/api";
 import { splitMulti } from "@/lib/dictionaries";
 import { buildWooCsv, downloadText } from "@/lib/export";
+import { internalNames } from "@/lib/dictionaries";
 import { PRODUCT_STATUSES } from "@contracts/index";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -43,6 +44,8 @@ const attrValues = (p: any, name: string): string[] => [
   ...(p.variants || []).map((v: any) => String(v.values?.[name] || "").trim()).filter(Boolean),
 ];
 const norm = (x: string) => x.toLowerCase().trim();
+/** Kolory do filtra: atrybut Kolor i kolory dominujące. */
+const colorValues = (p: any): string[] => ["Kolor", "Kolor dominujący 1", "Kolor dominujący 2"].flatMap((n) => attrValues(p, n));
 
 const money = (v: any) => (v === "" || v === null || v === undefined ? "—" : `${Number(v).toLocaleString("pl-PL")} zł`);
 
@@ -65,6 +68,7 @@ export default function Catalog() {
   };
 
   const { data: products, isLoading, refetch } = trpc.products.list.useQuery({});
+  const { data: settings } = trpc.settings.get.useQuery();
   const [editing, setEditing] = useState<any>(null);
   const [limit, setLimit] = useState(100);
   const [viewer, setViewer] = useState<any>(null);
@@ -89,7 +93,7 @@ export default function Catalog() {
   );
 
   const colors = useMemo(
-    (): string[] => [...new Set<string>((products || []).flatMap((p: any) => attrValues(p, "Kolor").map(norm)))].sort((a, b) => a.localeCompare(b, "pl")),
+    (): string[] => [...new Set<string>((products || []).flatMap((p: any) => colorValues(p).map(norm)))].sort((a, b) => a.localeCompare(b, "pl")),
     [products],
   );
   const patterns = useMemo(
@@ -105,7 +109,7 @@ export default function Catalog() {
         if (entity && p.entity !== entity) return false;
         if (loc && (loc === "-" ? p.location : p.location !== loc)) return false;
         if (cat && !(p.category === cat || String(p.category || "").startsWith(cat + " > "))) return false;
-        if (color && !attrValues(p, "Kolor").map(norm).includes(color)) return false;
+        if (color && !colorValues(p).map(norm).includes(color)) return false;
         if (pattern && !attrValues(p, "Wzór").map(norm).includes(pattern)) return false;
         if (flag === "braki" && !p.needsReview) return false;
         if (flag === "bezGs1" && p.gtin) return false;
@@ -165,7 +169,7 @@ export default function Catalog() {
         title="Katalog produktów"
         right={
           <Button size="sm" variant="secondary" disabled={!list.length}
-            onClick={() => downloadText(buildWooCsv(list), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
+            onClick={() => downloadText(buildWooCsv(list, internalNames(settings?.dictionaries)), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
             <Download className="w-4 h-4 mr-1" /> CSV
           </Button>
         }

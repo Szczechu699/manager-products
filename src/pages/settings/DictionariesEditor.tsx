@@ -98,7 +98,7 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
     <div className="space-y-3">
       <p className="text-sm text-stone-600">
         Atrybuty to te same pola co „Nazwa atrybutu / Wartości atrybutu” w WooCommerce – trafiają do eksportu CSV.
-        Słowniki (Dostawcy, Znaczniki) to tylko podpowiedzi. Zmiana nazwy wartości poprawia ją też w produktach.
+        Atrybuty wewnętrzne (np. kolory dominujące) są tylko w aplikacji, bez eksportu. Słowniki (Dostawcy, Znaczniki) to tylko podpowiedzi. Zmiana nazwy wartości poprawia ją też w produktach.
       </p>
 
       <div className="flex flex-wrap gap-1.5">
@@ -127,6 +127,7 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
                 <Label className="text-xs text-stone-500">Rodzaj</Label>
                 <select className={sl} value={e.kind} disabled={!admin} onChange={(ev) => upd((x) => ({ ...x, kind: ev.target.value }))}>
                   <option value="atrybut">Atrybut sklepu (eksport do Woo)</option>
+                  <option value="wewnetrzny">Atrybut wewnętrzny (tylko w aplikacji)</option>
                   <option value="slownik">Słownik (tylko podpowiedzi)</option>
                 </select>
               </div>
@@ -144,7 +145,7 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
               </div>
             </div>
 
-            {e.kind === "atrybut" && (
+            {e.kind !== "slownik" && (
               <div>
                 <Label className="text-xs text-stone-500">Pokazuj dla kategorii (puste = dla wszystkich)</Label>
                 <div className="flex flex-wrap gap-1.5 mt-1">
