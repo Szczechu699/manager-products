@@ -28,6 +28,7 @@
  *   PHOTOROOM_ANALIZA  tak (domyślnie): Claude ogląda zdjęcie przed Photoroom (dłoń do usunięcia, wskazówka) albo nie
  *   GEMINI_KEY         klucz Gemini API (Nano Banana) – packshot ze zdjęć z dłonią albo styl gemini
  *   MODEL_OBRAZ        model Gemini do zdjęć, domyślnie gemini-nano-banana-3
+ *   GEMINI_ROZMIAR     1K (domyślnie, 1024 px – strona i social media, najtaniej) albo 2K
  *   GEMINI_PROMPT      polecenie dla Gemini (packshot z lewitacją, produkt bez zmian, dłoń usunięta)
  *   ZDJECIA_DLON       gemini (domyślnie: zdjęcie z dłonią robi Gemini) albo photoroom (wycinanie po opisie)
  *   PHOTOROOM_PROMPT   polecenie dla stylu ai (Edit with AI – przerysowuje zdjęcie, 1024 px)
@@ -44,7 +45,7 @@ var WLASCIWOSCI_Z_APLIKACJI = {
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_EKSTRAKCJA: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
   PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
-  PHOTOROOM_ANALIZA: {}, GEMINI_KEY: { tajny: true }, MODEL_OBRAZ: {}, GEMINI_PROMPT: {}, ZDJECIA_DLON: {},
+  PHOTOROOM_ANALIZA: {}, GEMINI_KEY: { tajny: true }, MODEL_OBRAZ: {}, GEMINI_ROZMIAR: {}, GEMINI_PROMPT: {}, ZDJECIA_DLON: {},
 };
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
@@ -175,6 +176,7 @@ var DOMYSLNE_WLASCIWOSCI = {
   PHOTOROOM_STYL: "lewitacja", // decyzja Dariusza 8.12.2026
   PHOTOROOM_ANALIZA: "tak",
   MODEL_OBRAZ: "gemini-nano-banana-3",
+  GEMINI_ROZMIAR: "1K",
   ZDJECIA_DLON: "gemini",
   // Gemini rysuje cały packshot od nowa – stąd mocny nacisk na wierność produktu (rękodzieło)
   GEMINI_PROMPT: "Using the provided photo, create a professional e-commerce studio packshot of this handmade product only. " +
@@ -542,7 +544,7 @@ var AKCJE = {
   "products.detail": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
-    if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza Photoroom – Ustawienia → Integracje");
+    if (!wlasciwosc_("PHOTOROOM_KEY") && !wlasciwosc_("GEMINI_KEY")) throw new Error("Brak klucza Photoroom ani Gemini – Ustawienia → Integracje");
     var zrodlo = d.photoId || (p.rawPhotos || [])[0];
     if (!zrodlo) throw new Error("Produkt nie ma zdjęć");
     var blob = DriveApp.getFileById(zrodlo).getBlob();
@@ -1004,7 +1006,7 @@ var AKCJE = {
         PHOTOROOM_STYL: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYL, PHOTOROOM_STYLE_KATEGORII: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYLE_KATEGORII,
         PHOTOROOM_ROZMIAR: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ROZMIAR, PHOTOROOM_FORMAT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_FORMAT,
         PHOTOROOM_SWIATLO: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_SWIATLO, PHOTOROOM_ANALIZA: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ANALIZA,
-        PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT, MODEL_OBRAZ: DOMYSLNE_WLASCIWOSCI.MODEL_OBRAZ,
+        PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT, MODEL_OBRAZ: DOMYSLNE_WLASCIWOSCI.MODEL_OBRAZ, GEMINI_ROZMIAR: DOMYSLNE_WLASCIWOSCI.GEMINI_ROZMIAR,
         GEMINI_PROMPT: DOMYSLNE_WLASCIWOSCI.GEMINI_PROMPT, ZDJECIA_DLON: DOMYSLNE_WLASCIWOSCI.ZDJECIA_DLON },
       photoroomStyles: Object.keys(STYLE_PHOTOROOM).map(function (k) { return { id: k, name: STYLE_PHOTOROOM[k].nazwa }; }),
       lastSymbol: parseInt(props.getProperty("OSTATNI_SYMBOL") || "0", 10),
@@ -1953,12 +1955,12 @@ function packshot_(blob, kategoria, wymuszonyStyl, analiza, wskazowka) {
  * Packshot w Gemini (Nano Banana, Interactions API): całe zdjęcie rysowane od nowa według GEMINI_PROMPT,
  * kwadrat 2K. Używane przy zdjęciach z dłonią albo gdy styl = gemini.
  */
-function geminiPackshot_(blob, wskazowka) {
+function geminiPackshot_(blob, wskazowka, polecenie) {
   var klucz = wlasciwosc_("GEMINI_KEY");
   if (!klucz) throw new Error("Brak klucza Gemini – Ustawienia → Integracje");
   var typ = blob.getContentType();
   if (["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"].indexOf(typ) < 0) typ = "image/jpeg";
-  var tekst = wlasciwosc_("GEMINI_PROMPT") + (wskazowka ? "\nNote from the shop owner (Polish) – respect it, but never change the product itself: " + wskazowka : "");
+  var tekst = (polecenie || wlasciwosc_("GEMINI_PROMPT")) + (wskazowka ? "\nNote from the shop owner (Polish) – respect it, but never change the product itself: " + wskazowka : "");
   var r = UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
     method: "post", contentType: "application/json", muteHttpExceptions: true,
     headers: { "x-goog-api-key": klucz },
@@ -1968,7 +1970,7 @@ function geminiPackshot_(blob, wskazowka) {
         { type: "image", mime_type: typ, data: Utilities.base64Encode(blob.getBytes()) },
         { type: "text", text: tekst },
       ],
-      response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "1:1", image_size: "2K" },
+      response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "1:1", image_size: String(wlasciwosc_("GEMINI_ROZMIAR") || "1K").toUpperCase() === "2K" ? "2K" : "1K" },
     }),
   });
   var kod = r.getResponseCode();
@@ -1995,6 +1997,12 @@ function znajdzObraz_(o) {
 
 /** Zbliżenie na element (smart crop z oryginału – nic nie jest generowane ani przerysowane). */
 function zblizenie_(blob, focus) {
+  if (!wlasciwosc_("PHOTOROOM_KEY")) {
+    // Bez Photoroom: zbliżenie robi Gemini (rysuje od nowa – mocny nacisk na wierność)
+    return geminiPackshot_(blob, "", "Using the provided photo, create a close-up detail product photo showing only the " + focus +
+      ", framed tightly on it. Reproduce it exactly as in the photo: the same colors, materials, texture, pattern and every small detail; " +
+      "do not add, remove, redesign or idealize anything. Remove any hand or fingers. Clean seamless white background, soft even studio light, crisp focus.");
+  }
   var z = { naglowki: { "x-api-key": wlasciwosc_("PHOTOROOM_KEY") }, format: "jpeg", p: {
     removeBackground: "false", outputSize: wlasciwosc_("PHOTOROOM_ROZMIAR") || "2000x2000", padding: "8%",
     "segmentation.prompt": focus, "export.format": "jpeg", imageFile: blob,

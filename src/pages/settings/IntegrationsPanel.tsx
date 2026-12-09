@@ -48,12 +48,13 @@ const SERVICES: Service[] = [
     ],
   },
   {
-    id: "gemini", name: "Gemini (Nano Banana) – zdjęcia z dłonią",
-    what: "Gdy produkt trzyma dłoń, Gemini usuwa ją, dorysowuje zasłonięty fragment i robi packshot z lewitacją (2048 px, ok. 0,05 USD). Gemini rysuje zdjęcie od nowa – sprawdzaj, czy produkt wygląda jak w rzeczywistości.",
+    id: "gemini", name: "Gemini (Nano Banana) – packshoty",
+    what: "Gdy produkt trzyma dłoń, Gemini usuwa ją, dorysowuje zasłonięty fragment i robi packshot z lewitacją (1024 px, ok. 0,034 USD). Bez klucza Photoroom Gemini robi wszystkie zdjęcia. Gemini rysuje zdjęcie od nowa – sprawdzaj, czy produkt wygląda jak w rzeczywistości.",
     keyUrl: "https://aistudio.google.com/apikey",
     fields: [
       { key: "GEMINI_KEY", label: "Klucz API (AIza…)", secret: true },
       { key: "MODEL_OBRAZ", label: "Model", hint: "gemini-nano-banana-3" },
+      { key: "GEMINI_ROZMIAR", label: "Rozmiar zdjęcia", hint: "1K (1024 px, ok. 0,034 USD – strona i social media) albo 2K (2048 px, ok. 0,05 USD)" },
       { key: "ZDJECIA_DLON", label: "Zdjęcia z dłonią robi", hint: "gemini (domyślnie) albo photoroom" },
       { key: "GEMINI_PROMPT", label: "Prompt", multiline: true, hint: "Po angielsku. Zostaw zdania o wierności produktu." },
     ],
