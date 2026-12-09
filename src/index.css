@@ -73,3 +73,24 @@
     @apply bg-background text-foreground;
   }
 }
+/* ===== Komputer: wygląd w stylu kokpitu WordPressa (telefon bez zmian) ===== */
+@media (min-width: 1024px) {
+  .mp-content > .min-h-screen,
+  .mp-content > div > .min-h-screen { background: transparent; padding-bottom: 1.5rem; }
+  .mp-header {
+    background: transparent !important;
+    color: #1d2327 !important;
+    padding: 1.25rem 1.25rem 0.25rem !important;
+  }
+  .mp-header h1 { font-size: 23px; font-weight: 400; line-height: 1.3; }
+  .mp-header .mp-back { display: none; }
+  .mp-header .text-stone-400 { color: #646970; }
+  .mp-header .text-stone-200,
+  .mp-header .text-stone-300 { color: #2271b1; }
+  .mp-content main { padding-left: 1.25rem; padding-right: 1.25rem; }
+}
+@media (min-width: 1024px) {
+  .mp-header > div.justify-between { justify-content: flex-start; gap: 0.75rem; }
+  /* Ramki jak „metaboxy” WordPressa: proste rogi, szara obwódka */
+  .mp-content [data-slot="card"] { border-radius: 4px; border-color: #c3c4c7; box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04); }
+}

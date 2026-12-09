@@ -90,9 +90,9 @@ export default function ProductView() {
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
-      <header className="bg-stone-900 text-stone-50 px-4 py-4">
-        <div className="max-w-4xl mx-auto flex items-center gap-3">
-          <button onClick={() => history.back()} className="p-1">
+      <header className="mp-header bg-stone-900 text-stone-50 px-4 py-4">
+        <div className="max-w-4xl lg:max-w-none mx-auto flex items-center gap-3">
+          <button onClick={() => history.back()} className="mp-back p-1">
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="flex-1 min-w-0">
@@ -105,7 +105,9 @@ export default function ProductView() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto p-4 space-y-4">
+      <main className="max-w-4xl lg:max-w-none mx-auto p-4 space-y-4 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-5 lg:items-start">
+        {/* Komputer: prawa kolumna jak w edytorze produktu WooCommerce (status, zdjęcia, kody); telefon: na górze */}
+        <aside className="space-y-4 lg:col-start-2 lg:row-start-1">
         {/* Status i akcje */}
         <Card className="bg-white border-stone-200">
           <CardContent className="p-4">
@@ -156,7 +158,7 @@ export default function ProductView() {
             {PHOTO_STYLES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>
-        <div className="flex gap-2 overflow-x-auto">
+        <div className="flex gap-2 overflow-x-auto lg:flex-wrap lg:overflow-visible">
           {[product.packshotId, ...(product.detailPhotos || []), ...(product.rawPhotos || [])].filter(Boolean).map((fid: string) => (
             <div key={fid} className={`shrink-0 relative ${photoEdit.isPending && photoEdit.variables?.fileId === fid ? "opacity-40" : ""}`}>
               <div className="absolute top-1 right-1 flex gap-0.5 z-10">
@@ -260,6 +262,9 @@ export default function ProductView() {
           </CardContent>
         </Card>
 
+        </aside>
+
+        <div className="space-y-4 lg:col-start-1 lg:row-start-1">
         {/* Dane podstawowe */}
         <Card className="bg-white border-stone-200">
           <CardHeader>
@@ -269,7 +274,7 @@ export default function ProductView() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
               <div>
                 <span className="text-stone-500">Kategoria</span>
                 <p className="font-medium">{product.category || "—"}</p>
@@ -399,6 +404,7 @@ export default function ProductView() {
             </CardContent>
           </Card>
         )}
+        </div>
       </main>
       {editing && <ProductEditDialog product={product} onClose={() => setEditing(false)} onSaved={() => refetch()} />}
     </div>

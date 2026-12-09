@@ -77,7 +77,7 @@ export default function ImportWoo() {
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
       <PageHeader title="Import i dopasowanie z WooCommerce" back="/kody" />
-      <main className="max-w-4xl mx-auto p-4 space-y-4">
+      <main className="max-w-4xl lg:max-w-none mx-auto p-4 space-y-4">
         <Card className="bg-white"><CardContent className="p-4 space-y-3 text-sm">
           <p>Wczytaj eksport produktów ze sklepu (WooCommerce → Produkty → Eksportuj, CSV). Najpierw zobaczysz raport, zapis dopiero po kliknięciu „Importuj”. Do sklepu nic nie jest wysyłane.</p>
           <label className="inline-flex items-center gap-2 px-3 py-2 rounded-md bg-stone-900 text-white cursor-pointer">

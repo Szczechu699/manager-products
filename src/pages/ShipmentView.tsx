@@ -74,10 +74,10 @@ export default function ShipmentView() {
 
   return (
     <div className="min-h-screen bg-stone-50 pb-24">
-      <header className="bg-stone-900 text-stone-50 px-4 py-4">
-        <div className="max-w-4xl mx-auto">
+      <header className="mp-header bg-stone-900 text-stone-50 px-4 py-4">
+        <div className="max-w-4xl lg:max-w-none mx-auto">
           <div className="flex items-center gap-3">
-            <Link to="/" className="p-1">
+            <Link to="/" className="mp-back p-1">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-lg font-semibold">{shipment?.name || "Dostawa"}{shipment?.entity ? ` · ${shipment.entity}` : ""}</h1>
@@ -85,7 +85,7 @@ export default function ShipmentView() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto p-4">
+      <main className="max-w-4xl lg:max-w-none mx-auto p-4">
         {/* Podsumowanie */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           <Card className="bg-white">

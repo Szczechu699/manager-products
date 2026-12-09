@@ -38,9 +38,9 @@ export default function ReviewQueue() {
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
-      <header className="bg-stone-900 text-stone-50 px-4 py-4">
-        <div className="max-w-4xl mx-auto flex items-center gap-3">
-          <Link to="/" className="p-1">
+      <header className="mp-header bg-stone-900 text-stone-50 px-4 py-4">
+        <div className="max-w-4xl lg:max-w-none mx-auto flex items-center gap-3">
+          <Link to="/" className="mp-back p-1">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <h1 className="text-lg font-semibold">Kolejka uzupełnień</h1>
@@ -50,7 +50,7 @@ export default function ReviewQueue() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto p-4">
+      <main className="max-w-4xl lg:max-w-none mx-auto p-4">
         {/* Filtry */}
         <div className="flex gap-2 overflow-x-auto pb-3 mb-4 -mx-4 px-4">
           <Button

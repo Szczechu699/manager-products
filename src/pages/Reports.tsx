@@ -28,7 +28,7 @@ export default function Reports() {
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
       <PageHeader title="Zgłoszenia i pomysły" />
-      <main className="max-w-4xl mx-auto p-4 space-y-3">
+      <main className="max-w-4xl lg:max-w-none mx-auto p-4 space-y-3">
         <div className="flex flex-wrap gap-2">
           {(["wszystkie", "problem", "pomysl"] as const).map((f) => (
             <Button key={f} size="sm" variant={filter === f ? "default" : "outline"} onClick={() => setFilter(f)}>

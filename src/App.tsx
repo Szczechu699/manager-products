@@ -12,6 +12,7 @@ import Codes from "./pages/Codes"
 import ImportWoo from "./pages/ImportWoo"
 import Catalog from "./pages/Catalog"
 import ReportButton from "./components/ReportButton"
+import AdminLayout from "./components/AdminLayout"
 import { isConfigured } from "./lib/api"
 
 // Sprawdzane przy każdym wejściu, a nie raz przy starcie (po zapisaniu Ustawień od razu działa)
@@ -25,7 +26,7 @@ function Reports_() {
 
 export default function App() {
   return (
-    <>
+    <AdminLayout>
       <Routes>
         <Route path="/" element={<RequireSettings><Home /></RequireSettings>} />
         <Route path="/rejestracja" element={<Register />} />
@@ -41,6 +42,6 @@ export default function App() {
         <Route path="/ustawienia" element={<Settings />} />
       </Routes>
       <Reports_ />
-    </>
+    </AdminLayout>
   )
 }

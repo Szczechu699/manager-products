@@ -131,11 +131,14 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
 
   return (
     <Dialog open={!!product} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="max-w-xl lg:max-w-6xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}{product?.productId ? ` · ${product.productId}` : ""}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 mt-1">
+          {/* Komputer: szeroki formularz w dwóch kolumnach (dane i atrybuty | opisy); telefon: jedna kolumna */}
+          <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
+          <div className="space-y-3">
           {product?.id && <PhotosAndSymbol id={product.id} />}
           {/* Głos / tekst → pola */}
           <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2">
@@ -214,8 +217,10 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             <VariantsEditor key={product.id} id={product.id} dicts={dicts} category={f.category} value={variants} onChange={setVariants} />
           )}
 
+          </div>
+
           {/* Opisy */}
-          <div className="border-t border-stone-100 pt-3 space-y-3">
+          <div className="border-t border-stone-100 pt-3 space-y-3 lg:border-t-0 lg:pt-0">
             <div>
               <Label>Opis ręczny (Twoje informacje o produkcie)</Label>
               <Textarea className={`mt-1 ${hl("descriptionRaw")}`} rows={3} value={f.descriptionRaw} onChange={set("descriptionRaw")}
@@ -239,7 +244,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             </div>
             <div>
               <Label>Opis do sklepu (WordPress, trafia do eksportu CSV)</Label>
-              <Textarea className={`mt-1 font-mono text-xs ${hl("descriptionShop")}`} rows={7} value={f.descriptionShop} onChange={set("descriptionShop")}
+              <Textarea className={`mt-1 font-mono text-xs lg:min-h-[300px] ${hl("descriptionShop")}`} rows={7} value={f.descriptionShop} onChange={set("descriptionShop")}
                 placeholder="Pusty = w eksporcie pójdzie opis ręczny" />
             </div>
             <button type="button" className="text-xs underline text-stone-600" onClick={() => setSocial(!social)}>
@@ -257,6 +262,8 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
                 </div>
               </>
             )}
+          </div>
+
           </div>
 
           {update.error && <p className="text-sm text-red-600">{String(update.error.message)}</p>}
