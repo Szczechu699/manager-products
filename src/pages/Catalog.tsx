@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List } from "lucide-react";
+import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,12 @@ const SORTS: Record<string, { label: string; fn: (a: any, b: any) => number }> =
   nazwa: { label: "Nazwa A–Z", fn: (a, b) => String(a.name || "").localeCompare(String(b.name || ""), "pl") },
   cena: { label: "Cena malejąco", fn: (a, b) => (parseFloat(b.suggestedPrice) || 0) - (parseFloat(a.suggestedPrice) || 0) },
   kategoria: { label: "Kategoria", fn: (a, b) => String(a.category || "~").localeCompare(String(b.category || "~"), "pl") },
+  stare: { label: "Najstarsze", fn: (a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) },
+  nazwaDesc: { label: "Nazwa Z–A", fn: (a, b) => String(b.name || "").localeCompare(String(a.name || ""), "pl") },
+  cenaAsc: { label: "Cena rosnąco", fn: (a, b) => (parseFloat(a.suggestedPrice) || 0) - (parseFloat(b.suggestedPrice) || 0) },
+  kategoriaDesc: { label: "Kategoria Z–A", fn: (a, b) => String(b.category || "").localeCompare(String(a.category || ""), "pl") },
+  ilosc: { label: "Ilość rosnąco", fn: (a, b) => (Number(a.quantity) || 1) - (Number(b.quantity) || 1) },
+  iloscDesc: { label: "Ilość malejąco", fn: (a, b) => (Number(b.quantity) || 1) - (Number(a.quantity) || 1) },
 };
 
 const thumb = (p: any) => productPhotos(p)[0]?.src || "";
@@ -72,6 +78,18 @@ export default function Catalog() {
   const [editing, setEditing] = useState<any>(null);
   const [limit, setLimit] = useState(100);
   const [viewer, setViewer] = useState<any>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const togglePick = (id: number) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  /** Sortowanie po kliknięciu w nagłówek kolumny (jak w WordPressie): drugie kliknięcie odwraca kierunek. */
+  const sortBy = (asc: string, desc: string) => setParam("sort", sort === asc ? desc : asc);
+  const SortTh = ({ label, asc, desc, className = "" }: { label: string; asc: string; desc: string; className?: string }) => (
+    <th className={`p-2 ${className}`}>
+      <button className="inline-flex items-center gap-0.5 hover:text-[#2271b1]" onClick={() => sortBy(asc, desc)}>
+        {label}
+        {sort === asc ? <ChevronUp className="w-3.5 h-3.5" /> : sort === desc ? <ChevronDown className="w-3.5 h-3.5" /> : null}
+      </button>
+    </th>
+  );
   const locations = useMemo(
     (): string[] => [...new Set<string>((products || []).map((p: any) => String(p.location || "")).filter(Boolean))].sort(),
     [products],
@@ -160,6 +178,12 @@ export default function Catalog() {
     return { szt, zakup: Math.round(zakup), sprzedaz: Math.round(sprzedaz) };
   }, [list]);
 
+  const statusCount = useMemo(() => {
+    const n: Record<string, number> = {};
+    (products || []).forEach((p: any) => { n[p.status] = (n[p.status] || 0) + 1; });
+    return n;
+  }, [products]);
+
   const anyFilter = q || status || entity || cat || flag || loc || color || pattern;
   const sel = "h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
@@ -168,13 +192,34 @@ export default function Catalog() {
       <PageHeader
         title="Katalog produktów"
         right={
-          <Button size="sm" variant="secondary" disabled={!list.length}
-            onClick={() => downloadText(buildWooCsv(list, internalNames(settings?.dictionaries)), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
-            <Download className="w-4 h-4 mr-1" /> CSV
-          </Button>
+          <div className="flex items-center gap-2">
+            <Link to="/rejestracja" className="hidden lg:inline-flex items-center h-8 px-2.5 text-[13px] rounded border border-[#2271b1] text-[#2271b1] bg-[#f6f7f7] hover:bg-[#f0f0f1]">
+              <Plus className="w-4 h-4 mr-1" /> Dodaj nowy
+            </Link>
+            <Button size="sm" variant="secondary" disabled={!list.length}
+              title={picked.size ? "Eksport tylko zaznaczonych produktów" : "Eksport wszystkich produktów z listy"}
+              onClick={() => downloadText(buildWooCsv(picked.size ? list.filter((p: any) => picked.has(p.id)) : list, internalNames(settings?.dictionaries)), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
+              <Download className="w-4 h-4 mr-1" /> CSV{picked.size ? ` (${picked.size})` : ""}
+            </Button>
+          </div>
         }
       />
-      <main className="max-w-6xl mx-auto p-4 space-y-3">
+      <main className="max-w-6xl lg:max-w-none mx-auto p-4 space-y-3">
+        {/* Zakładki statusów z licznikami, jak „Wszystkie | Opublikowane | Szkice” w WordPressie (komputer) */}
+        <ul className="hidden lg:flex flex-wrap gap-x-1 text-[13px] text-[#646970]">
+          {[["", "Wszystkie", products?.length ?? 0] as const, ...PRODUCT_STATUSES.map((st) => [st, STATUS_LABEL[st], statusCount[st] || 0] as const)]
+            .filter(([st, , n]) => !st || n > 0)
+            .map(([st, label, n], i) => (
+              <li key={st || "all"}>
+                {i > 0 && <span className="mr-1">|</span>}
+                <button onClick={() => setParam("status", st)}
+                  className={status === st ? "font-semibold text-[#1d2327]" : "text-[#2271b1] hover:text-[#135e96]"}>
+                  {label} <span className="text-[#50575e] font-normal">({n})</span>
+                </button>
+              </li>
+            ))}
+        </ul>
+
         {/* Szukaj i filtry */}
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
@@ -263,40 +308,62 @@ export default function Catalog() {
         )}
 
         {/* Tabela (komputer) – układ jak zakładka Produkty w starym Menedżerze */}
-        <Card className={`bg-white hidden ${grid ? "" : "md:block"} overflow-x-auto p-0`}>
+        {picked.size > 0 && !grid && (
+          <div className="hidden md:flex items-center gap-3 text-sm bg-white border border-[#c3c4c7] px-3 py-2">
+            <span>Zaznaczono: <b>{picked.size}</b></span>
+            <Button size="sm" variant="outline" onClick={() => downloadText(buildWooCsv(list.filter((p: any) => picked.has(p.id)), internalNames(settings?.dictionaries)), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
+              <Download className="w-4 h-4 mr-1" /> Eksportuj zaznaczone do CSV
+            </Button>
+            <button className="text-[#2271b1] underline" onClick={() => setPicked(new Set())}>Odznacz</button>
+          </div>
+        )}
+        <Card className={`bg-white hidden ${grid ? "" : "md:block"} overflow-x-auto p-0 rounded-none border-[#c3c4c7] shadow-sm`}>
           <table className="w-full text-sm">
-            <thead className="bg-stone-100 text-stone-600 text-xs uppercase tracking-wide">
+            <thead className="text-[#2c3338] text-[13px] border-b border-[#c3c4c7]">
               <tr>
-                <th className="p-2">Zdjęcie</th>
-                <th className="p-2 text-left">Symbol</th>
-                <th className="p-2 text-left">Dodano</th>
-                <th className="p-2 text-left">Kategoria</th>
-                <th className="p-2 text-left">Nazwa</th>
-                <th className="p-2 text-right">Ilość</th>
-                <th className="p-2 text-left">EAN / GS1</th>
-                <th className="p-2 text-right">Cena</th>
-                <th className="p-2 text-left">Status</th>
-                <th className="p-2 text-left">Miejsce</th>
-                <th className="p-2"></th>
+                <th className="p-2 w-8">
+                  <input type="checkbox" aria-label="Zaznacz wszystkie"
+                    checked={list.length > 0 && list.slice(0, limit).every((p: any) => picked.has(p.id))}
+                    onChange={(e) => setPicked(e.target.checked ? new Set(list.slice(0, limit).map((p: any) => p.id)) : new Set())} />
+                </th>
+                <th className="p-2 text-left">Zdjęcie</th>
+                <SortTh label="Symbol" asc="symbol" desc="symbolDesc" className="text-left" />
+                <SortTh label="Nazwa" asc="nazwa" desc="nazwaDesc" className="text-left" />
+                <SortTh label="Kategoria" asc="kategoria" desc="kategoriaDesc" className="text-left" />
+                <SortTh label="Ilość" asc="ilosc" desc="iloscDesc" className="text-right" />
+                <th className="p-2 text-left font-normal">EAN / GS1</th>
+                <SortTh label="Cena" asc="cenaAsc" desc="cena" className="text-right" />
+                <th className="p-2 text-left font-normal">Status</th>
+                <th className="p-2 text-left font-normal">Miejsce</th>
+                <SortTh label="Dodano" asc="stare" desc="nowe" className="text-left" />
               </tr>
             </thead>
             <tbody>
-              {list.slice(0, limit).map((p: any) => {
+              {list.slice(0, limit).map((p: any, i: number) => {
                 const c = catParts(p.category);
                 return (
-                  <tr key={p.id} className="border-t border-stone-100 hover:bg-stone-50 align-middle">
+                  <tr key={p.id} className={`group border-t border-[#f0f0f1] hover:bg-[#f6f7f7] align-top ${picked.has(p.id) ? "bg-[#f0f6fc]" : i % 2 ? "" : "bg-[#f9f9f9]"}`}>
+                    <td className="p-2 pt-3"><input type="checkbox" aria-label="Zaznacz" checked={picked.has(p.id)} onChange={() => togglePick(p.id)} /></td>
                     <td className="p-2"><Thumb p={p} size="w-14 h-14" /></td>
                     <td className="p-2 font-mono font-semibold whitespace-nowrap">
                       <Link to={`/produkt/${p.id}`} className="hover:underline">{p.productId}</Link>
                       <div className="text-[10px] font-normal text-stone-400">{p.entity}</div>
                     </td>
-                    <td className="p-2 text-xs text-stone-500 whitespace-nowrap">{date(p.createdAt)}</td>
+                    <td className="p-2 max-w-xs">
+                      <Link to={`/produkt/${p.id}`} className="font-semibold text-[#2271b1] hover:text-[#135e96]">{p.name || <span className="text-stone-400">bez nazwy</span>}</Link>
+                      {(p.variants || []).length > 0 && <div className="text-[11px] text-stone-500">{p.variants.length} wariantów</div>}
+                      {/* Akcje pod nazwą po najechaniu, jak w WordPressie */}
+                      <div className="text-[12px] text-[#2271b1] opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex gap-1 mt-0.5">
+                        <button className="hover:text-[#135e96]" onClick={() => setEditing(p)}>Edytuj</button>
+                        <span className="text-stone-300">|</span>
+                        <Link className="hover:text-[#135e96]" to={`/produkt/${p.id}`}>Podgląd</Link>
+                        {thumb(p) && <><span className="text-stone-300">|</span><button className="hover:text-[#135e96]" onClick={() => setViewer(p)}>Zdjęcia</button></>}
+                        {p.driveFolderId && <><span className="text-stone-300">|</span><a className="hover:text-[#135e96]" href={driveLink(p.driveFolderId, true)} target="_blank" rel="noreferrer">Dysk</a></>}
+                      </div>
+                    </td>
                     <td className="p-2 text-xs">
                       {p.category ? <><div className="font-medium">{c[0]}</div><div className="text-stone-500">{c.slice(1).join(" › ")}</div></>
                         : <span className="text-amber-600">bez kategorii</span>}
-                    </td>
-                    <td className="p-2 max-w-xs">
-                      <Link to={`/produkt/${p.id}`} className="font-medium text-stone-900 hover:underline">{p.name || <span className="text-stone-400">bez nazwy</span>}</Link>
                     </td>
                     <td className="p-2 text-right">{p.quantity || 1}</td>
                     <td className="p-2 text-xs font-mono text-stone-500">
@@ -311,7 +378,7 @@ export default function Catalog() {
                     </td>
                     <td className="p-2"><span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${STATUS_COLOR[p.status] || ""}`}>{STATUS_LABEL[p.status] || p.status}</span></td>
                     <td className="p-2 text-xs">{p.location}<div className="text-stone-500">{p.packageNo}</div></td>
-                    <td className="p-2"><Button size="icon" variant="ghost" title="Edytuj" onClick={() => setEditing(p)}><Pencil className="w-4 h-4" /></Button></td>
+                    <td className="p-2 text-xs text-stone-500 whitespace-nowrap">{date(p.createdAt)}</td>
                   </tr>
                 );
               })}

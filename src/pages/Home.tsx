@@ -29,11 +29,11 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
       {/* Header */}
-      <header className="bg-stone-900 text-stone-50 px-4 py-6 sm:px-6">
-        <div className="max-w-4xl mx-auto">
+      <header className="mp-header bg-stone-900 text-stone-50 px-4 py-6 sm:px-6">
+        <div className="max-w-4xl lg:max-w-none mx-auto">
           <div className="flex items-center justify-between">
-            <h1 className="text-2xl font-semibold tracking-tight">Manager Products</h1>
-            <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight"><span className="lg:hidden">Manager Products</span><span className="hidden lg:inline">Kokpit</span></h1>
+            <div className="flex items-center gap-3 lg:hidden">
               <OutboxBadge />
               <Link to="/kody" aria-label="Kody"><Barcode className="w-5 h-5 text-stone-300" /></Link>
               <Link to="/zgloszenia" aria-label="Zgłoszenia"><MessageSquare className="w-5 h-5 text-stone-300" /></Link>
@@ -44,9 +44,9 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 -mt-4">
+      <main className="max-w-4xl lg:max-w-none mx-auto px-4 sm:px-6 -mt-4 lg:mt-4 lg:grid lg:grid-cols-2 lg:gap-x-6 lg:items-start">
         {/* Statystyki */}
-        <div className="grid grid-cols-3 gap-3 mb-6">
+        <div className="grid grid-cols-3 gap-3 mb-6 lg:col-span-2">
           <Link to="/katalog"><Card className="bg-white shadow-sm hover:bg-stone-50 transition-colors">
             <CardContent className="p-4 text-center">
               <div className="text-2xl font-bold text-stone-900">{stats?.total ?? 0}</div>
@@ -104,7 +104,7 @@ export default function Home() {
         )}
 
         {/* Szybkie akcje */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 mb-6">
           <Link to="/rejestracja">
             <Card className="bg-stone-900 text-white hover:bg-stone-800 transition-colors cursor-pointer">
               <CardContent className="p-5 flex items-center gap-4">
@@ -162,7 +162,7 @@ export default function Home() {
         )}
 
         {/* Lista dostaw */}
-        <div className="mt-8">
+        <div className="mt-8 lg:mt-0 lg:col-start-2 lg:row-start-2 lg:row-span-4">
           <h2 className="text-sm font-medium text-stone-500 uppercase tracking-wide mb-3">Ostatnie dostawy</h2>
           <div className="space-y-2">
             {shipments?.slice(0, 5).map((s: any) => (
@@ -192,8 +192,8 @@ export default function Home() {
       </main>
 
       {/* Bottom nav (mobile) */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-stone-200 px-4 py-3 safe-area-bottom">
-        <div className="max-w-4xl mx-auto flex justify-around">
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-stone-200 px-4 py-3 safe-area-bottom">
+        <div className="max-w-4xl lg:max-w-none mx-auto flex justify-around">
           <Link to="/" className="flex flex-col items-center gap-1 text-stone-900">
             <Package className="w-5 h-5" />
             <span className="text-xs">Start</span>

@@ -52,7 +52,7 @@ export default function Codes() {
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
       <PageHeader title="Kody GS1 i Symbole" right={<Link to="/import" className="text-sm underline text-stone-200">Import z WooCommerce</Link>} />
-      <main className="max-w-4xl mx-auto p-4 space-y-4">
+      <main className="max-w-4xl lg:max-w-none mx-auto p-4 space-y-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
             ["Pula GS1", data?.total ?? "—"],
