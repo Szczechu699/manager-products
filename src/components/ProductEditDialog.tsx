@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import CategoryPicker from "@/components/CategoryPicker";
 import AttributeFields from "@/components/AttributeFields";
+import PriceHint from "@/components/PriceHint";
 import PhotosAndSymbol from "@/components/PhotosAndSymbol";
 import VariantsEditor from "@/components/VariantsEditor";
 import type { Variant } from "@/lib/export";
@@ -187,6 +188,10 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             <div>
               <Label>Cena sprzedaży</Label>
               <Input className={`mt-1 ${hl("suggestedPrice")}`} inputMode="decimal" value={f.suggestedPrice} onChange={set("suggestedPrice")} />
+            </div>
+            <div className="col-span-2 -mt-1 empty:hidden">
+              <PriceHint settings={settings} category={f.category} attrs={attrs} cost={f.purchaseCost} price={f.suggestedPrice}
+                onUse={(v) => setF((p) => ({ ...p, suggestedPrice: v }))} />
             </div>
             <div>
               <Label>Ilość sztuk</Label>

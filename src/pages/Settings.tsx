@@ -12,11 +12,13 @@ import CategoriesEditor from "./settings/CategoriesEditor";
 import DictionariesEditor from "./settings/DictionariesEditor";
 import IntegrationsPanel from "./settings/IntegrationsPanel";
 import BrandPanel from "./settings/BrandPanel";
+import PricingPanel from "./settings/PricingPanel";
 
 const TABS = [
   { id: "polaczenie", label: "Połączenie" },
   { id: "kategorie", label: "Kategorie" },
   { id: "slowniki", label: "Słowniki i atrybuty" },
+  { id: "wycena", label: "Wycena" },
   { id: "integracje", label: "Integracje", admin: true },
   { id: "marka", label: "Teksty marki" },
 ];
@@ -65,6 +67,7 @@ export default function Settings() {
       )}
       {connected && tab === "kategorie" && <main className="max-w-3xl mx-auto p-4"><CategoriesEditor admin={admin} /></main>}
       {connected && tab === "slowniki" && <main className="max-w-3xl mx-auto p-4"><DictionariesEditor admin={admin} /></main>}
+      {connected && tab === "wycena" && <main className="max-w-3xl mx-auto p-4"><PricingPanel admin={admin} /></main>}
       {connected && tab === "integracje" && admin && <main className="max-w-3xl mx-auto p-4"><IntegrationsPanel /></main>}
       {connected && tab === "marka" && <main className="max-w-3xl mx-auto p-4"><BrandPanel admin={admin} /></main>}
       {(!connected || tab === "polaczenie") && (

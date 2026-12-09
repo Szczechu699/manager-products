@@ -33,8 +33,9 @@ export function productImages(p: any): string[] {
 }
 
 /** Atrybuty produktu (z Ustawień → Słowniki) jako pary nazwa/wartości; Kraj pochodzenia i Materiał także z pól. */
-function attrPairs(p: any): [string, string][] {
+function attrPairs(p: any, skip: Set<string>): [string, string][] {
   const a: Record<string, string> = { ...(p.attributes || {}) };
+  skip.forEach((n) => delete a[n]);
   if (!a["Kraj pochodzenia"] && p.origin) a["Kraj pochodzenia"] = p.origin;
   if (!a["Materiał"] && p.material) a["Materiał"] = p.material;
   return Object.entries(a).filter(([, v]) => v && String(v).trim()).map(([k, v]) => [k, String(v)]);
@@ -44,23 +45,24 @@ function attrPairs(p: any): [string, string][] {
  * Atrybuty do CSV: najpierw wariantowe (wszystkie wartości po przecinku), potem pozostałe.
  * Wiersze wariantów używają tych samych numerów atrybutów co produkt nadrzędny.
  */
-function exportAttrs(p: any): { pairs: [string, string][]; variantNames: string[] } {
+function exportAttrs(p: any, skip: Set<string>): { pairs: [string, string][]; variantNames: string[] } {
   const variants: Variant[] = (p.variants || []).filter((v: Variant) => v && Object.keys(v.values || {}).length);
   const variantNames = variantAttrNames(variants);
   const vPairs: [string, string][] = variantNames.map((n) => [n, [...new Set(variants.map((v) => v.values[n]).filter(Boolean))].join(", ")]);
-  const rest = attrPairs(p).filter(([k]) => !variantNames.includes(k));
+  const rest = attrPairs(p, skip).filter(([k]) => !variantNames.includes(k));
   return { pairs: [...vPairs, ...rest], variantNames };
 }
 
 const variantLabel = (v: Variant, names: string[]) => names.map((n) => v.values[n]).filter(Boolean).join(", ");
 
-export function buildWooCsv(products: any[]) {
-  const nAttr = Math.max(0, ...products.map((p) => exportAttrs(p).pairs.length));
+/** skip = nazwy atrybutów wewnętrznych (internalNames z dictionaries.ts), które nie idą do sklepu. */
+export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
+  const nAttr = Math.max(0, ...products.map((p) => exportAttrs(p, skip).pairs.length));
   const attrHeaders: string[] = [];
   for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`);
   const rows: string[][] = [];
   products.forEach((p) => {
-    const { pairs, variantNames } = exportAttrs(p);
+    const { pairs, variantNames } = exportAttrs(p, skip);
     const variants: Variant[] = variantNames.length ? (p.variants || []).filter((v: Variant) => Object.keys(v.values || {}).length) : [];
     const isVariable = variants.length > 0;
     const attrCells: string[] = [];
