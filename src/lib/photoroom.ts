@@ -7,5 +7,6 @@ export const PHOTO_STYLES: { id: string; name: string }[] = [
   { id: "stojacy", name: "Stojący (ceramika, torby, słoiki)" },
   { id: "lewitacja", name: "Lewitacja (styl Mateusza)" },
   { id: "bez_cienia", name: "Białe tło bez cienia" },
+  { id: "gemini", name: "Gemini – lewitacja, usuwa dłoń" },
   { id: "ai", name: "Edit with AI – przerysowuje produkt!" },
 ];

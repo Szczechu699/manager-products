@@ -47,6 +47,18 @@ const SERVICES: Service[] = [
       { key: "PHOTOROOM_PROMPT", label: "Prompt – styl ai", multiline: true, hint: "Po angielsku. Styl ai przerysowuje produkt (1024 px) – tylko do testów i grafik do social mediów." },
     ],
   },
+  {
+    id: "gemini", name: "Gemini (Nano Banana) – packshoty",
+    what: "Gdy produkt trzyma dłoń, Gemini usuwa ją, dorysowuje zasłonięty fragment i robi packshot z lewitacją (1024 px, ok. 0,034 USD). Bez klucza Photoroom Gemini robi wszystkie zdjęcia. Gemini rysuje zdjęcie od nowa – sprawdzaj, czy produkt wygląda jak w rzeczywistości.",
+    keyUrl: "https://aistudio.google.com/apikey",
+    fields: [
+      { key: "GEMINI_KEY", label: "Klucz API (AIza…)", secret: true },
+      { key: "MODEL_OBRAZ", label: "Model", hint: "gemini-nano-banana-3" },
+      { key: "GEMINI_ROZMIAR", label: "Rozmiar zdjęcia", hint: "1K (1024 px, ok. 0,034 USD – strona i social media) albo 2K (2048 px, ok. 0,05 USD)" },
+      { key: "ZDJECIA_DLON", label: "Zdjęcia z dłonią robi", hint: "gemini (domyślnie) albo photoroom" },
+      { key: "GEMINI_PROMPT", label: "Prompt", multiline: true, hint: "Po angielsku. Zostaw zdania o wierności produktu." },
+    ],
+  },
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder. Zdjęcia usunięte albo dodane w folderze na Dysku aplikacja zauważa przy otwarciu produktu i co 15 minut.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
   { id: "arkusz", name: "Arkusz Manager Products", what: "Baza produktów, dostaw, słowników i zgłoszeń.", fields: [], link: "arkusz", linkLabel: "Otwórz arkusz" },
   {
