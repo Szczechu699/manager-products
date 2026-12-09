@@ -9,6 +9,7 @@ import ProductEditDialog from "@/components/ProductEditDialog";
 import PhotoViewer, { productPhotos } from "@/components/PhotoViewer";
 import { trpc } from "@/providers/trpc";
 import { buildWooCsv, downloadText } from "@/lib/export";
+import { internalNames } from "@/lib/dictionaries";
 import { PRODUCT_STATUSES } from "@contracts/index";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -53,6 +54,7 @@ export default function Catalog() {
   };
 
   const { data: products, isLoading, refetch } = trpc.products.list.useQuery({});
+  const { data: settings } = trpc.settings.get.useQuery();
   const [editing, setEditing] = useState<any>(null);
   const [limit, setLimit] = useState(100);
   const [viewer, setViewer] = useState<any>(null);
@@ -121,7 +123,7 @@ export default function Catalog() {
         title="Katalog produktów"
         right={
           <Button size="sm" variant="secondary" disabled={!list.length}
-            onClick={() => downloadText(buildWooCsv(list), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
+            onClick={() => downloadText(buildWooCsv(list, internalNames(settings?.dictionaries)), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
             <Download className="w-4 h-4 mr-1" /> CSV
           </Button>
         }

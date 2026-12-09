@@ -45,7 +45,7 @@ var WLASCIWOSCI_Z_APLIKACJI = {
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
 // Definicje w karcie ATRYBUTY, wartości w karcie SLOWNIKI. Edytujesz je w aplikacji: Ustawienia → Słowniki.
-// [nazwa, rodzaj (atrybut = eksport do Woo | slownik = tylko podpowiedzi), typ (lista | wiele | liczba | tekst),
+// [nazwa, rodzaj (atrybut = eksport do Woo | wewnetrzny = pole produktu bez eksportu | slownik = tylko podpowiedzi), typ (lista | wiele | liczba | tekst),
 //  kategorie (początki ścieżek po przecinku, puste = wszystkie), pole produktu (origin/material/tags/supplier), opis, wartości]
 var DOMYSLNE_ATRYBUTY = [
   ["Kraj pochodzenia", "atrybut", "lista", "", "origin", "", ["Meksyk", "Kolumbia", "Brazylia", "Peru", "Ekwador", "Boliwia", "Gwatemala", "Wenezuela"]],
@@ -76,6 +76,11 @@ var DOMYSLNE_ATRYBUTY = [
   ["Pojemność [l]", "atrybut", "liczba", "Odzież > Dodatki odzieżowe > TORBY", "", "", []],
   ["Waga netto Rape [g]", "atrybut", "lista", "Rapé", "", "", ["12g", "24g", "6g"]],
   ["Intensywność Rape", "atrybut", "lista", "Rapé", "", "", ["Mocna", "Średnia"]],
+  ["Kolor dominujący 1", "wewnetrzny", "lista", "", "", "Najbardziej widoczny kolor (filtry i wycena, nie idzie do sklepu)", ["Wielokolorowy", "Czarny", "Niebieski", "Zielony", "Biały", "Czerwony", "Brązowy", "Żółty", "Pomarańczowy", "Złoty", "Fioletowy", "Beżowy", "Różowy", "Szary", "Bordowy", "Granatowy", "Półprzezroczysty", "Oliwkowy"]],
+  ["Kolor dominujący 2", "wewnetrzny", "lista", "", "", "Drugi najbardziej widoczny kolor", ["Wielokolorowy", "Czarny", "Niebieski", "Zielony", "Biały", "Czerwony", "Brązowy", "Żółty", "Pomarańczowy", "Złoty", "Fioletowy", "Beżowy", "Różowy", "Szary", "Bordowy", "Granatowy", "Półprzezroczysty", "Oliwkowy"]],
+  ["Rodzaj koralików", "atrybut", "lista", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę (Ustawienia → Wycena)", ["Miyuki", "Toho", "Czeskie", "Szklane"]],
+  ["Wielkość koralików", "atrybut", "lista", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę", ["Małe", "Duże"]],
+  ["Liczba rzędów", "atrybut", "liczba", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę", []],
   ["Dostawcy", "slownik", "lista", "", "supplier", "Podpowiedzi przy nowej dostawie", []],
   ["Lokalizacja", "slownik", "lista", "", "location", "Gdzie leży produkt (magazyn)", ["WETERANÓW", "ELSTERSKA"]],
   ["Nr opakowania", "slownik", "lista", "", "packageNo", "Opakowanie zbiorcze, np. TOR1", ["TOR1", "TOR2", "TOR3", "TOR4", "TOR5", "TOR6"]],
@@ -929,7 +934,7 @@ var AKCJE = {
       var defs = czytaj_("ATRYBUTY");
       if (nazwa !== stara && defs.some(function (r) { return r.nazwa === nazwa; })) throw new Error("Słownik „" + nazwa + "” już istnieje");
       var def = {
-        nazwa: nazwa, rodzaj: d.kind === "slownik" ? "slownik" : "atrybut",
+        nazwa: nazwa, rodzaj: ["slownik", "wewnetrzny"].indexOf(d.kind) >= 0 ? d.kind : "atrybut",
         typ: ["lista", "wiele", "liczba", "tekst"].indexOf(d.type) >= 0 ? d.type : "lista",
         kategorie: (d.categories || []).join(", "), pole: d.field || "", aktywna: d.active === false ? "NIE" : "TAK",
         kolejnosc: d.order || "", opis: d.description || "",
@@ -1142,7 +1147,28 @@ function zapewnijSlowniki_() {
     DOMYSLNE_ATRYBUTY.forEach(function (a) { a[6].forEach(function (v) { w.push([a[0], v, "TAK"]); }); });
     var sl = ss.getSheetByName("SLOWNIKI");
     if (sl.getLastRow() < 2 && w.length) sl.getRange(2, 1, w.length, 3).setValues(w);
+    PropertiesService.getScriptProperties().setProperty("ATRYBUTY_DOPISANE", JSON.stringify(NOWE_ATRYBUTY));
   }
+  dopiszNoweAtrybuty_(ss);
+}
+
+// Atrybuty dodane w nowszych wersjach – dopisywane raz do istniejącego arkusza (usunięte przez Ciebie nie wracają).
+var NOWE_ATRYBUTY = ["Kolor dominujący 1", "Kolor dominujący 2", "Rodzaj koralików", "Wielkość koralików", "Liczba rzędów"];
+
+function dopiszNoweAtrybuty_(ss) {
+  var props = PropertiesService.getScriptProperties();
+  var dopisane = JSON.parse(props.getProperty("ATRYBUTY_DOPISANE") || "[]");
+  var brak = NOWE_ATRYBUTY.filter(function (n) { return dopisane.indexOf(n) < 0; });
+  if (!brak.length) return;
+  var def = ss.getSheetByName("ATRYBUTY"), sl = ss.getSheetByName("SLOWNIKI");
+  var istniejace = def.getLastRow() > 1 ? def.getRange(2, 1, def.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
+  var n = istniejace.length;
+  DOMYSLNE_ATRYBUTY.forEach(function (a) {
+    if (brak.indexOf(a[0]) < 0 || istniejace.indexOf(a[0]) >= 0) return;
+    def.appendRow([a[0], a[1], a[2], a[3], a[4], "TAK", ++n, a[5]]);
+    if (a[6].length) sl.getRange(sl.getLastRow() + 1, 1, a[6].length, 3).setValues(a[6].map(function (v) { return [a[0], v, "TAK"]; }));
+  });
+  props.setProperty("ATRYBUTY_DOPISANE", JSON.stringify(dopisane.concat(brak)));
 }
 
 /** Wszystkie słowniki z wartościami, w kolejności. */
@@ -1751,7 +1777,7 @@ function transkrybuj_(blob, slowa) {
 }
 
 function wyciagnijDane_(tekst, kategorie, sl) {
-  var atrybuty = (sl || []).filter(function (s) { return s.kind === "atrybut"; }).map(function (s) {
+  var atrybuty = (sl || []).filter(function (s) { return s.kind === "atrybut" || s.kind === "wewnetrzny"; }).map(function (s) {
     return "- " + s.name + " (" + (s.type === "wiele" ? "jedna lub kilka wartości po przecinku" : s.type === "liczba" ? "liczba" : "jedna wartość") +
       (s.categories.length ? "; tylko dla kategorii: " + s.categories.join(", ") : "") + ")" +
       (s.values.length ? ": " + s.values.join(", ") : "");

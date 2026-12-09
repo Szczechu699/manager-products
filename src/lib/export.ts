@@ -24,19 +24,21 @@ export function productImages(p: any): string[] {
 }
 
 /** Atrybuty produktu (z Ustawień → Słowniki) jako pary nazwa/wartości; Kraj pochodzenia i Materiał także z pól. */
-function attrPairs(p: any): [string, string][] {
+function attrPairs(p: any, skip: Set<string>): [string, string][] {
   const a: Record<string, string> = { ...(p.attributes || {}) };
+  skip.forEach((n) => delete a[n]);
   if (!a["Kraj pochodzenia"] && p.origin) a["Kraj pochodzenia"] = p.origin;
   if (!a["Materiał"] && p.material) a["Materiał"] = p.material;
   return Object.entries(a).filter(([, v]) => v && String(v).trim()).map(([k, v]) => [k, String(v)]);
 }
 
-export function buildWooCsv(products: any[]) {
-  const nAttr = Math.max(0, ...products.map((p) => attrPairs(p).length));
+/** skip = nazwy atrybutów wewnętrznych (internalNames z dictionaries.ts), które nie idą do sklepu. */
+export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
+  const nAttr = Math.max(0, ...products.map((p) => attrPairs(p, skip).length));
   const attrHeaders: string[] = [];
   for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`);
   const rows = products.map((p) => {
-    const pairs = attrPairs(p);
+    const pairs = attrPairs(p, skip);
     const attrCells: string[] = [];
     for (let i = 0; i < nAttr; i++) {
       const pr = pairs[i];

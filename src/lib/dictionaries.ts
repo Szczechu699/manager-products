@@ -1,7 +1,7 @@
 // Słowniki i atrybuty z Ustawień (karta ATRYBUTY + SLOWNIKI w arkuszu).
 export interface Dict {
   name: string;
-  kind: "atrybut" | "slownik";
+  kind: "atrybut" | "wewnetrzny" | "slownik"; // wewnetrzny = pole produktu bez eksportu do sklepu
   type: "lista" | "wiele" | "liczba" | "tekst";
   categories: string[];
   field: string;
@@ -12,7 +12,7 @@ export interface Dict {
 /** Atrybuty pasujące do kategorii produktu (puste kategorie atrybutu = wszystkie). */
 export function attributesFor(dicts: Dict[] | undefined, category: string): Dict[] {
   return (dicts || []).filter(
-    (d) => d.kind === "atrybut" && (!d.categories.length || d.categories.some((c) => category === c || category.startsWith(c + " > "))),
+    (d) => (d.kind === "atrybut" || d.kind === "wewnetrzny") && (!d.categories.length || d.categories.some((c) => category === c || category.startsWith(c + " > "))),
   );
 }
 
@@ -34,3 +34,6 @@ export function productAttributes(p: any, dicts: Dict[] | undefined): Record<str
   });
   return a;
 }
+
+/** Nazwy atrybutów wewnętrznych (np. kolory dominujące) – nie idą do eksportu sklepu. */
+export const internalNames = (dicts: Dict[] | undefined) => new Set((dicts || []).filter((d) => d.kind === "wewnetrzny").map((d) => d.name));
