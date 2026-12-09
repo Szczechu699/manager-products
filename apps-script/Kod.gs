@@ -26,13 +26,17 @@
  *   PHOTOROOM_FORMAT   jpeg (domyślnie, mniejsze pliki) albo png
  *   PHOTOROOM_SWIATLO  brak (domyślnie) albo zachowaj_kolory (AI Relight bez zmiany barw)
  *   PHOTOROOM_ANALIZA  tak (domyślnie): Claude ogląda zdjęcie przed Photoroom (dłoń do usunięcia, wskazówka) albo nie
+ *   GEMINI_KEY         klucz Gemini API (Nano Banana) – packshot ze zdjęć z dłonią albo styl gemini
+ *   MODEL_OBRAZ        model Gemini do zdjęć, domyślnie gemini-nano-banana-3
+ *   GEMINI_PROMPT      polecenie dla Gemini (packshot z lewitacją, produkt bez zmian, dłoń usunięta)
+ *   ZDJECIA_DLON       gemini (domyślnie: zdjęcie z dłonią robi Gemini) albo photoroom (wycinanie po opisie)
  *   PHOTOROOM_PROMPT   polecenie dla stylu ai (Edit with AI – przerysowuje zdjęcie, 1024 px)
  *
  * Klucze i modele admin może też ustawić w aplikacji: Ustawienia → Integracje.
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.5.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.6.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -40,7 +44,7 @@ var WLASCIWOSCI_Z_APLIKACJI = {
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_EKSTRAKCJA: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
   PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
-  PHOTOROOM_ANALIZA: {},
+  PHOTOROOM_ANALIZA: {}, GEMINI_KEY: { tajny: true }, MODEL_OBRAZ: {}, GEMINI_PROMPT: {}, ZDJECIA_DLON: {},
 };
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
@@ -170,6 +174,16 @@ var DOMYSLNE_WLASCIWOSCI = {
   PHOTOROOM_TLO: "FFFFFF",
   PHOTOROOM_STYL: "lewitacja", // decyzja Dariusza 8.12.2026
   PHOTOROOM_ANALIZA: "tak",
+  MODEL_OBRAZ: "gemini-nano-banana-3",
+  ZDJECIA_DLON: "gemini",
+  // Gemini rysuje cały packshot od nowa – stąd mocny nacisk na wierność produktu (rękodzieło)
+  GEMINI_PROMPT: "Using the provided photo, create a professional e-commerce studio packshot of this handmade product only. " +
+    "Keep the product exactly as it is: the same shape, proportions, colors, materials, surface texture, patterns, markings, cracks and small details; " +
+    "do not redesign, clean up, stylize or idealize it. If a hand or fingers hold the product, remove them completely and reconstruct only the hidden part " +
+    "of the product so that it continues naturally and consistently with the visible part. Remove the background, props and any wall shadows. " +
+    "Place the product centered, floating slightly mid-air above a seamless pure white (#FFFFFF) background, with a soft natural drop shadow on the ground " +
+    "directly underneath to show levitation. Clean, even softbox studio lighting, crisp details, true-to-life colors, the product filling about 70% of the square frame. " +
+    "No text, no logos, no reflections, no extra objects.",
   PHOTOROOM_ROZMIAR: "2000x2000",
   PHOTOROOM_FORMAT: "jpeg",
   PHOTOROOM_SWIATLO: "brak",
@@ -516,7 +530,7 @@ var AKCJE = {
   "products.packshot": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
-    if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza Photoroom – Ustawienia → Integracje");
+    if (!wlasciwosc_("PHOTOROOM_KEY") && !wlasciwosc_("GEMINI_KEY")) throw new Error("Brak klucza Photoroom ani Gemini – Ustawienia → Integracje");
     var zrodlo = d.photoId || (p.rawPhotos || [])[0];
     if (!zrodlo) throw new Error("Produkt nie ma zdjęć");
     var wynik = zrobZdjeciaProduktu_(p, zrodlo, d.style, true);
@@ -802,7 +816,7 @@ var AKCJE = {
     o.ai = {
       transkrypcja: !!wlasciwosc_("OPENAI_KEY"),
       tekst: !!(wlasciwosc_("ANTHROPIC_KEY") || wlasciwosc_("OPENAI_KEY")),
-      packshot: !!wlasciwosc_("PHOTOROOM_KEY"),
+      packshot: !!(wlasciwosc_("PHOTOROOM_KEY") || wlasciwosc_("GEMINI_KEY")),
       magazyn: !!wlasciwosc_("MAGAZYN_ARKUSZ_ID"),
     };
     o.role = u ? u.rola : "";
@@ -990,7 +1004,8 @@ var AKCJE = {
         PHOTOROOM_STYL: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYL, PHOTOROOM_STYLE_KATEGORII: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYLE_KATEGORII,
         PHOTOROOM_ROZMIAR: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ROZMIAR, PHOTOROOM_FORMAT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_FORMAT,
         PHOTOROOM_SWIATLO: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_SWIATLO, PHOTOROOM_ANALIZA: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ANALIZA,
-        PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT },
+        PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT, MODEL_OBRAZ: DOMYSLNE_WLASCIWOSCI.MODEL_OBRAZ,
+        GEMINI_PROMPT: DOMYSLNE_WLASCIWOSCI.GEMINI_PROMPT, ZDJECIA_DLON: DOMYSLNE_WLASCIWOSCI.ZDJECIA_DLON },
       photoroomStyles: Object.keys(STYLE_PHOTOROOM).map(function (k) { return { id: k, name: STYLE_PHOTOROOM[k].nazwa }; }),
       lastSymbol: parseInt(props.getProperty("OSTATNI_SYMBOL") || "0", 10),
       nextSymbol: (function () { try { return podgladSymbolu_(); } catch (e) { return null; } })(),
@@ -1039,6 +1054,14 @@ var TESTY_ = {
     var t = llm_("Odpowiedz jednym słowem: OK", 10);
     var t2 = llm_("Odpowiedz jednym słowem: OK", 10, modelEkstrakcji_());
     return "Claude odpowiada – opisy: " + modelTekstu_() + " (" + t.trim().slice(0, 20) + "), rozkład na pola: " + modelEkstrakcji_() + " (" + t2.trim().slice(0, 20) + ").";
+  },
+  gemini: function () {
+    if (!wlasciwosc_("GEMINI_KEY")) throw new Error("Brak klucza GEMINI_KEY");
+    var p = czytaj_("PRODUKTY").filter(function (x) { return (x.rawPhotos || []).length; }).pop();
+    if (!p) return "Klucz zapisany. Nie ma jeszcze zdjęć do testu.";
+    var blob = geminiPackshot_(DriveApp.getFileById(p.rawPhotos[0]).getBlob(), p.photoPrompt).setName(p.productId + "_PACKSHOT_TEST_GEMINI.jpg");
+    var plik = folderDlaProduktu_(p).createFile(blob);
+    return "Gemini działa (" + wlasciwosc_("MODEL_OBRAZ") + ", test na zdjęciu Symbolu " + p.productId + ", " + Math.round(blob.getBytes().length / 1024) + " KB). Wynik: " + plik.getUrl();
   },
   photoroom: function () {
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza PHOTOROOM_KEY");
@@ -1623,7 +1646,7 @@ function przetworzProdukt_(id, kto) {
   }
 
   // 4. Packshot
-  if (!p.packshotId && wlasciwosc_("PHOTOROOM_KEY") && (p.rawPhotos || []).length) {
+  if (!p.packshotId && (wlasciwosc_("PHOTOROOM_KEY") || wlasciwosc_("GEMINI_KEY")) && (p.rawPhotos || []).length) {
     try {
       var wyn = zrobZdjeciaProduktu_(nowy, p.rawPhotos[0], null, false);
       zm.packshotId = wyn.packshotId;
@@ -1840,6 +1863,7 @@ var STYLE_PHOTOROOM = {
   lewitacja: { nazwa: "Lewitacja – produkt unosi się nad cieniem (styl Mateusza)", margines: "0.15", staryCien: "ai.floating" },
   bez_cienia: { nazwa: "Białe tło bez cienia", margines: "0.1" },
   ai: { nazwa: "Edit with AI według promptu (przerysowuje produkt, 1024 px)", ai: true },
+  gemini: { nazwa: "Gemini – lewitacja, rysuje zdjęcie od nowa (dłoń usuwa sam)", gemini: true },
 };
 
 /** Pary „początek ścieżki = wartość” z tekstu (jedna para w linii). */
@@ -1861,8 +1885,11 @@ function dlaKategorii_(tekst, kategoria) {
   return naj ? naj.v : gw;
 }
 
-function stylDlaProduktu_(kategoria, wymuszony) {
+function stylDlaProduktu_(kategoria, wymuszony, analiza) {
   if (wymuszony && STYLE_PHOTOROOM[wymuszony]) return wymuszony;
+  // Dłoń trzyma produkt: Gemini usuwa ją i dorysowuje zasłonięty fragment (Photoroom tnie wtedy produkt na kawałki)
+  if (analiza && analiza.hand && wlasciwosc_("GEMINI_KEY") && String(wlasciwosc_("ZDJECIA_DLON")) !== "photoroom") return "gemini";
+  if (!wlasciwosc_("PHOTOROOM_KEY") && wlasciwosc_("GEMINI_KEY")) return "gemini";
   var props = PropertiesService.getScriptProperties();
   // Zgodność z 0.4.2: tryb „ai” ustawiony w starszej wersji
   if (!props.getProperty("PHOTOROOM_STYL") && String(props.getProperty("PHOTOROOM_TRYB") || "").toLowerCase() === "ai") return "ai";
@@ -1914,11 +1941,56 @@ function parametryPhotoroom_(styl, kategoria, analiza) {
 }
 
 /** Obróbka zdjęcia w Photoroom. analiza = wynik analizaZdjecia_ albo null. Zwraca { blob, rozszerzenie, styl }. */
-function packshot_(blob, kategoria, wymuszonyStyl, analiza) {
-  var styl = stylDlaProduktu_(kategoria, wymuszonyStyl);
+function packshot_(blob, kategoria, wymuszonyStyl, analiza, wskazowka) {
+  var styl = stylDlaProduktu_(kategoria, wymuszonyStyl, analiza);
+  if (STYLE_PHOTOROOM[styl].gemini) return { blob: geminiPackshot_(blob, wskazowka), rozszerzenie: ".jpg", styl: styl };
   var z = parametryPhotoroom_(styl, kategoria, analiza);
   z.p.imageFile = blob;
   return { blob: wyslijDoPhotoroom_(z, styl), rozszerzenie: z.format === "png" ? ".png" : ".jpg", styl: styl };
+}
+
+/**
+ * Packshot w Gemini (Nano Banana, Interactions API): całe zdjęcie rysowane od nowa według GEMINI_PROMPT,
+ * kwadrat 2K. Używane przy zdjęciach z dłonią albo gdy styl = gemini.
+ */
+function geminiPackshot_(blob, wskazowka) {
+  var klucz = wlasciwosc_("GEMINI_KEY");
+  if (!klucz) throw new Error("Brak klucza Gemini – Ustawienia → Integracje");
+  var typ = blob.getContentType();
+  if (["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"].indexOf(typ) < 0) typ = "image/jpeg";
+  var tekst = wlasciwosc_("GEMINI_PROMPT") + (wskazowka ? "\nNote from the shop owner (Polish) – respect it, but never change the product itself: " + wskazowka : "");
+  var r = UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "post", contentType: "application/json", muteHttpExceptions: true,
+    headers: { "x-goog-api-key": klucz },
+    payload: JSON.stringify({
+      model: wlasciwosc_("MODEL_OBRAZ") || "gemini-nano-banana-3",
+      input: [
+        { type: "image", mime_type: typ, data: Utilities.base64Encode(blob.getBytes()) },
+        { type: "text", text: tekst },
+      ],
+      response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "1:1", image_size: "2K" },
+    }),
+  });
+  var kod = r.getResponseCode();
+  if (kod !== 200) throw new Error("Gemini " + kod + ": " + r.getContentText().slice(0, 250));
+  var obraz = znajdzObraz_(JSON.parse(r.getContentText()));
+  if (!obraz) throw new Error("Gemini nie zwrócił zdjęcia (może odmówił – spróbuj jeszcze raz albo innym zdjęciem)");
+  return Utilities.newBlob(Utilities.base64Decode(obraz.data), obraz.mime_type || obraz.mimeType || "image/jpeg", "packshot.jpg");
+}
+
+/** Szuka w odpowiedzi Gemini pierwszego obrazu ({type: "image", data} albo {inlineData: {data}}). */
+function znajdzObraz_(o) {
+  if (!o || typeof o !== "object") return null;
+  if (o.output_image && o.output_image.data) return o.output_image;
+  if (o.type === "image" && typeof o.data === "string" && o.data.length > 100) return o;
+  if (o.inlineData && o.inlineData.data) return o.inlineData;
+  if (o.inline_data && o.inline_data.data) return o.inline_data;
+  var klucze = Array.isArray(o) ? o.map(function (_, i) { return i; }) : Object.keys(o);
+  for (var i = 0; i < klucze.length; i++) {
+    var w = znajdzObraz_(o[klucze[i]]);
+    if (w) return w;
+  }
+  return null;
 }
 
 /** Zbliżenie na element (smart crop z oryginału – nic nie jest generowane ani przerysowane). */
@@ -1986,7 +2058,7 @@ function analizaZdjecia_(blob, p, wskazowka) {
 function zrobZdjeciaProduktu_(p, zrodlo, styl, zapisz) {
   var blob = DriveApp.getFileById(zrodlo).getBlob();
   var analiza = analizaZdjecia_(blob, p, p.photoPrompt);
-  var wynik = packshot_(blob, p.category, styl, analiza);
+  var wynik = packshot_(blob, p.category, styl, analiza, p.photoPrompt);
   var folder = zapisz || !p.driveFolderId ? folderDlaProduktu_(p) : DriveApp.getFolderById(p.driveFolderId);
   var plik = folder.createFile(wynik.blob.setName(p.productId + "_PACKSHOT" +
     (p.packshotId ? "_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "HHmmss") : "") + wynik.rozszerzenie));
@@ -1998,7 +2070,7 @@ function zrobZdjeciaProduktu_(p, zrodlo, styl, zapisz) {
   if (zapisz) zmien_("PRODUKTY", p.id, { packshotId: plik.getId(), driveFolderId: folder.getId(), updatedAt: new Date().toISOString() });
   return {
     packshotId: plik.getId(), detailId: detalId, styl: wynik.styl, analiza: analiza,
-    ostrzezenie: analiza && analiza.covered ? "palce albo coś innego zasłania część produktu – ten fragment może być niepełny; lepiej trzymać produkt za brzeg lub zapięcie" : "",
+    ostrzezenie: analiza && analiza.covered && wynik.styl !== "gemini" ? "palce albo coś innego zasłania część produktu – ten fragment może być niepełny; lepiej trzymać produkt za brzeg lub zapięcie" : "",
   };
 }
 
