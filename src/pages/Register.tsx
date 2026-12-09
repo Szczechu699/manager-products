@@ -15,6 +15,7 @@ import { dictByField, type Dict } from "@/lib/dictionaries";
 import OutboxBadge from "@/components/OutboxBadge";
 import CategoryPicker from "@/components/CategoryPicker";
 import AttributeFields from "@/components/AttributeFields";
+import PriceHint from "@/components/PriceHint";
 import { DictList } from "@/components/ProductEditDialog";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -348,6 +349,8 @@ export default function Register() {
                 <Input id="quantity" inputMode="numeric" value={form.quantity} onChange={set("quantity")} className="mt-1" />
               </div>
             </div>
+            <PriceHint settings={settings} category={form.category} attrs={attrs} cost={form.purchaseCost} price={form.suggestedPrice}
+              onUse={(v) => setForm((p) => ({ ...p, suggestedPrice: v }))} />
           </div>
 
           <button type="button" onClick={() => setMore(!more)} className="w-full flex items-center justify-between text-sm font-medium text-stone-700 border border-stone-200 rounded-lg px-3 py-2 bg-white">
