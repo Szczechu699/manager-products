@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Search, Download, Pencil, ImageOff, X } from "lucide-react";
+import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,8 @@ import PageHeader from "@/components/PageHeader";
 import ProductEditDialog from "@/components/ProductEditDialog";
 import PhotoViewer, { productPhotos } from "@/components/PhotoViewer";
 import { trpc } from "@/providers/trpc";
+import { driveLink, driveThumb } from "@/lib/api";
+import { splitMulti } from "@/lib/dictionaries";
 import { buildWooCsv, downloadText } from "@/lib/export";
 import { PRODUCT_STATUSES } from "@contracts/index";
 
@@ -35,6 +37,13 @@ const thumb = (p: any) => productPhotos(p)[0]?.src || "";
 const date = (v: any) => (v ? new Date(v).toLocaleDateString("pl-PL") : "");
 const catParts = (c: string) => String(c || "").split(" > ");
 
+/** Wartości atrybutu produktu, także z wariantów (np. Kolor, Wzór). */
+const attrValues = (p: any, name: string): string[] => [
+  ...splitMulti(p.attributes?.[name]),
+  ...(p.variants || []).map((v: any) => String(v.values?.[name] || "").trim()).filter(Boolean),
+];
+const norm = (x: string) => x.toLowerCase().trim();
+
 const money = (v: any) => (v === "" || v === null || v === undefined ? "—" : `${Number(v).toLocaleString("pl-PL")} zł`);
 
 export default function Catalog() {
@@ -46,6 +55,9 @@ export default function Catalog() {
   const flag = params.get("flaga") || "";
   const loc = params.get("lok") || "";
   const sort = params.get("sort") || "nowe";
+  const color = params.get("kolor") || "";
+  const pattern = params.get("wzor") || "";
+  const grid = params.get("widok") === "zdjecia";
   const setParam = (k: string, v: string) => {
     const n = new URLSearchParams(params);
     if (v) n.set(k, v); else n.delete(k);
@@ -76,6 +88,15 @@ export default function Catalog() {
     [products],
   );
 
+  const colors = useMemo(
+    (): string[] => [...new Set<string>((products || []).flatMap((p: any) => attrValues(p, "Kolor").map(norm)))].sort((a, b) => a.localeCompare(b, "pl")),
+    [products],
+  );
+  const patterns = useMemo(
+    (): string[] => [...new Set<string>((products || []).flatMap((p: any) => attrValues(p, "Wzór").map(norm)))].sort((a, b) => a.localeCompare(b, "pl")),
+    [products],
+  );
+
   const list = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return (products || [])
@@ -84,6 +105,8 @@ export default function Catalog() {
         if (entity && p.entity !== entity) return false;
         if (loc && (loc === "-" ? p.location : p.location !== loc)) return false;
         if (cat && !(p.category === cat || String(p.category || "").startsWith(cat + " > "))) return false;
+        if (color && !attrValues(p, "Kolor").map(norm).includes(color)) return false;
+        if (pattern && !attrValues(p, "Wzór").map(norm).includes(pattern)) return false;
         if (flag === "braki" && !p.needsReview) return false;
         if (flag === "bezGs1" && p.gtin) return false;
         if (flag === "gs1" && !p.gtin) return false;
@@ -93,13 +116,34 @@ export default function Catalog() {
         if (flag === "rejestracja" && p.source === "woo") return false;
         if (words.length) {
           const hay = [p.productId, p.name, p.ean, p.gtin, p.category, p.tags, p.origin, p.material, p.shipment?.name, p.location, p.packageNo,
-            ...Object.values(p.attributes || {})].join(" ").toLowerCase();
+            ...Object.values(p.attributes || {}), ...(p.variants || []).flatMap((v: any) => Object.values(v.values || {}))].join(" ").toLowerCase();
           if (!words.every((w) => hay.includes(w))) return false;
         }
         return true;
       })
       .sort(SORTS[sort]?.fn || SORTS.nowe.fn);
-  }, [products, q, status, entity, cat, flag, sort, loc]);
+  }, [products, q, status, entity, cat, flag, sort, loc, color, pattern]);
+
+  /** Kafelki siatki zdjęć: produkt = jego główne zdjęcie; produkt z wariantami = osobny kafelek na każde zdjęcie wariantu. */
+  const tiles = useMemo(() => {
+    const out: { key: string; p: any; src: string; full: string; label: string; qty: number }[] = [];
+    list.forEach((p: any) => {
+      const vs = (p.variants || []).filter((v: any) => v.photo && (!pattern || norm(String(v.values?.["Wzór"] || "")) === pattern));
+      const seen = new Set<string>();
+      vs.forEach((v: any) => {
+        const label = Object.values(v.values || {}).join(", ");
+        if (seen.has(v.photo)) {
+          const t = out.find((x) => x.p === p && x.key.endsWith(v.photo));
+          if (t) t.qty += Number(v.qty) || 0;
+          return;
+        }
+        seen.add(v.photo);
+        out.push({ key: `${p.id}-${v.photo}`, p, src: driveThumb(v.photo, 300), full: driveLink(v.photo), label, qty: Number(v.qty) || 0 });
+      });
+      if (!vs.length) out.push({ key: String(p.id), p, src: thumb(p), full: "", label: "", qty: Number(p.quantity) || 1 });
+    });
+    return out;
+  }, [list, pattern]);
 
   const totals = useMemo(() => {
     let szt = 0, zakup = 0, sprzedaz = 0;
@@ -112,7 +156,7 @@ export default function Catalog() {
     return { szt, zakup: Math.round(zakup), sprzedaz: Math.round(sprzedaz) };
   }, [list]);
 
-  const anyFilter = q || status || entity || cat || flag || loc;
+  const anyFilter = q || status || entity || cat || flag || loc || color || pattern;
   const sel = "h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
   return (
@@ -161,11 +205,27 @@ export default function Catalog() {
             <option value="rejestracja">Z rejestracji</option>
             <option value="woo">Z importu WooCommerce</option>
           </select>
+          {colors.length > 0 && (
+            <select className={sel} value={color} onChange={(e) => setParam("kolor", e.target.value)}>
+              <option value="">Każdy kolor</option>
+              {colors.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          )}
+          {patterns.length > 0 && (
+            <select className={sel} value={pattern} onChange={(e) => setParam("wzor", e.target.value)}>
+              <option value="">Każdy wzór</option>
+              {patterns.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          )}
           <select className={sel} value={sort} onChange={(e) => setParam("sort", e.target.value)}>
             {Object.entries(SORTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
           </select>
+          <Button size="sm" variant={grid ? "default" : "outline"} onClick={() => setParam("widok", grid ? "" : "zdjecia")}
+            title={grid ? "Widok listy" : "Same zdjęcia – szybkie sprawdzenie, czy produkt już jest"}>
+            {grid ? <><List className="w-4 h-4 mr-1" /> Lista</> : <><LayoutGrid className="w-4 h-4 mr-1" /> Zdjęcia</>}
+          </Button>
           {anyFilter && (
-            <Button size="sm" variant="ghost" onClick={() => setParams({}, { replace: true })}>
+            <Button size="sm" variant="ghost" onClick={() => setParams(grid ? { widok: "zdjecia" } : {}, { replace: true })}>
               <X className="w-4 h-4 mr-1" /> Wyczyść
             </Button>
           )}
@@ -177,8 +237,29 @@ export default function Catalog() {
           </>}
         </p>
 
+        {/* Siatka zdjęć – szybkie sprawdzenie przy dostawie, czy taki produkt już jest */}
+        {grid && (
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
+            {tiles.slice(0, limit).map((t) => (
+              <div key={t.key} className="bg-white rounded-lg overflow-hidden shadow-sm">
+                {t.src ? (
+                  <button className="block w-full" onClick={() => (t.full ? window.open(t.full, "_blank") : setViewer(t.p))} title="Powiększ">
+                    <img src={t.src} alt="" loading="lazy" className="w-full aspect-square object-cover bg-stone-200" />
+                  </button>
+                ) : (
+                  <Link to={`/produkt/${t.p.id}`} className="w-full aspect-square bg-stone-100 flex items-center justify-center"><ImageOff className="w-6 h-6 text-stone-300" /></Link>
+                )}
+                <Link to={`/produkt/${t.p.id}`} className="block px-1.5 py-1 text-[11px] leading-tight hover:bg-stone-50">
+                  <span className="font-mono font-semibold">{t.p.productId}</span> · {t.qty} szt.
+                  <div className="text-stone-500 truncate">{t.label || t.p.name || "bez nazwy"}</div>
+                </Link>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Tabela (komputer) – układ jak zakładka Produkty w starym Menedżerze */}
-        <Card className="bg-white hidden md:block overflow-x-auto p-0">
+        <Card className={`bg-white hidden ${grid ? "" : "md:block"} overflow-x-auto p-0`}>
           <table className="w-full text-sm">
             <thead className="bg-stone-100 text-stone-600 text-xs uppercase tracking-wide">
               <tr>
@@ -235,7 +316,7 @@ export default function Catalog() {
         </Card>
 
         {/* Lista (telefon) */}
-        <div className="md:hidden space-y-2">
+        <div className={`${grid ? "hidden" : "md:hidden"} space-y-2`}>
           {list.slice(0, limit).map((p: any) => (
             <Card key={p.id} className="bg-white py-0">
               <CardContent className="p-3 flex gap-3 items-center">
@@ -258,8 +339,8 @@ export default function Catalog() {
           ))}
         </div>
 
-        {list.length > limit && (
-          <Button variant="outline" className="w-full" onClick={() => setLimit(limit + 200)}>Pokaż więcej ({list.length - limit})</Button>
+        {(grid ? tiles.length : list.length) > limit && (
+          <Button variant="outline" className="w-full" onClick={() => setLimit(limit + 200)}>Pokaż więcej ({(grid ? tiles.length : list.length) - limit})</Button>
         )}
         {!isLoading && !list.length && <p className="text-center text-stone-500 py-8">Nic nie pasuje do filtrów.</p>}
       </main>

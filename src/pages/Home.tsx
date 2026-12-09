@@ -47,24 +47,24 @@ export default function Home() {
       <main className="max-w-4xl mx-auto px-4 sm:px-6 -mt-4">
         {/* Statystyki */}
         <div className="grid grid-cols-3 gap-3 mb-6">
-          <Card className="bg-white shadow-sm">
+          <Link to="/katalog"><Card className="bg-white shadow-sm hover:bg-stone-50 transition-colors">
             <CardContent className="p-4 text-center">
               <div className="text-2xl font-bold text-stone-900">{stats?.total ?? 0}</div>
               <div className="text-xs text-stone-500 mt-1">Wszystkich</div>
             </CardContent>
-          </Card>
-          <Card className="bg-white shadow-sm">
+          </Card></Link>
+          <Link to="/kolejka"><Card className="bg-white shadow-sm hover:bg-stone-50 transition-colors">
             <CardContent className="p-4 text-center">
               <div className="text-2xl font-bold text-amber-600">{needsReviewCount}</div>
               <div className="text-xs text-stone-500 mt-1">Do uzupełnienia</div>
             </CardContent>
-          </Card>
-          <Card className="bg-white shadow-sm">
+          </Card></Link>
+          <Link to="/katalog?status=gotowy"><Card className="bg-white shadow-sm hover:bg-stone-50 transition-colors">
             <CardContent className="p-4 text-center">
               <div className="text-2xl font-bold text-emerald-600">{readyCount}</div>
               <div className="text-xs text-stone-500 mt-1">Gotowych</div>
             </CardContent>
-          </Card>
+          </Card></Link>
         </div>
 
         {/* Aktywna dostawa */}

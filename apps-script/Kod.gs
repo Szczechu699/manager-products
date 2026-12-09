@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.5.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.6.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -91,7 +91,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -103,7 +103,7 @@ var KARTY = {
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
@@ -355,6 +355,18 @@ var AKCJE = {
     if (d.purchaseCost !== undefined) zm.purchaseCost = num_(d.purchaseCost);
     if (d.suggestedPrice !== undefined) zm.suggestedPrice = num_(d.suggestedPrice);
     if (d.quantity !== undefined) zm.quantity = parseInt(d.quantity, 10) || 1;
+    // Warianty (produkt zmienny w WooCommerce): jeden Symbol/EAN na produkt, warianty bez własnego SKU.
+    // [{ values: { "Wzór": "...", "Odcień bambusa": "...", ... }, photo: "<id pliku>", qty: 1, price: "" }]
+    if (Array.isArray(d.variants)) {
+      upewnijKolumne_("PRODUKTY", "variants");
+      var war = d.variants.map(function (v) {
+        var vals = {};
+        Object.keys(v.values || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
+        return { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price) };
+      }).filter(function (v) { return Object.keys(v.values).length; });
+      zm.variants = war;
+      if (war.length) zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
+    }
     var nowy = Object.assign({}, p, zm);
     zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
     var braki = brakujacePola_(nowy);
