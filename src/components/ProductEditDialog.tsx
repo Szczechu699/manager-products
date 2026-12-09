@@ -9,6 +9,8 @@ import CategoryPicker from "@/components/CategoryPicker";
 import AttributeFields from "@/components/AttributeFields";
 import PriceHint from "@/components/PriceHint";
 import PhotosAndSymbol from "@/components/PhotosAndSymbol";
+import VariantsEditor from "@/components/VariantsEditor";
+import type { Variant } from "@/lib/export";
 import { trpc } from "@/providers/trpc";
 import { api } from "@/lib/api";
 import { blobToBase64 } from "@/lib/image";
@@ -38,6 +40,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
 }) {
   const [f, setF] = useState<Form>(empty);
   const [attrs, setAttrs] = useState<Record<string, string>>({});
+  const [variants, setVariants] = useState<Variant[]>([]);
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [dictation, setDictation] = useState("");
   const [aiBusy, setAiBusy] = useState<"" | "extract" | "desc">("");
@@ -55,6 +58,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
     Object.keys(empty).forEach((k) => { if (product[k] !== undefined && product[k] !== null) o[k] = String(product[k]); });
     setF(o);
     setAttrs(productAttributes(product, dicts));
+    setVariants(Array.isArray(product.variants) ? product.variants : []);
     setChanged(new Set());
     setAiMsg(null);
     setDictation("");
@@ -116,9 +120,11 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
   };
 
   const save = async () => {
+    const vs = variants.filter((v) => Object.values(v.values || {}).some((x) => String(x).trim()));
+    const vTotal = vs.reduce((a, v) => a + (Number(v.qty) || 0), 0);
     await update.mutateAsync({
-      id: product.id, ...f, attributes: attrs,
-      purchaseCost: f.purchaseCost, suggestedPrice: f.suggestedPrice, quantity: parseInt(f.quantity) || 1,
+      id: product.id, ...f, attributes: attrs, variants: vs,
+      purchaseCost: f.purchaseCost, suggestedPrice: f.suggestedPrice, quantity: vs.length ? vTotal || 1 : parseInt(f.quantity) || 1,
     });
     onSaved?.();
     onClose();
@@ -186,7 +192,8 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             </div>
             <div>
               <Label>Ilość sztuk</Label>
-              <Input className={`mt-1 ${hl("quantity")}`} inputMode="numeric" value={f.quantity} onChange={set("quantity")} />
+              <Input className={`mt-1 ${hl("quantity")}`} inputMode="numeric" value={variants.length ? String(variants.reduce((a, v) => a + (Number(v.qty) || 0), 0)) : f.quantity}
+                onChange={set("quantity")} disabled={variants.length > 0} title={variants.length ? "Suma sztuk wariantów" : undefined} />
             </div>
             <div>
               <Label>Znaczniki</Label>
@@ -208,6 +215,9 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             <p className="text-sm font-medium mb-2">Atrybuty sklepu</p>
             <AttributeFields dicts={dicts} category={f.category} value={attrs} onChange={setAttrs} highlight={changed} />
           </div>
+          {product?.id && (
+            <VariantsEditor key={product.id} id={product.id} dicts={dicts} category={f.category} value={variants} onChange={setVariants} />
+          )}
 
           {/* Opisy */}
           <div className="border-t border-stone-100 pt-3 space-y-3">
