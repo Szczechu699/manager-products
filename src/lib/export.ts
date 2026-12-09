@@ -5,8 +5,17 @@ const HEADERS = [
   "Rodzaj", "SKU", "GTIN, UPC, EAN lub ISBN", "Nazwa", "Opublikowano", "Wyróżniony produkt?",
   "Widoczność w katalogu", "Krótki opis", "Opis", "Status podatku", "W magazynie?", "Stan magazynowy",
   "Sprzedawany pojedynczo?", "Waga (kg)", "Długość (cm)", "Szerokość (cm)", "Wysokość (cm)",
-  "Włącz opinie klientów?", "Cena", "Kategorie", "Znaczniki", "Obrazki", "Kraj pochodzenia",
+  "Włącz opinie klientów?", "Cena", "Kategorie", "Znaczniki", "Obrazki", "Kraj pochodzenia", "Nadrzędny",
 ];
+
+export interface Variant { values: Record<string, string>; photo?: string; qty?: number; price?: string | number }
+
+/** Nazwy atrybutów, z których klient wybiera wariant (kolejność z pierwszego wariantu). */
+export function variantAttrNames(variants: Variant[] | undefined): string[] {
+  const names: string[] = [];
+  (variants || []).forEach((v) => Object.keys(v.values || {}).forEach((k) => { if (!names.includes(k)) names.push(k); }));
+  return names;
+}
 
 /** Publiczny adres zdjęcia z Dysku (plik udostępniony „każdy z linkiem”). */
 export const publicImageUrl = (id: string) => `https://drive.google.com/uc?export=download&id=${id}`;
@@ -31,26 +40,59 @@ function attrPairs(p: any): [string, string][] {
   return Object.entries(a).filter(([, v]) => v && String(v).trim()).map(([k, v]) => [k, String(v)]);
 }
 
+/**
+ * Atrybuty do CSV: najpierw wariantowe (wszystkie wartości po przecinku), potem pozostałe.
+ * Wiersze wariantów używają tych samych numerów atrybutów co produkt nadrzędny.
+ */
+function exportAttrs(p: any): { pairs: [string, string][]; variantNames: string[] } {
+  const variants: Variant[] = (p.variants || []).filter((v: Variant) => v && Object.keys(v.values || {}).length);
+  const variantNames = variantAttrNames(variants);
+  const vPairs: [string, string][] = variantNames.map((n) => [n, [...new Set(variants.map((v) => v.values[n]).filter(Boolean))].join(", ")]);
+  const rest = attrPairs(p).filter(([k]) => !variantNames.includes(k));
+  return { pairs: [...vPairs, ...rest], variantNames };
+}
+
+const variantLabel = (v: Variant, names: string[]) => names.map((n) => v.values[n]).filter(Boolean).join(", ");
+
 export function buildWooCsv(products: any[]) {
-  const nAttr = Math.max(0, ...products.map((p) => attrPairs(p).length));
+  const nAttr = Math.max(0, ...products.map((p) => exportAttrs(p).pairs.length));
   const attrHeaders: string[] = [];
   for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`);
-  const rows = products.map((p) => {
-    const pairs = attrPairs(p);
+  const rows: string[][] = [];
+  products.forEach((p) => {
+    const { pairs, variantNames } = exportAttrs(p);
+    const variants: Variant[] = variantNames.length ? (p.variants || []).filter((v: Variant) => Object.keys(v.values || {}).length) : [];
+    const isVariable = variants.length > 0;
     const attrCells: string[] = [];
     for (let i = 0; i < nAttr; i++) {
       const pr = pairs[i];
       attrCells.push(pr ? pr[0] : "", pr ? pr[1] : "", pr ? "1" : "", pr ? "1" : "");
     }
     const dims = String(p.dimensions || "").match(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/);
-    const qty = Number(p.quantity) || 1;
-    return [
-      "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "0", "0", "visible",
+    const qty = isVariable ? variants.reduce((a, v) => a + (Number(v.qty) || 0), 0) : Number(p.quantity) || 1;
+    rows.push([
+      isVariable ? "variable" : "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "0", "0", "visible",
       p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", String(qty),
-      qty === 1 ? "1" : "0", p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
+      qty === 1 && !isVariable ? "1" : "0", p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
       p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "), "", // Kraj pochodzenia (celny) – kod kraju, uzupełnia się w sklepie
-      ...attrCells,
-    ];
+      "", ...attrCells,
+    ]);
+    // Warianty: bez własnego SKU i EAN, stan liczony na produkcie nadrzędnym (puste „Stan magazynowy”),
+    // powiązanie przez „Nadrzędny” = Symbol produktu. Zdjęcie wariantu = jego pierwsze zdjęcie.
+    variants.forEach((v) => {
+      const cells: string[] = [];
+      for (let i = 0; i < nAttr; i++) {
+        const n = variantNames[i];
+        cells.push(n ? n : "", n ? v.values[n] || "" : "", "", n ? "1" : "");
+      }
+      rows.push([
+        "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "", "",
+        "", "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", "",
+        "", "", "", "", "", "",
+        String(v.price || p.suggestedPrice || ""), "", "", v.photo ? publicImageUrl(v.photo) : "", "",
+        p.productId, ...cells,
+      ]);
+    });
   });
   return [[...HEADERS, ...attrHeaders], ...rows].map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
 }
