@@ -64,7 +64,7 @@ export default function VariantsEditor({ id, dicts, category, value, onChange }:
     <div className="rounded-lg border border-stone-200 p-3 space-y-3">
       <div>
         <p className="text-sm font-medium flex items-center gap-1"><Layers className="w-4 h-4" /> Warianty (klient wybiera w sklepie)</p>
-        <p className="text-xs text-stone-500">Jeden Symbol i EAN na cały produkt – warianty nie mają własnego SKU. Ilość produktu = suma sztuk wariantów ({total}).</p>
+        <p className="text-xs text-stone-500">Jeden Symbol i EAN na cały produkt – warianty nie mają własnego SKU. Każdy wariant ma swoje sztuki: sklep sam je odejmuje i ukrywa wyczerpany wariant. Ilość produktu = suma ({total}).</p>
       </div>
 
       <div>

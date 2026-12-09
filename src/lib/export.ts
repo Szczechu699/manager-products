@@ -77,8 +77,9 @@ export function buildWooCsv(products: any[]) {
       p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "), "", // Kraj pochodzenia (celny) – kod kraju, uzupełnia się w sklepie
       "", ...attrCells,
     ]);
-    // Warianty: bez własnego SKU i EAN, stan liczony na produkcie nadrzędnym (puste „Stan magazynowy”),
-    // powiązanie przez „Nadrzędny” = Symbol produktu. Zdjęcie wariantu = jego pierwsze zdjęcie.
+    // Warianty: bez własnego SKU i EAN (WooCommerce pokaże SKU rodzica), powiązanie przez „Nadrzędny” = Symbol.
+    // Każdy wariant ma własny stan – sklep sam go zmniejsza po zamówieniu i ukrywa wyczerpany wariant.
+    // Rodzic dostaje sumę sztuk – tę liczbę aktualizuje OmniSync z Subiekta (kontrola całości koloru).
     variants.forEach((v) => {
       const cells: string[] = [];
       for (let i = 0; i < nAttr; i++) {
@@ -87,7 +88,7 @@ export function buildWooCsv(products: any[]) {
       }
       rows.push([
         "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "", "",
-        "", "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", "",
+        "", "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
         "", "", "", "", "", "",
         String(v.price || p.suggestedPrice || ""), "", "", v.photo ? publicImageUrl(v.photo) : "", "",
         p.productId, ...cells,
