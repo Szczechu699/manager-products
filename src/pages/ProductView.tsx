@@ -319,11 +319,12 @@ export default function ProductView() {
                 <p className="font-medium">{product.quantity || 1}</p>
               </div>
               <div>
-                <span className="text-stone-500">Stan w sklepie</span>
+                <span className="text-stone-500">Stan w sklepie (OFI)</span>
                 <p className="font-medium">
                   {product.woo ? (product.woo.q ?? (product.woo.s === "instock" ? "dostępny" : "brak")) : "—"}
                   {product.woo && product.woo.st !== "publish" && <span className="text-xs text-stone-500"> ({product.woo.st === "private" ? "prywatny" : product.woo.st})</span>}
                 </p>
+                {product.inco && <p className="text-xs text-stone-600">INCO (Magazyn): <b>{product.inco.q ?? "—"}</b>{product.inco.r ? `, rezerwacja ${product.inco.r}` : ""}{product.inco.l ? ` · ${product.inco.l}` : ""}</p>}
                 {product.woo?.v?.length > 0 && (
                   <ul className="text-xs text-stone-600 mt-1">
                     {product.woo.v.map((v: any, i: number) => <li key={i}>{v.a || "wariant"}: <b>{v.q ?? (v.s === "instock" ? "jest" : "brak")}</b></li>)}

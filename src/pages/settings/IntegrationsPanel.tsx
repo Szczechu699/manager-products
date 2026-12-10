@@ -50,7 +50,7 @@ const SERVICES: Service[] = [
     ],
   },
   {
-    id: "woo-stany", name: "WooCommerce – stany (tylko odczyt)", what: "Osobny klucz z uprawnieniem Odczyt. Skrypt w tle pobiera ze sklepu SKU i stany (z wariantami) do karty STANY_WOO, a aplikacja tylko czyta gotową kartę, więc nie zwalnia. Do sklepu nic nie idzie.",
+    id: "woo-stany", name: "Stany – sklep (OFI) i Magazyn (INCO), tylko odczyt", what: "OFI: osobny klucz WooCommerce z uprawnieniem Odczyt, a skrypt pobiera SKU i stany (z wariantami) do karty STANY_WOO. INCO: skrypt czyta Stan_Lacznie, rezerwacje i lokalizację z karty ST_INCO arkusza Magazyn do karty STANY_INCO. Wszystko dzieje się w tle, aplikacja czyta gotowe karty, więc nie zwalnia. Nic nie jest zapisywane w sklepie ani w Magazynie.",
     keyUrl: "https://oneriver.pl/wp-admin/admin.php?page=wc-settings&tab=advanced&section=keys",
     fields: [
       { key: "WOO_STANY_KEY", label: "Consumer key (ck_…), uprawnienie Odczyt", secret: true },
@@ -137,7 +137,10 @@ function StockSyncPanel() {
     setBusy(true); setMsg("");
     try {
       const r: any = await api("woo.syncStock", input);
-      setMsg(r.products !== undefined ? `Pobrano stany ${r.products} produktów (${r.seconds} s).` : "Zapisano harmonogram.");
+      setMsg(r.schedule ? "Zapisano harmonogram." : [
+        r.woo ? `Sklep (OFI): ${r.woo.products} produktów (${r.woo.seconds} s)` : r.wooError ? `Sklep: ${r.wooError}` : "",
+        r.inco ? `Magazyn (INCO): ${r.inco.products} pozycji` : r.incoError ? `Magazyn: ${r.incoError}` : "",
+      ].filter(Boolean).join(" · "));
       await refetch();
       await queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("products") });
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
@@ -154,12 +157,12 @@ function StockSyncPanel() {
           <option value="6">co 6 godzin</option>
           <option value="24">raz dziennie (rano)</option>
         </select>
-        <Button size="sm" variant="outline" disabled={busy || !data.key} onClick={() => run({})}>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => run({})}>
           {busy ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null} Pobierz teraz
         </Button>
       </div>
       <p className="text-xs text-stone-500">
-        Ostatnio: {data.last ? new Date(data.last).toLocaleString("pl-PL") : "jeszcze nie"}{data.schedule !== "nie" && !data.trigger ? " · wyzwalacz nie działa – wybierz harmonogram jeszcze raz" : ""}
+        Sklep: {data.last ? new Date(data.last).toLocaleString("pl-PL") : "jeszcze nie"}{!data.key ? " (brak klucza)" : ""} · Magazyn INCO: {data.inco ? new Date(data.inco).toLocaleString("pl-PL") : "jeszcze nie"}{data.schedule !== "nie" && !data.trigger ? " · wyzwalacz nie działa – wybierz harmonogram jeszcze raz" : ""}
       </p>
       {msg && <p className="text-xs text-stone-700">{msg}</p>}
     </div>

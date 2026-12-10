@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.10.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.10.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -266,7 +266,7 @@ var AKCJE = {
 
   // ─── Produkty ───
   "products.list": function (d) {
-    var st = stanyWoo_();
+    var st = stanyWoo_(), si = stanyInco_();
     var dostawy = {};
     czytaj_("DOSTAWY").forEach(function (s) { dostawy[s.id] = s; });
     return czytaj_("PRODUKTY")
@@ -277,7 +277,7 @@ var AKCJE = {
         if (d.missingField && (p.reviewFields || []).indexOf(d.missingField) < 0) return false;
         return true;
       })
-      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; return p; })
+      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || null; return p; })
       .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
   },
 
@@ -289,20 +289,22 @@ var AKCJE = {
       ustawWyzwalaczStanow_();
       if (!d.now) return { ok: true, schedule: String(d.schedule) };
     }
-    return pobierzStanyWoo();
+    return pobierzStany();
   },
 
   "woo.stockState": function () {
     return { last: PropertiesService.getScriptProperties().getProperty("WOO_STANY_OSTATNIO") || "",
       schedule: wlasciwosc_("WOO_STANY_CO") || "nie",
       key: !!(wlasciwosc_("WOO_STANY_KEY") && wlasciwosc_("WOO_STANY_SECRET")),
-      trigger: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "pobierzStanyWoo"; }) };
+      inco: PropertiesService.getScriptProperties().getProperty("INCO_STANY_OSTATNIO") || "",
+      trigger: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "pobierzStany"; }) };
   },
 
   "products.get": function (d) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     p.woo = stanyWoo_()[String(p.productId)] || null;
+    p.inco = stanyInco_()[String(p.productId)] || null;
     try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ }
     p.shipment = znajdz_("DOSTAWY", p.shipmentId);
     return p;
@@ -1372,6 +1374,64 @@ function slowniki_() {
 // ═══════════════════════════════════════════════════════════════════════════
 var KOLUMNY_STANOW = ["sku", "wooId", "nazwa", "typ", "status", "stan", "dostepnosc", "warianty", "pobrano"];
 
+/**
+ * Wyzwalacz i przycisk „Pobierz teraz”: stany OFI ze sklepu (gdy jest klucz) i stany INCO z arkusza Magazyn (ST_INCO).
+ * Oba źródła tylko czytane. Błąd jednego nie blokuje drugiego.
+ */
+function pobierzStany() {
+  var w = {};
+  if (wlasciwosc_("WOO_STANY_KEY")) { try { w.woo = pobierzStanyWoo(); } catch (e) { w.wooError = e.message; } }
+  try { w.inco = pobierzStanyInco_(); } catch (e) { w.incoError = e.message; }
+  if (w.wooError && !w.inco) throw new Error(w.wooError);
+  return w;
+}
+
+var KOLUMNY_INCO = ["sku", "nazwa", "stan", "rezerwacja", "lokalizacja", "pobrano"];
+
+/** INCO: Symbol, Stan_Lacznie, Rezerwacja_Lacznie, Lokalizacja z karty ST_INCO arkusza Magazyn (nagłówek w 4. wierszu). */
+function pobierzStanyInco_() {
+  var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+  if (!id) throw new Error("Brak arkusza Magazyn");
+  var sh = SpreadsheetApp.openById(id).getSheetByName("ST_INCO");
+  if (!sh) throw new Error("Brak karty ST_INCO w arkuszu Magazyn");
+  var w = sh.getDataRange().getValues();
+  var r = 0;
+  while (r < Math.min(w.length, 10) && w[r][0] !== "Symbol") r++;
+  if (r >= w.length || w[r][0] !== "Symbol") throw new Error("ST_INCO: nie znalazłem nagłówka Symbol");
+  var nag = w[r];
+  var k = { nazwa: nag.indexOf("Nazwa"), stan: nag.indexOf("Stan_Lacznie"), rez: nag.indexOf("Rezerwacja_Lacznie"), lok: nag.indexOf("Lokalizacja") };
+  if (k.stan < 0) throw new Error("ST_INCO: brak kolumny Stan_Lacznie");
+  var teraz = new Date().toISOString();
+  var wiersze = w.slice(r + 1).filter(function (x) { return x[0] !== "" && x[0] !== null; }).map(function (x) {
+    return [String(x[0]).trim(), k.nazwa >= 0 ? String(x[k.nazwa]) : "", String(x[k.stan]), k.rez >= 0 ? String(x[k.rez]) : "", k.lok >= 0 ? String(x[k.lok]) : "", teraz];
+  });
+  var ss = arkusz_();
+  var cel = ss.getSheetByName("STANY_INCO") || ss.insertSheet("STANY_INCO");
+  cel.clearContents();
+  cel.getRange(1, 1, 1, KOLUMNY_INCO.length).setValues([KOLUMNY_INCO]).setFontWeight("bold");
+  if (wiersze.length) cel.getRange(2, 1, wiersze.length, KOLUMNY_INCO.length).setNumberFormat("@").setValues(wiersze);
+  CacheService.getScriptCache().remove("stanyInco");
+  PropertiesService.getScriptProperties().setProperty("INCO_STANY_OSTATNIO", teraz);
+  return { products: wiersze.length, at: teraz };
+}
+
+/** { Symbol: { q, r, l } } – z karty STANY_INCO, w pamięci podręcznej na 10 minut. */
+function stanyInco_() {
+  var c = CacheService.getScriptCache();
+  var z = c.get("stanyInco");
+  if (z) try { return JSON.parse(z); } catch (e) { /* odczyt z karty */ }
+  var sh = arkusz_().getSheetByName("STANY_INCO");
+  var m = {};
+  if (!sh || sh.getLastRow() < 2) return m;
+  sh.getRange(2, 1, sh.getLastRow() - 1, KOLUMNY_INCO.length).getValues().forEach(function (w) {
+    if (!w[0]) return;
+    m[String(w[0])] = { q: w[2] === "" ? null : Number(w[2]), r: w[3] === "" ? null : Number(w[3]), l: String(w[4] || ""), at: String(w[5]) };
+  });
+  var json = JSON.stringify(m);
+  if (json.length < 95000) c.put("stanyInco", json, 600);
+  return m;
+}
+
 /** Wyzwalacz i przycisk: pobiera z WooCommerce SKU + stany (z wariantami) i zapisuje w karcie STANY_WOO. */
 function pobierzStanyWoo() {
   var klucz = wlasciwosc_("WOO_STANY_KEY"), sekret = wlasciwosc_("WOO_STANY_SECRET");
@@ -1433,10 +1493,10 @@ function stanyWoo_() {
 }
 
 function ustawWyzwalaczStanow_() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "pobierzStanyWoo") ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (["pobierzStany", "pobierzStanyWoo"].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
   var co = parseInt(wlasciwosc_("WOO_STANY_CO"), 10);
   if (!(co > 0)) return;
-  var b = ScriptApp.newTrigger("pobierzStanyWoo").timeBased();
+  var b = ScriptApp.newTrigger("pobierzStany").timeBased();
   if (co >= 24) b.everyDays(1).atHour(5).create(); // raz dziennie rano
   else b.everyHours([1, 2, 4, 6, 8, 12].filter(function (h) { return h <= co; }).pop() || 1).create();
 }

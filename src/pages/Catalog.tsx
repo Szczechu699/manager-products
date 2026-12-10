@@ -368,6 +368,7 @@ export default function Catalog() {
                     <td className="p-2 text-right">
                       {p.quantity || 1}
                       {p.woo && <div className={`text-[11px] ${p.woo.q > 0 || p.woo.s === "instock" ? "text-emerald-700" : "text-red-600"}`} title="Stan w sklepie WooCommerce">sklep: {p.woo.q ?? (p.woo.s === "instock" ? "jest" : "brak")}</div>}
+                      {p.inco && <div className="text-[11px] text-stone-500" title="Stan INCO z arkusza Magazyn">INCO: {p.inco.q ?? "—"}</div>}
                     </td>
                     <td className="p-2 text-xs font-mono text-stone-500">
                       {p.ean && <div title="EAN wewnętrzny">{p.ean}</div>}
