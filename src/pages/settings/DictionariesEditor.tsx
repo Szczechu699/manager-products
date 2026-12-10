@@ -165,7 +165,7 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
 
             {e.kind !== "slownik" && (
               <div>
-                <Label className="text-xs text-stone-500">Pokazuj dla kategorii (puste = dla wszystkich)</Label>
+                <Label className="text-xs text-stone-500">Pokazuj dla kategorii {e.kind === "wewnetrzny" ? "(puste = dla wszystkich)" : "(puste = nieprzypisany, tylko z listy przy produkcie)"}</Label>
                 <div className="flex flex-wrap gap-1.5 mt-1">
                   {e.categories.map((c) => (
                     <span key={c} className="px-2 py-0.5 rounded-full text-xs bg-stone-100 flex items-center gap-1">

@@ -3,7 +3,6 @@ import { Plus, Trash2, Layers, ImageOff, ChevronDown, ChevronUp } from "lucide-r
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { trpc } from "@/providers/trpc";
 import { driveThumb } from "@/lib/api";
 import { attributesFor, splitMulti, type Dict } from "@/lib/dictionaries";
 import type { Variant } from "@/lib/export";
@@ -22,11 +21,8 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
   defaultVariant?: Record<string, string>; onDefault: (v: Record<string, string> | undefined) => void;
   symbol?: string;
 }) {
-  const { data: p } = trpc.products.get.useQuery({ id }, { enabled: !!id });
   const [newName, setNewName] = useState("");
   const [open, setOpen] = useState<number | null>(null);
-  const [pickFor, setPickFor] = useState<number | null>(null);
-  const photos: string[] = p ? [p.packshotId, ...(p.detailPhotos || []), ...(p.rawPhotos || [])].filter(Boolean) : [];
   const dictAttrs = attributesFor(dicts, category);
   const valuesOf = (n: string) => {
     const chosen = splitMulti(attrs[n]);
@@ -120,12 +116,10 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
           <div key={i} className="rounded-md border border-stone-200">
             <div className="flex items-center gap-2 p-1.5">
               <span className="text-[11px] text-stone-400 w-6 text-right">#{i + 1}</span>
-              {id ? (
-                <button type="button" onClick={() => setPickFor(pickFor === i ? null : i)} title="Zdjęcie wariantu"
-                  className="shrink-0 w-9 h-9 rounded bg-stone-100 overflow-hidden flex items-center justify-center">
-                  {v.photo ? <img src={driveThumb(v.photo, 120)} alt="" className="w-full h-full object-cover" /> : <ImageOff className="w-4 h-4 text-stone-400" />}
-                </button>
-              ) : null}
+              <span title="Zdjęcie wariantu ustawiasz na górze, przy zdjęciach" className="shrink-0 w-9 h-9 rounded bg-stone-100 overflow-hidden flex items-center justify-center">
+                {v.photo && !v.photo.startsWith("#") && id ? <img src={driveThumb(v.photo, 120)} alt="" className="w-full h-full object-cover" />
+                  : v.photo ? <span className="text-[10px] text-stone-500">zdj. {Number(v.photo.slice(1)) + 1}</span> : <ImageOff className="w-4 h-4 text-stone-400" />}
+              </span>
               <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {names.map((n) => (
                   <select key={n} className={cell} value={v.values[n] || ""} onChange={(e) => setVal(i, n, e.target.value)} title={n}>
@@ -156,25 +150,9 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
                 </div>
               </div>
             )}
-            {pickFor === i && id && (
-              <div className="bg-stone-50 p-2 border-t border-stone-100">
-                <p className="text-xs mb-1">Zdjęcie dla: <b>{label(v)}</b></p>
-                <div className="flex gap-1.5 overflow-x-auto">
-                  <button type="button" onClick={() => { setRow(i, { photo: "" }); setPickFor(null); }}
-                    className="shrink-0 w-14 h-14 rounded-md border border-dashed border-stone-300 text-[10px] text-stone-500">bez zdjęcia</button>
-                  {photos.map((fid) => (
-                    <button key={fid} type="button" onClick={() => { setRow(i, { photo: fid }); setPickFor(null); }}
-                      className={`shrink-0 w-14 h-14 rounded-md overflow-hidden ${v.photo === fid ? "ring-2 ring-emerald-500" : ""}`}>
-                      <img src={driveThumb(fid, 200)} alt="" className="w-full h-full object-cover" />
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[11px] text-stone-500 mt-1">Brakuje zdjęcia? Dodaj je w „Zdjęcia”, potem wybierz tutaj.</p>
-              </div>
-            )}
           </div>
         ))}
-        {!id && value.length > 0 && <p className="text-[11px] text-stone-500">Zdjęcia wariantów wybierzesz w Edytuj, gdy produkt będzie zapisany.</p>}
+        {value.length > 0 && <p className="text-[11px] text-stone-500">Zdjęcia wariantów wybierasz na górze, przy zdjęciach produktu.</p>}
       </div>
     </div>
   );

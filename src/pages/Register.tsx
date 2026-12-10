@@ -15,6 +15,8 @@ import { dictByField, type Dict } from "@/lib/dictionaries";
 import OutboxBadge from "@/components/OutboxBadge";
 import CategoryPicker from "@/components/CategoryPicker";
 import ProductDataPanel, { type BasicFields } from "@/components/ProductDataPanel";
+import VariantPhotos from "@/components/VariantPhotos";
+import InternalData from "@/components/InternalData";
 import type { Variant } from "@/lib/export";
 import type { ProductData } from "@/lib/productData";
 import { DictList } from "@/components/ProductEditDialog";
@@ -127,7 +129,16 @@ export default function Register() {
     }
   };
 
-  const removePhoto = (index: number) => setPhotos((prev) => prev.filter((_, i) => i !== index));
+  const removePhoto = (index: number) => {
+    setPhotos((prev) => prev.filter((_, i) => i !== index));
+    // zdjęcia wariantów wskazują numer zdjęcia – po usunięciu przesuwamy numery
+    setVariants((vs) => vs.map((v) => {
+      const n = /^#(\d+)$/.exec(v.photo || "");
+      if (!n) return v;
+      const k = Number(n[1]);
+      return { ...v, photo: k === index ? "" : k > index ? `#${k - 1}` : v.photo };
+    }));
+  };
 
   const startRecording = useCallback(async () => {
     try {
@@ -277,7 +288,7 @@ export default function Register() {
         <OutboxBadge />
       </header>
 
-      <main className="max-w-lg mx-auto p-4 space-y-6">
+      <main className="max-w-lg lg:max-w-4xl mx-auto p-4 space-y-6">
         {/* Zdjęcia */}
         <section>
           <Label className="text-sm font-medium text-stone-700 mb-3 block">
@@ -287,7 +298,7 @@ export default function Register() {
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={handlePhotoSelect} className="hidden" />
           <input ref={galleryRef} type="file" accept="image/*" multiple onChange={handlePhotoSelect} className="hidden" />
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 lg:grid-cols-6 gap-2">
             {photos.map((p, i) => (
               <div key={i} className="relative aspect-square">
                 <img src={photoSrc(p)} alt={`Zdjęcie ${i + 1}`} className="w-full h-full object-cover rounded-lg" />
@@ -323,6 +334,10 @@ export default function Register() {
             </div>
           )}
         </section>
+
+        {pd.type === "variable" && variants.length > 0 && (
+          <VariantPhotos variants={variants} setVariants={setVariants} photos={photos.map((p, i) => ({ key: `#${i}`, src: photoSrc(p) }))} />
+        )}
 
         {/* Głosówka */}
         <section>
@@ -367,7 +382,11 @@ export default function Register() {
 
           </div>
 
-          {/* Miejsce: zostaje na kolejne produkty, dopóki go nie zmienisz */}
+          {/* Dane wewnętrzne; miejsce zostaje na kolejne produkty, dopóki go nie zmienisz */}
+          <InternalData cost={form.purchaseCost} setCost={(v) => setForm((p) => ({ ...p, purchaseCost: v }))}
+            price={form.suggestedPrice} setPrice={(v) => setForm((p) => ({ ...p, suggestedPrice: v }))}
+            productDimensions={form.productDimensions} setProductDimensions={(v) => setForm((p) => ({ ...p, productDimensions: v }))}
+            dicts={dicts} category={form.category} attrs={attrs} setAttrs={setAttrs} settings={settings}>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label className="text-xs text-stone-500">Lokalizacja (Elsterska/Weteranów)</Label>
@@ -386,6 +405,7 @@ export default function Register() {
             </div>
             <p className="col-span-2 -mt-2 text-[11px] text-stone-500">Lokalizacja i opakowanie zostają dla kolejnych produktów, dopóki ich nie zmienisz.</p>
           </div>
+          </InternalData>
           <ProductDataPanel
             fields={{ suggestedPrice: form.suggestedPrice, purchaseCost: form.purchaseCost, quantity: form.quantity, weight: form.weight, dimensions: form.dimensions }}
             setField={(k: keyof BasicFields, v: string) => setForm((p) => ({ ...p, [k]: v }))}
@@ -394,17 +414,11 @@ export default function Register() {
             codes={{ symbol: form.productId, ean: form.ean, setSymbol: (v) => setForm((p) => ({ ...p, productId: v })),
               setEan: (v) => setForm((p) => ({ ...p, ean: v })), onError: setCodesError }} />
           <button type="button" onClick={() => setMore(!more)} className="w-full flex items-center justify-between text-sm font-medium text-stone-700 border border-stone-200 rounded-lg px-3 py-2 bg-white">
-            Więcej danych (wymiary produktu, znaczniki, cechy)
+            Więcej danych (znaczniki, cechy)
             {more ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
           {more && (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2">
-                  <Label className="text-xs text-stone-500">Wymiary produktu (do opisu i atrybutów)</Label>
-                  <Input className="mt-1" value={form.productDimensions} onChange={set("productDimensions")} placeholder="np. długość 45 cm" />
-                </div>
-              </div>
               <div>
                 <Label className="text-xs text-stone-500">Znaczniki (tagi)</Label>
                 <Input className="mt-1" list="dl-tags-reg" value={form.tags} onChange={set("tags")} placeholder="po przecinku" />
