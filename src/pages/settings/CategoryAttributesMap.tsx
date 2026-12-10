@@ -22,7 +22,7 @@ export default function CategoryAttributesMap({ admin, dicts, categories, onSave
   /** Skąd atrybut obowiązuje w tej kategorii: wszystkie / ta kategoria / kategoria nadrzędna / brak. */
   const source = (d: any, c = cat): { on: boolean; from?: string; all?: boolean } => {
     const cs: string[] = d.categories || [];
-    if (!cs.length) return { on: true, all: true };
+    if (!cs.length) return d.kind === "wewnetrzny" ? { on: true, all: true } : { on: false };
     if (cs.includes(c)) return { on: true };
     const parent = cs.find((x) => c.startsWith(x + " > "));
     return parent ? { on: true, from: parent } : { on: false };
@@ -47,7 +47,7 @@ export default function CategoryAttributesMap({ admin, dicts, categories, onSave
           <p className="text-sm font-medium">Atrybuty kategorii</p>
           <p className="text-xs text-stone-500">
             Wybierz podkategorię i zaznacz atrybuty globalne, które mają się pokazywać przy produkcie z tej kategorii (Dane produktu → Atrybuty).
-            Przypisanie do kategorii nadrzędnej obejmuje jej podkategorie.
+            Przypisanie do kategorii nadrzędnej obejmuje jej podkategorie. Nieprzypisane atrybuty można dodać przy produkcie z listy „Dodaj atrybut globalny”.
           </p>
         </div>
         <CategoryPicker paths={categories} value={cat} onChange={pickCat} />
@@ -62,7 +62,7 @@ export default function CategoryAttributesMap({ admin, dicts, categories, onSave
                     onChange={(e) => { const n = new Set(checked); if (e.target.checked) n.add(d.name); else n.delete(d.name); setChecked(n); }} />
                   <span>{d.name}</span>
                   {d.kind === "wewnetrzny" && <span className="text-[10px] text-stone-500">wewnętrzny</span>}
-                  {s.all && <span className="text-[10px] text-amber-700">wszystkie kategorie{admin ? " – odznacz, żeby ukryć tutaj" : ""}</span>}
+                  {s.all && <span className="text-[10px] text-amber-700">wewnętrzny dla wszystkich kategorii{admin ? " – odznacz, żeby ukryć tutaj" : ""}</span>}
                   {s.from && <span className="text-[10px] text-stone-500">z kategorii „{s.from}”</span>}
                 </label>
               );

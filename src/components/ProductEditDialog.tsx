@@ -8,11 +8,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import PackageNoPicker from "@/components/PackageNoPicker";
 import CategoryPicker from "@/components/CategoryPicker";
 import PhotosAndSymbol from "@/components/PhotosAndSymbol";
+import VariantPhotos from "@/components/VariantPhotos";
+import InternalData from "@/components/InternalData";
 import ProductDataPanel, { type BasicFields } from "@/components/ProductDataPanel";
 import type { Variant } from "@/lib/export";
 import { productType, type ProductData } from "@/lib/productData";
 import { trpc } from "@/providers/trpc";
-import { api } from "@/lib/api";
+import { api, driveThumb } from "@/lib/api";
 import { blobToBase64 } from "@/lib/image";
 import { useRecorder } from "@/lib/useRecorder";
 import { dictByField, productAttributes, type Dict } from "@/lib/dictionaries";
@@ -52,6 +54,8 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
   const [social, setSocial] = useState(false);
   const rec = useRecorder();
   const { data: settings } = trpc.settings.get.useQuery();
+  const { data: full } = trpc.products.get.useQuery({ id: product?.id }, { enabled: !!product?.id });
+  const photoIds: string[] = full ? [full.packshotId, ...(full.detailPhotos || []), ...(full.rawPhotos || [])].filter(Boolean) : [];
   const update = trpc.products.update.useMutation();
   const dicts: Dict[] = settings?.dictionaries || [];
   const tagsDict = dictByField(dicts, "tags");
@@ -116,10 +120,13 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
     setAiBusy("desc");
     setAiMsg(null);
     try {
-      const r: any = await api("products.generateDescriptions", { id: product.id, preview: true, draft: { ...f, attributes: attrs } });
+      const r: any = await api("products.generateDescriptions", { id: product.id, preview: true, draft: { ...f, attributes: attrs, productData: pd } });
       setF((p) => ({ ...p, descriptionShop: r.descriptionShop, descriptionShort: r.descriptionShort, descriptionFb: r.descriptionFb, descriptionIg: r.descriptionIg }));
-      setChanged(new Set(["descriptionShop", "descriptionShort", "descriptionFb", "descriptionIg"]));
-      setAiMsg({ ok: true, text: "Opisy gotowe – popraw, jeśli trzeba, i zapisz." });
+      const c = r.customs || {};
+      const celne = Object.fromEntries(Object.entries({ hsCode: c.hsCode, customsCountry: c.customsCountry, customsDescription: c.customsDescription }).filter(([, v]) => v));
+      if (Object.keys(celne).length) setPd((p) => ({ ...p, ...celne }));
+      setChanged(new Set(["descriptionShop", "descriptionShort", "descriptionFb", "descriptionIg", ...Object.keys(celne)]));
+      setAiMsg({ ok: true, text: "Opisy gotowe" + (Object.keys(celne).length ? " i dane celne (Dane produktu → Wysyłka)" : "") + " – popraw, jeśli trzeba, i zapisz." });
     } catch (e) {
       setAiMsg({ ok: false, text: (e as Error).message });
     } finally {
@@ -148,15 +155,22 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
 
   return (
     <Dialog open={!!product} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl lg:max-w-6xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="max-w-none h-[100dvh] rounded-none p-3 sm:p-6 sm:h-auto sm:max-h-[92vh] sm:max-w-2xl sm:rounded-lg lg:max-w-6xl overflow-y-auto content-start">
         <DialogHeader>
           <DialogTitle>{title}{product?.productId ? ` · ${product.productId}` : ""}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3 mt-1">
-          {/* Komputer: szeroki formularz w dwóch kolumnach (dane i atrybuty | opisy); telefon: jedna kolumna */}
-          <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
-          <div className="space-y-3">
-          {product?.id && <PhotosAndSymbol id={product.id} />}
+        <div className="space-y-3 mt-1 min-w-0">
+          {/* Na górze zdjęcia produktu i wariantów */}
+          <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-6 lg:space-y-0 lg:items-start">
+            {product?.id && <PhotosAndSymbol id={product.id} />}
+            {pd.type === "variable" && product?.id && (
+              <VariantPhotos variants={variants} setVariants={setVariants} productId={product.id}
+                photos={photoIds.map((k) => ({ key: k, src: driveThumb(k, 200) }))} />
+            )}
+          </div>
+          {/* Telefon: jedna kolumna (dane → Dane produktu → opisy); komputer: dane | opisy, pod spodem Dane produktu na całą szerokość */}
+          <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
+          <div className="space-y-3 lg:order-1">
           {/* Głos / tekst → pola */}
           <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2">
             <p className="text-sm font-medium flex items-center gap-1"><Wand2 className="w-4 h-4" /> Uzupełnij z głosu albo tekstu</p>
@@ -189,29 +203,41 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             <CategoryPicker paths={settings?.categories || []} value={f.category} onChange={(v) => setF((p) => ({ ...p, category: v }))} />
           </div>
           <div>
-            <Label>Wymiary produktu <span className="text-stone-400 font-normal">(do opisu i atrybutów)</span></Label>
-            <Input className={`mt-1 ${hl("productDimensions")}`} value={f.productDimensions} onChange={set("productDimensions")} placeholder="np. długość 45 cm" />
+            <Label>Znaczniki</Label>
+            <Input className="mt-1" list="dl-tags" value={f.tags} onChange={set("tags")} placeholder="po przecinku" />
+            <DictList id="dl-tags" values={tagsDict?.values} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>Znaczniki</Label>
-              <Input className="mt-1" list="dl-tags" value={f.tags} onChange={set("tags")} placeholder="po przecinku" />
-              <DictList id="dl-tags" values={tagsDict?.values} />
+          <InternalData cost={f.purchaseCost} setCost={(v) => setF((p) => ({ ...p, purchaseCost: v }))}
+            price={f.suggestedPrice} setPrice={(v) => setF((p) => ({ ...p, suggestedPrice: v }))}
+            productDimensions={f.productDimensions} setProductDimensions={(v) => setF((p) => ({ ...p, productDimensions: v }))}
+            dicts={dicts} category={f.category} attrs={attrs} setAttrs={setAttrs} settings={settings} highlight={changed}>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs text-stone-500">Lokalizacja</Label>
+                <Input className="mt-1 bg-white" list="dl-loc" value={f.location} onChange={set("location")} />
+                <DictList id="dl-loc" values={dictByField(dicts, "location")?.values} />
+              </div>
+              <div>
+                <Label className="text-xs text-stone-500">Nr opakowania</Label>
+                <PackageNoPicker className="mt-1" value={f.packageNo} settings={settings} onChange={(v) => setF((p) => ({ ...p, packageNo: v }))} />
+              </div>
             </div>
-            <div>
-              <Label>Lokalizacja <span className="text-stone-400 font-normal">(Elsterska/Weteranów)</span></Label>
-              <Input className="mt-1" list="dl-loc" value={f.location} onChange={set("location")} />
-              <DictList id="dl-loc" values={dictByField(dicts, "location")?.values} />
-            </div>
-            <div>
-              <Label>Nr opakowania</Label>
-              <PackageNoPicker className="mt-1" value={f.packageNo} settings={settings} onChange={(v) => setF((p) => ({ ...p, packageNo: v }))} />
-            </div>
+          </InternalData>
           </div>
+
+          <div className="lg:order-3 lg:col-span-2 min-w-0">
+          <ProductDataPanel
+            fields={{ suggestedPrice: f.suggestedPrice, purchaseCost: f.purchaseCost, quantity: f.quantity, weight: f.weight, dimensions: f.dimensions }}
+            setField={(k: keyof BasicFields, v: string) => setF((p) => ({ ...p, [k]: v }))}
+            pd={pd} setPd={setPd} attrs={attrs} setAttrs={setAttrs} variants={variants} setVariants={setVariants}
+            dicts={dicts} category={f.category} settings={settings} highlight={changed}
+            rowId={product?.id} symbol={product?.productId ? String(product.productId) : ""} ean={product?.gtin || product?.ean || ""}
+            codes={{ symbol, ean, setSymbol, setEan, onError: setCodesError,
+              original: { symbol: String(product?.productId || ""), ean: String(product?.ean || "") } }} />
           </div>
 
           {/* Opisy */}
-          <div className="border-t border-stone-100 pt-3 space-y-3 lg:border-t-0 lg:pt-0">
+          <div className="border-t border-stone-100 pt-3 space-y-3 lg:border-t-0 lg:pt-0 lg:order-2">
             <div>
               <Label>Opis ręczny (Twoje informacje o produkcie)</Label>
               <Textarea className={`mt-1 ${hl("descriptionRaw")}`} rows={3} value={f.descriptionRaw} onChange={set("descriptionRaw")}
@@ -257,14 +283,6 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
 
           </div>
 
-          <ProductDataPanel
-            fields={{ suggestedPrice: f.suggestedPrice, purchaseCost: f.purchaseCost, quantity: f.quantity, weight: f.weight, dimensions: f.dimensions }}
-            setField={(k: keyof BasicFields, v: string) => setF((p) => ({ ...p, [k]: v }))}
-            pd={pd} setPd={setPd} attrs={attrs} setAttrs={setAttrs} variants={variants} setVariants={setVariants}
-            dicts={dicts} category={f.category} settings={settings} highlight={changed}
-            rowId={product?.id} symbol={product?.productId ? String(product.productId) : ""} ean={product?.gtin || product?.ean || ""}
-            codes={{ symbol, ean, setSymbol, setEan, onError: setCodesError,
-              original: { symbol: String(product?.productId || ""), ean: String(product?.ean || "") } }} />
 
           {update.error && <p className="text-sm text-red-600">{String(update.error.message)}</p>}
           <div className="sticky bottom-0 bg-white pt-2">

@@ -7,7 +7,7 @@ import VariantsEditor from "@/components/VariantsEditor";
 import PriceHint from "@/components/PriceHint";
 import { trpc } from "@/providers/trpc";
 import { api } from "@/lib/api";
-import { attributesFor, type Dict } from "@/lib/dictionaries";
+import type { Dict } from "@/lib/dictionaries";
 import { COUNTRIES, TYPE_LABELS, joinDims, splitDims, type ProductData, type ProductType } from "@/lib/productData";
 import type { Variant } from "@/lib/export";
 
@@ -85,7 +85,7 @@ export default function ProductDataPanel({
         </select>
       </div>
       <div className="flex flex-col sm:flex-row">
-        <nav className="flex sm:flex-col overflow-x-auto sm:w-44 shrink-0 border-b sm:border-b-0 sm:border-r border-stone-200 bg-stone-50">
+        <nav className="flex flex-wrap sm:flex-col sm:flex-nowrap sm:w-44 shrink-0 border-b sm:border-b-0 sm:border-r border-stone-200 bg-stone-50">
           {visible.map((t) => (
             <button key={t.id} type="button" onClick={() => setTab(t.id)}
               className={`flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm whitespace-nowrap text-left border-b-2 sm:border-b-0 sm:border-l-2 ${cur === t.id ? "border-stone-900 bg-white font-medium" : "border-transparent text-sky-800"}`}>
@@ -113,14 +113,11 @@ export default function ProductDataPanel({
                   <Input type="date" value={pd.saleTo || ""} onChange={(e) => up({ saleTo: e.target.value })} />
                 </div>
               </div>
-              <div className={row}>
-                <Label className={lbl}>Koszt zakupu (zł)</Label>
-                <Input className={hl("purchaseCost")} inputMode="decimal" value={fields.purchaseCost} onChange={(e) => setField("purchaseCost", e.target.value)} />
-              </div>
               <div className="empty:hidden">
                 <PriceHint settings={settings} category={category} attrs={attrs} cost={fields.purchaseCost} price={fields.suggestedPrice}
                   onUse={(v) => setField("suggestedPrice", v)} />
               </div>
+              <p className="text-[11px] text-stone-500">Koszt zakupu jest w „Dane wewnętrzne” – nie idzie do sklepu.</p>
             </>
           )}
 
@@ -203,21 +200,21 @@ export default function ProductDataPanel({
                   {(dicts.find((d) => d.field === "shippingClass")?.values || []).map((v) => <option key={v} value={v} />)}
                 </datalist>
               </div>
-              <p className="text-sm font-medium pt-1">Dane celne</p>
+              <p className="text-sm font-medium pt-1">Dane celne <span className="text-xs font-normal text-stone-500">– AI uzupełnia je przy „Napisz opisy AI”</span></p>
               <div className={row}>
                 <Label className={lbl}>Kod towarowy (HS/CN)</Label>
-                <Input inputMode="numeric" value={pd.hsCode || ""} onChange={(e) => up({ hsCode: e.target.value })} placeholder="np. 71171900" />
+                <Input className={hl("hsCode")} inputMode="numeric" value={pd.hsCode || ""} onChange={(e) => up({ hsCode: e.target.value })} placeholder="np. 71171900" />
               </div>
               <div className={row}>
                 <Label className={lbl}>Kraj pochodzenia</Label>
-                <select className={sel} value={pd.customsCountry || ""} onChange={(e) => up({ customsCountry: e.target.value })}>
+                <select className={`${sel} ${hl("customsCountry")}`} value={pd.customsCountry || ""} onChange={(e) => up({ customsCountry: e.target.value })}>
                   <option value="">Wybierz kraj (puste = z pola Pochodzenie)</option>
                   {COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}
                 </select>
               </div>
               <div className={row}>
                 <Label className={lbl}>Opis celny</Label>
-                <Input value={pd.customsDescription || ""} onChange={(e) => up({ customsDescription: e.target.value })} placeholder="np. handmade beaded bracelet" />
+                <Input className={hl("customsDescription")} value={pd.customsDescription || ""} onChange={(e) => up({ customsDescription: e.target.value })} placeholder="np. handmade beaded bracelet" />
               </div>
             </>
           )}
@@ -245,9 +242,7 @@ export default function ProductDataPanel({
           {cur === "atrybuty" && (
             <>
               {!category && <p className="text-xs text-stone-500">Wybierz kategorię, żeby zobaczyć jej atrybuty.</p>}
-              {category && !attributesFor(dicts, category).length && (
-                <p className="text-xs text-stone-500">Ta kategoria nie ma przypisanych atrybutów. Przypisz je w Ustawienia → Słowniki → Atrybuty kategorii.</p>
-              )}
+              {category && <p className="text-[11px] text-stone-500">Widać atrybuty przypisane do tej kategorii. Inny wybierz z listy „Dodaj atrybut globalny” – możesz go od razu przypisać do kategorii, żeby następnym razem był na liście.</p>}
               {isVar && <p className="text-xs text-stone-500">Zaznacz „do wariantów” przy atrybutach, z których klient wybiera (np. Wzór, Odcień), i ich wartości. Potem zakładka Warianty → Wygeneruj warianty.</p>}
               <AttributeFields dicts={dicts} category={category} value={attrs} onChange={setAttrs} highlight={highlight}
                 variantNames={isVar ? variantNames : undefined} onToggleVariant={isVar ? toggleVariant : undefined} />

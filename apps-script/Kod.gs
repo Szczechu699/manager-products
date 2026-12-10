@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.11.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.11.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -366,6 +366,15 @@ var AKCJE = {
       ? zapiszPlik_(folder, p.productId + "_VOICE" + rozszerzenie_(d.voiceNote.contentType, "m4a"), d.voiceNote).getId()
       : "";
 
+    // Zdjęcia wariantów wybrane przy dodawaniu: "#n" = n-te przesłane zdjęcie
+    if ((p.variants || []).some(function (v) { return /^#\d+$/.test(v.photo || ""); })) {
+      var zWar = p.variants.map(function (v) {
+        var m2 = /^#(\d+)$/.exec(v.photo || "");
+        return m2 ? Object.assign({}, v, { photo: zdjecia[+m2[1]] || "" }) : v;
+      });
+      zmien_("PRODUKTY", p.id, { variants: zWar });
+      p.variants = zWar;
+    }
     var doAI = !!(glos || zdjecia.length || p.name || p.descriptionRaw);
     var braki = brakujacePola_(p);
     zmien_("PRODUKTY", p.id, {
@@ -583,7 +592,17 @@ var AKCJE = {
     if (d.draft) p = Object.assign(p, d.draft); // niezapisane zmiany z formularza
     var op = generujOpisy_(p, AKCJE["settings.get"]({}, null));
     var zm = { descriptionShop: op.shop || "", descriptionShort: op.short || "", descriptionFb: op.fb || "", descriptionIg: op.ig || "", updatedAt: new Date().toISOString() };
-    if (!d.preview) zmien_("PRODUKTY", p.id, Object.assign({ aiError: "" }, zm));
+    // Dane celne z AI (kod HS, kraj, opis) – formularz wpisuje je do Dane produktu → Wysyłka
+    var c = op.customs || {};
+    var celne = { hsCode: String(c.hsCode || "").replace(/\D/g, "").slice(0, 10), customsCountry: /^[A-Za-z]{2}$/.test(String(c.country || "")) ? String(c.country).toUpperCase() : "",
+      customsDescription: String(c.description || "").slice(0, 200) };
+    if (!d.preview) {
+      upewnijKolumne_("PRODUKTY", "productData");
+      var pd = Object.assign({}, p.productData || {});
+      Object.keys(celne).forEach(function (k) { if (celne[k]) pd[k] = celne[k]; });
+      zmien_("PRODUKTY", p.id, Object.assign({ aiError: "", productData: pd }, zm));
+    }
+    zm.customs = celne;
     loguj_(u, "AI napisało opisy", "PRODUKTY", p.id, "");
     return zm;
   },
@@ -601,6 +620,24 @@ var AKCJE = {
     var wynik = zrobZdjeciaProduktu_(p, zrodlo, d.style, true);
     loguj_(u, "packshot " + wynik.styl, "PRODUKTY", p.id, zrodlo + (wynik.analiza ? " · " + JSON.stringify(wynik.analiza) : ""));
     return { packshotId: wynik.packshotId, detailId: wynik.detailId, style: wynik.styl, analysis: wynik.analiza, warning: wynik.ostrzezenie };
+  },
+
+  /**
+   * Packshot zdjęcia wariantu (ten sam styl co główny), zapis jako <Symbol>_WARIANT_<czas>.jpg w folderze produktu.
+   * Nie zmienia głównego packshotu – zwraca id pliku, który formularz ustawia jako zdjęcie wariantu. d = { id, photoId, style? }
+   */
+  "products.variantPackshot": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    if (!d.photoId) throw new Error("Wybierz zdjęcie wariantu");
+    var blob = DriveApp.getFileById(d.photoId).getBlob();
+    var analiza = analizaZdjecia_(blob, p, "");
+    var wynik = packshot_(blob, p.category, d.style, analiza);
+    var folder = p.driveFolderId ? DriveApp.getFolderById(p.driveFolderId) : folderDlaProduktu_(p);
+    var plik = folder.createFile(wynik.blob.setName(p.productId + "_WARIANT_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "yyMMdd-HHmmss") + wynik.rozszerzenie));
+    try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
+    loguj_(u, "packshot wariantu " + wynik.styl, "PRODUKTY", p.id, d.photoId);
+    return { fileId: plik.getId(), style: wynik.styl };
   },
 
   /** Zbliżenie na cechę z wybranego zdjęcia: kadr z oryginału, nic nie jest generowane. d.focus = co pokazać (po polsku). */
@@ -1166,7 +1203,8 @@ var AKCJE = {
   /**
    * Mapowanie kategoria → atrybuty (Ustawienia → Słowniki → Atrybuty kategorii).
    * d = { category: "Rapé > Akcesoria do rapé > Kuripe", names: ["Wzór", "Odcień bambusa"] }
-   * Zaznaczone atrybuty dostają tę kategorię, odznaczone ją tracą. Atrybuty „dla wszystkich kategorii” zostają bez zmian.
+   * Zaznaczone atrybuty dostają tę kategorię, odznaczone ją tracą. Atrybut sklepu bez kategorii = nieprzypisany
+   * (przy produkcie dostępny tylko z listy „Dodaj atrybut globalny”). Atrybut wewnętrzny bez kategorii = dla wszystkich.
    */
   "dict.mapCategory": function (d, u) {
     wymagajAdmina_(u);
@@ -1179,8 +1217,14 @@ var AKCJE = {
       czytaj_("ATRYBUTY").forEach(function (r) {
         if (!r.nazwa || ["atrybut", "wewnetrzny"].indexOf(r.rodzaj || "atrybut") < 0) return;
         var lista = String(r.kategorie || "").split(",").map(function (x) { return x.trim(); }).filter(String);
+        if (!lista.length && (r.rodzaj || "atrybut") === "atrybut") {
+          if (!chce[r.nazwa]) return;
+          zmienPo_("ATRYBUTY", "nazwa", r.nazwa, { kategorie: kat });
+          n++;
+          return;
+        }
         if (!lista.length) {
-          if (chce[r.nazwa]) return; // i tak jest dla wszystkich kategorii
+          if (chce[r.nazwa]) return; // wewnętrzny – i tak jest dla wszystkich kategorii
           // Atrybut „dla wszystkich” odznaczony tutaj → wszystkie kategorie poza tą (i jej podkategoriami oraz rodzicami)
           lista = kategorie_().filter(function (c) {
             return c !== kat && c.indexOf(kat + " > ") !== 0 && kat.indexOf(c + " > ") !== 0;
@@ -1199,6 +1243,21 @@ var AKCJE = {
       DEFS_CACHE_ = null;
       loguj_(u, "atrybuty kategorii", "ATRYBUTY", "", kat + ": " + Object.keys(chce).join(", ") + " (zmienione: " + n + ")");
       return { ok: true, changed: n };
+    });
+  },
+
+  /** Przypisanie jednego atrybutu do kategorii z formularza produktu („przypisz do tej kategorii”). d = { category, name } */
+  "dict.assignCategory": function (d, u) {
+    var kat = String(d.category || "").trim(), nazwa = String(d.name || "").trim();
+    if (!kat || !nazwa) throw new Error("Wybierz kategorię i atrybut");
+    return zablokuj_(function () {
+      var r = czytaj_("ATRYBUTY").filter(function (x) { return x.nazwa === nazwa; })[0];
+      if (!r) throw new Error("Nie ma atrybutu „" + nazwa + "”");
+      var lista = String(r.kategorie || "").split(",").map(function (x) { return x.trim(); }).filter(String);
+      if (lista.indexOf(kat) < 0) { lista.push(kat); zmienPo_("ATRYBUTY", "nazwa", nazwa, { kategorie: lista.join(", ") }); }
+      DEFS_CACHE_ = null;
+      loguj_(u, "przypisano atrybut", "ATRYBUTY", "", nazwa + " → " + kat);
+      return { ok: true, categories: lista };
     });
   },
 
@@ -2247,6 +2306,14 @@ function przetworzProdukt_(id, kto) {
     try {
       var op = generujOpisy_(nowy, ust);
       zm.descriptionShop = op.shop || ""; zm.descriptionShort = op.short || ""; zm.descriptionFb = op.fb || ""; zm.descriptionIg = op.ig || "";
+      // Dane celne z AI tylko tam, gdzie puste (ręcznie wpisane zostają)
+      var cel = op.customs || {}, pdA = Object.assign({}, p.productData || {});
+      var hs = String(cel.hsCode || "").replace(/\D/g, "").slice(0, 10);
+      if (hs && !pdA.hsCode) pdA.hsCode = hs;
+      if (/^[A-Za-z]{2}$/.test(String(cel.country || "")) && !pdA.customsCountry) pdA.customsCountry = String(cel.country).toUpperCase();
+      if (cel.description && !pdA.customsDescription) pdA.customsDescription = String(cel.description).slice(0, 200);
+      upewnijKolumne_("PRODUKTY", "productData");
+      zm.productData = pdA;
     } catch (e) { bledy.push("opisy: " + e.message); }
   }
 
@@ -2308,11 +2375,12 @@ function synchronizujZdjecia_(p) {
   var raw = (p.rawPhotos || []).filter(function (id) { znane[id] = 1; return istnieje(id); });
   var life = p.detailPhotos ? p.detailPhotos.filter(function (id) { znane[id] = 1; return istnieje(id); }) : null;
   var pack = p.packshotId; if (pack) znane[pack] = 1;
+  (p.variants || []).forEach(function (v) { if (v && v.photo) znane[v.photo] = 1; }); // zdjęcia wariantów nie trafiają do zdjęć produktu
   if (pack && !istnieje(pack)) pack = "";
   Object.keys(wFolderze).sort(function (a, b) { return wFolderze[a].localeCompare(wFolderze[b]); }).forEach(function (id) {
     if (znane[id]) return;
     var n = wFolderze[id];
-    if (/_PACKSHOT_TEST/i.test(n)) return;
+    if (/_PACKSHOT_TEST/i.test(n) || /_WARIANT/i.test(n)) return;
     if (/_PACKSHOT/i.test(n)) { if (!pack) pack = id; return; }
     if (/_DETAL/i.test(n)) { if (life) life.push(id); return; }
     raw.push(id); nowe.push(n);
@@ -2407,6 +2475,9 @@ function generujOpisy_(p, ust) {
     JSON.stringify({ nazwa: p.name, kategoria: p.category, pochodzenie: p.origin, materiał: p.material,
       wymiary: p.productDimensions || "", waga: p.weight, opisRęczny: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {} }) +
     "\n\nZwróć wyłącznie JSON: {" +
+    "\"customs\": dane celne do wysyłki poza UE: {\"hsCode\": kod taryfy celnej HS/CN, 6–8 cyfr, najlepiej pasujący do produktu, " +
+    "\"country\": dwuliterowy kod ISO kraju pochodzenia (z pola pochodzenie lub atrybutów, pusty gdy nieznany), " +
+    "\"description\": krótki opis celny po angielsku, 3–8 słów, np. \"handmade glass bead bracelet\"}, " +
     "\"shop\": opis do sklepu 120–200 słów w HTML (akapity <p>, opcjonalnie lista <ul><li> z cechami: materiał, wymiary, pochodzenie), pod SEO, " +
     "\"short\": krótki opis do WooCommerce, 1–2 zdania, bez HTML, " +
     "\"fb\": post na Facebook 50–80 słów z wezwaniem do działania, \"ig\": post na Instagram 30–50 słów z hashtagami}.";

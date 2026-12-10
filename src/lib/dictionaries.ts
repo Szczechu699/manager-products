@@ -37,3 +37,20 @@ export function productAttributes(p: any, dicts: Dict[] | undefined): Record<str
 
 /** Nazwy atrybutów wewnętrznych (np. kolory dominujące) – nie idą do eksportu sklepu. */
 export const internalNames = (dicts: Dict[] | undefined) => new Set((dicts || []).filter((d) => d.kind === "wewnetrzny").map((d) => d.name));
+
+/** Atrybut przypisany do kategorii (dokładnie albo przez kategorię nadrzędną). Puste kategorie = nieprzypisany. */
+export const assignedTo = (d: Dict, category: string) =>
+  !!category && d.categories.some((c) => category === c || category.startsWith(c + " > "));
+
+/**
+ * Atrybuty sklepu w „Dane produktu → Atrybuty”: tylko przypisane do kategorii (Ustawienia → Słowniki → Atrybuty kategorii),
+ * te, które produkt już ma wypełnione, i dodane ręcznie z listy (extra).
+ */
+export function shopAttributesFor(dicts: Dict[] | undefined, category: string, value: Record<string, string>, extra: string[] = []): Dict[] {
+  return (dicts || []).filter((d) => d.kind === "atrybut" && (assignedTo(d, category) || String(value[d.name] || "").trim() || extra.includes(d.name)));
+}
+
+/** Atrybuty wewnętrzne (np. kolory dominujące) – puste kategorie = dla wszystkich. */
+export function internalAttributesFor(dicts: Dict[] | undefined, category: string): Dict[] {
+  return (dicts || []).filter((d) => d.kind === "wewnetrzny" && (!d.categories.length || assignedTo(d, category)));
+}
