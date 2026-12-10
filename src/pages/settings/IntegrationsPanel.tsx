@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { trpc } from "@/providers/trpc";
+import { queryClient, trpc } from "@/providers/trpc";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface Field { key: string; label: string; secret?: boolean; hint?: string; multiline?: boolean }
@@ -40,12 +40,21 @@ const SERVICES: Service[] = [
     ],
   },
   {
-    id: "woo", name: "WooCommerce – odczyt słowników", what: "Pobiera ze sklepu kategorie i atrybuty (Ustawienia → Słowniki → Sprawdź sklep). Tylko odczyt. Bez klucza działa publiczne Store API; klucz REST z uprawnieniem Read widzi też puste kategorie.",
+    id: "woo", name: "WooCommerce – kategorie i atrybuty", what: "Pobiera ze sklepu kategorie i atrybuty (przycisk „Aktualizuj ze sklepu” w Kategoriach i w Słownikach). Do odczytu wystarczy klucz Read, a do wysyłania i zmian nazw potrzebny jest Read/Write. Produktów aplikacja w sklepie nie zmienia.",
     keyUrl: "https://oneriver.pl/wp-admin/admin.php?page=wc-settings&tab=advanced&section=keys",
     fields: [
       { key: "WOO_URL", label: "Adres sklepu", hint: "domyślnie https://oneriver.pl" },
       { key: "WOO_KEY", label: "Consumer key (ck_…), uprawnienie Read", secret: true },
       { key: "WOO_SECRET", label: "Consumer secret (cs_…)", secret: true },
+      { key: "WOO_ZAPIS", label: "Przenoś zmiany nazw do sklepu", hint: "tak (domyślnie) = zmiana nazwy kategorii, atrybutu albo wartości w aplikacji zmienia ją też w sklepie (klucz Odczyt/Zapis); nie = tylko w aplikacji" },
+    ],
+  },
+  {
+    id: "woo-stany", name: "Stany – sklep (OFI) i Magazyn (INCO), tylko odczyt", what: "OFI: osobny klucz WooCommerce z uprawnieniem Odczyt, a skrypt pobiera SKU i stany (z wariantami) do karty STANY_WOO. INCO: skrypt czyta Stan_Lacznie, rezerwacje i lokalizację z karty ST_INCO arkusza Magazyn do karty STANY_INCO. Wszystko dzieje się w tle, aplikacja czyta gotowe karty, więc nie zwalnia. Nic nie jest zapisywane w sklepie ani w Magazynie.",
+    keyUrl: "https://oneriver.pl/wp-admin/admin.php?page=wc-settings&tab=advanced&section=keys",
+    fields: [
+      { key: "WOO_STANY_KEY", label: "Consumer key (ck_…), uprawnienie Odczyt", secret: true },
+      { key: "WOO_STANY_SECRET", label: "Consumer secret (cs_…)", secret: true },
     ],
   },
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder. Zdjęcia usunięte albo dodane w folderze na Dysku aplikacja zauważa przy otwarciu produktu i co 15 minut.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
@@ -120,6 +129,46 @@ function ReorganizeButton() {
   );
 }
 
+function StockSyncPanel() {
+  const { data, refetch } = trpc.woo.stockState.useQuery();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const run = async (input: any) => {
+    setBusy(true); setMsg("");
+    try {
+      const r: any = await api("woo.syncStock", input);
+      setMsg(r.schedule ? "Zapisano harmonogram." : [
+        r.woo ? `Sklep (OFI): ${r.woo.products} produktów (${r.woo.seconds} s)` : r.wooError ? `Sklep: ${r.wooError}` : "",
+        r.inco ? `Magazyn (INCO): ${r.inco.products} pozycji` : r.incoError ? `Magazyn: ${r.incoError}` : "",
+      ].filter(Boolean).join(" · "));
+      await refetch();
+      await queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("products") });
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  };
+  if (!data) return null;
+  return (
+    <div className="text-sm space-y-2 border-t border-stone-100 pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-stone-500">Pobieraj w tle:</span>
+        <select className="h-8 rounded border border-stone-200 bg-white px-2" value={data.schedule} disabled={busy}
+          onChange={(e) => run({ schedule: e.target.value })}>
+          <option value="nie">wyłączone</option>
+          <option value="1">co godzinę</option>
+          <option value="6">co 6 godzin</option>
+          <option value="24">raz dziennie (rano)</option>
+        </select>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => run({})}>
+          {busy ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null} Pobierz teraz
+        </Button>
+      </div>
+      <p className="text-xs text-stone-500">
+        Sklep: {data.last ? new Date(data.last).toLocaleString("pl-PL") : "jeszcze nie"}{!data.key ? " (brak klucza)" : ""} · Magazyn INCO: {data.inco ? new Date(data.inco).toLocaleString("pl-PL") : "jeszcze nie"}{data.schedule !== "nie" && !data.trigger ? " · wyzwalacz nie działa – wybierz harmonogram jeszcze raz" : ""}
+      </p>
+      {msg && <p className="text-xs text-stone-700">{msg}</p>}
+    </div>
+  );
+}
+
 export default function IntegrationsPanel() {
   const { data, error } = trpc.integrations.state.useQuery();
   const [tests, setTests] = useState<Record<string, { ok: boolean; msg: string } | "busy">>({});
@@ -170,6 +219,7 @@ export default function IntegrationsPanel() {
               </div>
               {s.fields.map((f) => <FieldRow key={f.key} f={f} current={data.values?.[f.key] || ""} def={data.defaults?.[f.key]} />)}
               {s.id === "drive" && <ReorganizeButton />}
+              {s.id === "woo-stany" && <StockSyncPanel />}
               <div className="flex flex-wrap gap-3 text-xs">
                 {link && <a className="underline text-stone-600 inline-flex items-center gap-1" href={link} target="_blank" rel="noreferrer">{s.linkLabel} <ExternalLink className="w-3 h-3" /></a>}
                 {s.keyUrl && <a className="underline text-stone-600 inline-flex items-center gap-1" href={s.keyUrl} target="_blank" rel="noreferrer">Gdzie wziąć klucz <ExternalLink className="w-3 h-3" /></a>}

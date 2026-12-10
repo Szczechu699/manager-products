@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { trpc } from "@/providers/trpc";
+import WooSyncPanel from "@/components/WooSyncPanel";
 
 interface Row { key: number; sciezka: string; aktywna: boolean; orig?: string }
 let nextKey = 1;
@@ -82,7 +83,7 @@ export default function CategoriesEditor({ admin }: { admin: boolean }) {
     setDirty(false);
     const fo = res.folders || {};
     setMsg(`Zapisano ${res.saved} kategorii${res.productsMoved ? `, zmieniono kategorię w ${res.productsMoved} produktach` : ""}` +
-      `${fo.created ? `, nowe foldery: ${fo.created}` : ""}${fo.deleted ? `, foldery w koszu: ${fo.deleted}` : ""}${fo.uncategorized ? `, produktów bez kategorii: ${fo.uncategorized}` : ""}.`);
+      `${fo.created ? `, nowe foldery: ${fo.created}` : ""}${fo.deleted ? `, foldery w koszu: ${fo.deleted}` : ""}${fo.uncategorized ? `, produktów bez kategorii: ${fo.uncategorized}` : ""}.` + (res.shop ? ` ${res.shop}` : ""));
     refetch();
   };
 
@@ -90,6 +91,7 @@ export default function CategoriesEditor({ admin }: { admin: boolean }) {
 
   return (
     <div className="space-y-3">
+      {admin && <WooSyncPanel />}
       <p className="text-sm text-stone-600">
         Drzewo kategorii jak w WordPressie – to samo drzewo folderów jest na Dysku w „Katalog produktów”. Zmień nazwę wprost w polu:
         po zapisaniu zmienią się produkty i foldery. Nowa kategoria = nowy folder, usunięta = folder do kosza. Oko tylko ukrywa kategorię w listach wyboru.

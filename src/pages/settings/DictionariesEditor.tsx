@@ -80,7 +80,7 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
     });
     setDirty(false);
     setSel(e.name.trim());
-    setMsg(`Zapisano ${res.saved} wartości${res.productsUpdated ? `, poprawiono ${res.productsUpdated} produktów` : ""}.`);
+    setMsg(`Zapisano ${res.saved} wartości${res.productsUpdated ? `, poprawiono ${res.productsUpdated} produktów` : ""}.` + (res.shop ? ` ${res.shop}` : ""));
     refetch();
   };
 

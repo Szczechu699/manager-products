@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.8.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.10.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -40,7 +40,7 @@ var WLASCIWOSCI_Z_APLIKACJI = {
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_EKSTRAKCJA: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
   PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
-  PHOTOROOM_ANALIZA: {}, WOO_URL: {}, WOO_KEY: { tajny: true }, WOO_SECRET: { tajny: true },
+  PHOTOROOM_ANALIZA: {}, WOO_URL: {}, WOO_KEY: { tajny: true }, WOO_SECRET: { tajny: true }, WOO_ZAPIS: {}, WOO_STANY_KEY: { tajny: true }, WOO_STANY_SECRET: { tajny: true }, WOO_STANY_CO: {},
 };
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
@@ -266,6 +266,7 @@ var AKCJE = {
 
   // ─── Produkty ───
   "products.list": function (d) {
+    var st = stanyWoo_(), si = stanyInco_();
     var dostawy = {};
     czytaj_("DOSTAWY").forEach(function (s) { dostawy[s.id] = s; });
     return czytaj_("PRODUKTY")
@@ -276,13 +277,34 @@ var AKCJE = {
         if (d.missingField && (p.reviewFields || []).indexOf(d.missingField) < 0) return false;
         return true;
       })
-      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; return p; })
+      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || null; return p; })
       .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+  },
+
+  /** Stany ze sklepu: ręczne pobranie teraz (to samo robi wyzwalacz w tle). d.schedule: "1" | "6" | "24" | "nie" – co ile godzin. */
+  "woo.syncStock": function (d, u) {
+    wymagajAdmina_(u);
+    if (d.schedule) {
+      PropertiesService.getScriptProperties().setProperty("WOO_STANY_CO", String(d.schedule));
+      ustawWyzwalaczStanow_();
+      if (!d.now) return { ok: true, schedule: String(d.schedule) };
+    }
+    return pobierzStany();
+  },
+
+  "woo.stockState": function () {
+    return { last: PropertiesService.getScriptProperties().getProperty("WOO_STANY_OSTATNIO") || "",
+      schedule: wlasciwosc_("WOO_STANY_CO") || "nie",
+      key: !!(wlasciwosc_("WOO_STANY_KEY") && wlasciwosc_("WOO_STANY_SECRET")),
+      inco: PropertiesService.getScriptProperties().getProperty("INCO_STANY_OSTATNIO") || "",
+      trigger: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "pobierzStany"; }) };
   },
 
   "products.get": function (d) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
+    p.woo = stanyWoo_()[String(p.productId)] || null;
+    p.inco = stanyInco_()[String(p.productId)] || null;
     try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ }
     p.shipment = znajdz_("DOSTAWY", p.shipmentId);
     return p;
@@ -952,8 +974,9 @@ var AKCJE = {
       var dysk = { created: 0, deleted: 0, uncategorized: 0 };
       try { dysk = synchronizujFolderyKategorii_(stare, items.map(function (i) { return i.sciezka; }), renames); }
       catch (e) { loguj_(u, "BLAD foldery kategorii", "KATEGORIE", "", String(e.message || e)); }
-      loguj_(u, "zapisano kategorie", "KATEGORIE", "", items.length + " kategorii, przeniesiono produktów: " + n + ", Dysk: " + JSON.stringify(dysk));
-      return { saved: items.length, productsMoved: n, folders: dysk };
+      var sklep = renames.length ? wooPrzemianuj_("kategorie", renames) : "";
+      loguj_(u, "zapisano kategorie", "KATEGORIE", "", items.length + " kategorii, przeniesiono produktów: " + n + ", Dysk: " + JSON.stringify(dysk) + (sklep ? " · " + sklep : ""));
+      return { saved: items.length, productsMoved: n, folders: dysk, shop: sklep };
     });
   },
 
@@ -996,8 +1019,12 @@ var AKCJE = {
 
       DEFS_CACHE_ = null;
       var n = przemianujWProduktach_(stara || nazwa, nazwa, def.pole, d.renames || []);
-      loguj_(u, "zapisano słownik", "ATRYBUTY", "", nazwa + ": " + items.length + " wartości, zmienione produkty: " + n);
-      return { saved: items.length, productsUpdated: n };
+      var sklep = "";
+      var zmianyNazw = (d.renames || []).filter(function (r) { return r && r.from && r.to && r.from !== r.to; });
+      if (def.rodzaj === "atrybut" && ((stara && stara !== nazwa) || zmianyNazw.length))
+        sklep = wooPrzemianuj_("atrybut", { oldName: stara || nazwa, name: nazwa, renames: zmianyNazw });
+      loguj_(u, "zapisano słownik", "ATRYBUTY", "", nazwa + ": " + items.length + " wartości, zmienione produkty: " + n + (sklep ? " · " + sklep : ""));
+      return { saved: items.length, productsUpdated: n, shop: sklep };
     });
   },
 
@@ -1046,6 +1073,57 @@ var AKCJE = {
     });
     loguj_(u, "pobrano słowniki z WooCommerce", "ATRYBUTY", "", noweKat.length + " kategorii, " + atrybuty.length + " atrybutów");
     wynik.applied = true;
+    return wynik;
+  },
+
+  /**
+   * Wysyłka słowników z aplikacji do sklepu: brakujące kategorie, atrybuty globalne i ich wartości.
+   * Tylko dodaje – niczego w sklepie nie usuwa. d.apply = false → podgląd.
+   */
+  "woo.pushDicts": function (d, u) {
+    wymagajAdmina_(u);
+    var kat = wooKategorie_();
+    var app = AKCJE["dict.get"]();
+    var noweKat = app.categories.filter(function (k) { return k.aktywna && !kat[k.sciezka.toLowerCase()]; })
+      .map(function (k) { return k.sciezka; })
+      .sort(function (a, b) { return a.split(" > ").length - b.split(" > ").length || a.localeCompare(b, "pl"); });
+    var glob = wooAtrybuty_();
+    var atrybuty = [];
+    app.dictionaries.filter(function (s) { return s.kind === "atrybut" && s.active; }).forEach(function (s) {
+      var wartosci = s.items.filter(function (i) { return i.aktywna; }).map(function (i) { return i.wartosc; });
+      var g = glob[s.name.toLowerCase()];
+      var ma = {};
+      if (g) wooWszystkie_("/products/attributes/" + g.id + "/terms").forEach(function (t) { ma[wooTekst_(t.name).toLowerCase()] = true; });
+      var brak = wartosci.filter(function (v) { return !ma[v.toLowerCase()]; });
+      if (!g || brak.length) atrybuty.push({ name: s.name, exists: !!g, id: g ? g.id : 0, newValues: brak });
+    });
+    var wynik = { newCategories: noweKat, attributes: atrybuty.map(function (a) { return { name: a.name, exists: a.exists, newValues: a.newValues }; }), applied: false };
+    if (!d.apply) return wynik;
+
+    var bledy = [];
+    noweKat.forEach(function (sc) {
+      try {
+        var cz = sc.split(" > ");
+        var rodzic = cz.slice(0, -1).join(" > ");
+        var rk = rodzic ? kat[rodzic.toLowerCase()] : null;
+        if (rodzic && !rk) throw new Error("brak kategorii nadrzędnej " + rodzic);
+        var nowa = wooZadanie_("post", "/products/categories", { name: cz[cz.length - 1], parent: rk ? rk.id : 0 });
+        kat[sc.toLowerCase()] = { id: nowa.id, path: sc };
+      } catch (e) { bledy.push(sc + ": " + e.message); }
+    });
+    atrybuty.forEach(function (a) {
+      try {
+        var id = a.id;
+        if (!id) id = wooZadanie_("post", "/products/attributes", { name: a.name, type: "select", order_by: "menu_order", has_archives: false }).id;
+        a.newValues.forEach(function (v) {
+          try { wooZadanie_("post", "/products/attributes/" + id + "/terms", { name: v }); }
+          catch (e) { bledy.push(a.name + " / " + v + ": " + e.message); }
+        });
+      } catch (e) { bledy.push(a.name + ": " + e.message); }
+    });
+    loguj_(u, "wysłano słowniki do WooCommerce", "ATRYBUTY", "", noweKat.length + " kategorii, " + atrybuty.length + " atrybutów" + (bledy.length ? ", błędy: " + bledy.length : ""));
+    wynik.applied = true;
+    wynik.errors = bledy;
     return wynik;
   },
 
@@ -1133,6 +1211,15 @@ var TESTY_ = {
     var t = llm_("Odpowiedz jednym słowem: OK", 10);
     var t2 = llm_("Odpowiedz jednym słowem: OK", 10, modelEkstrakcji_());
     return "Claude odpowiada – opisy: " + modelTekstu_() + " (" + t.trim().slice(0, 20) + "), rozkład na pola: " + modelEkstrakcji_() + " (" + t2.trim().slice(0, 20) + ").";
+  },
+  "woo-stany": function () {
+    var k = wlasciwosc_("WOO_STANY_KEY"), s = wlasciwosc_("WOO_STANY_SECRET");
+    if (!k || !s) throw new Error("Brak klucza do stanów");
+    var baza = String(wlasciwosc_("WOO_URL") || "https://oneriver.pl").replace(/\/+$/, "");
+    var r = UrlFetchApp.fetch(baza + "/wp-json/wc/v3/products?per_page=1&_fields=id,sku,stock_quantity",
+      { headers: { Authorization: "Basic " + Utilities.base64Encode(k + ":" + s) }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error("WooCommerce " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
+    return "Klucz do stanów działa. W sklepie jest " + (r.getHeaders()["X-WP-Total"] || r.getHeaders()["x-wp-total"] || "?") + " produktów.";
   },
   woo: function () {
     var s = pobierzSlownikiWoo_();
@@ -1282,6 +1369,235 @@ function slowniki_() {
   }).sort(function (a, b) { return a.order - b.order; });
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Stany ze sklepu (tylko odczyt, osobny klucz Read). Pobiera wyzwalacz w tle – aplikacja czyta gotową kartę.
+// ═══════════════════════════════════════════════════════════════════════════
+var KOLUMNY_STANOW = ["sku", "wooId", "nazwa", "typ", "status", "stan", "dostepnosc", "warianty", "pobrano"];
+
+/**
+ * Wyzwalacz i przycisk „Pobierz teraz”: stany OFI ze sklepu (gdy jest klucz) i stany INCO z arkusza Magazyn (ST_INCO).
+ * Oba źródła tylko czytane. Błąd jednego nie blokuje drugiego.
+ */
+function pobierzStany() {
+  var w = {};
+  if (wlasciwosc_("WOO_STANY_KEY")) { try { w.woo = pobierzStanyWoo(); } catch (e) { w.wooError = e.message; } }
+  try { w.inco = pobierzStanyInco_(); } catch (e) { w.incoError = e.message; }
+  if (w.wooError && !w.inco) throw new Error(w.wooError);
+  return w;
+}
+
+var KOLUMNY_INCO = ["sku", "nazwa", "stan", "rezerwacja", "lokalizacja", "pobrano"];
+
+/** INCO: Symbol, Stan_Lacznie, Rezerwacja_Lacznie, Lokalizacja z karty ST_INCO arkusza Magazyn (nagłówek w 4. wierszu). */
+function pobierzStanyInco_() {
+  var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+  if (!id) throw new Error("Brak arkusza Magazyn");
+  var sh = SpreadsheetApp.openById(id).getSheetByName("ST_INCO");
+  if (!sh) throw new Error("Brak karty ST_INCO w arkuszu Magazyn");
+  var w = sh.getDataRange().getValues();
+  var r = 0;
+  while (r < Math.min(w.length, 10) && w[r][0] !== "Symbol") r++;
+  if (r >= w.length || w[r][0] !== "Symbol") throw new Error("ST_INCO: nie znalazłem nagłówka Symbol");
+  var nag = w[r];
+  var k = { nazwa: nag.indexOf("Nazwa"), stan: nag.indexOf("Stan_Lacznie"), rez: nag.indexOf("Rezerwacja_Lacznie"), lok: nag.indexOf("Lokalizacja") };
+  if (k.stan < 0) throw new Error("ST_INCO: brak kolumny Stan_Lacznie");
+  var teraz = new Date().toISOString();
+  var wiersze = w.slice(r + 1).filter(function (x) { return x[0] !== "" && x[0] !== null; }).map(function (x) {
+    return [String(x[0]).trim(), k.nazwa >= 0 ? String(x[k.nazwa]) : "", String(x[k.stan]), k.rez >= 0 ? String(x[k.rez]) : "", k.lok >= 0 ? String(x[k.lok]) : "", teraz];
+  });
+  var ss = arkusz_();
+  var cel = ss.getSheetByName("STANY_INCO") || ss.insertSheet("STANY_INCO");
+  cel.clearContents();
+  cel.getRange(1, 1, 1, KOLUMNY_INCO.length).setValues([KOLUMNY_INCO]).setFontWeight("bold");
+  if (wiersze.length) cel.getRange(2, 1, wiersze.length, KOLUMNY_INCO.length).setNumberFormat("@").setValues(wiersze);
+  CacheService.getScriptCache().remove("stanyInco");
+  PropertiesService.getScriptProperties().setProperty("INCO_STANY_OSTATNIO", teraz);
+  return { products: wiersze.length, at: teraz };
+}
+
+/** { Symbol: { q, r, l } } – z karty STANY_INCO, w pamięci podręcznej na 10 minut. */
+function stanyInco_() {
+  var c = CacheService.getScriptCache();
+  var z = c.get("stanyInco");
+  if (z) try { return JSON.parse(z); } catch (e) { /* odczyt z karty */ }
+  var sh = arkusz_().getSheetByName("STANY_INCO");
+  var m = {};
+  if (!sh || sh.getLastRow() < 2) return m;
+  sh.getRange(2, 1, sh.getLastRow() - 1, KOLUMNY_INCO.length).getValues().forEach(function (w) {
+    if (!w[0]) return;
+    m[String(w[0])] = { q: w[2] === "" ? null : Number(w[2]), r: w[3] === "" ? null : Number(w[3]), l: String(w[4] || ""), at: String(w[5]) };
+  });
+  var json = JSON.stringify(m);
+  if (json.length < 95000) c.put("stanyInco", json, 600);
+  return m;
+}
+
+/** Wyzwalacz i przycisk: pobiera z WooCommerce SKU + stany (z wariantami) i zapisuje w karcie STANY_WOO. */
+function pobierzStanyWoo() {
+  var klucz = wlasciwosc_("WOO_STANY_KEY"), sekret = wlasciwosc_("WOO_STANY_SECRET");
+  if (!klucz || !sekret) throw new Error("Brak klucza do stanów (Ustawienia → Integracje → WooCommerce – stany)");
+  var baza = String(wlasciwosc_("WOO_URL") || "https://oneriver.pl").replace(/\/+$/, "");
+  var naglowki = { Authorization: "Basic " + Utilities.base64Encode(klucz + ":" + sekret) };
+  function get(sciezka) {
+    var r = UrlFetchApp.fetch(baza + "/wp-json/wc/v3" + sciezka, { method: "get", headers: naglowki, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error("WooCommerce " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
+    return JSON.parse(r.getContentText());
+  }
+  var t0 = Date.now();
+  var pola = "id,sku,name,type,status,stock_quantity,stock_status,manage_stock";
+  var produkty = [];
+  for (var strona = 1; strona <= 50; strona++) {
+    var lista = get("/products?status=any&per_page=100&page=" + strona + "&_fields=" + pola);
+    produkty = produkty.concat(lista);
+    if (lista.length < 100) break;
+  }
+  var teraz = new Date().toISOString();
+  var wiersze = produkty.filter(function (p) { return p.sku; }).map(function (p) {
+    var war = "";
+    if (p.type === "variable") {
+      try {
+        war = JSON.stringify(get("/products/" + p.id + "/variations?per_page=100&_fields=id,stock_quantity,stock_status,attributes").map(function (v) {
+          return { a: (v.attributes || []).map(function (x) { return x.option; }).join(" / "), q: v.stock_quantity, s: v.stock_status };
+        }));
+      } catch (e) { war = ""; }
+    }
+    return [String(p.sku), p.id, wooTekst_(p.name), p.type, p.status, p.stock_quantity === null ? "" : p.stock_quantity, p.stock_status, war, teraz];
+  });
+  var ss = arkusz_();
+  var sh = ss.getSheetByName("STANY_WOO") || ss.insertSheet("STANY_WOO");
+  sh.clearContents();
+  sh.getRange(1, 1, 1, KOLUMNY_STANOW.length).setValues([KOLUMNY_STANOW]).setFontWeight("bold");
+  if (wiersze.length) sh.getRange(2, 1, wiersze.length, KOLUMNY_STANOW.length).setNumberFormat("@").setValues(wiersze.map(function (w) { return w.map(String); }));
+  CacheService.getScriptCache().remove("stanyWoo");
+  PropertiesService.getScriptProperties().setProperty("WOO_STANY_OSTATNIO", teraz);
+  return { products: wiersze.length, seconds: Math.round((Date.now() - t0) / 100) / 10, at: teraz };
+}
+
+/** { Symbol/SKU: { id, q, s, st, v } } – z karty STANY_WOO, w pamięci podręcznej na 10 minut. */
+function stanyWoo_() {
+  var c = CacheService.getScriptCache();
+  var z = c.get("stanyWoo");
+  if (z) try { return JSON.parse(z); } catch (e) { /* odczyt z karty */ }
+  var sh = arkusz_().getSheetByName("STANY_WOO");
+  var m = {};
+  if (!sh || sh.getLastRow() < 2) return m;
+  sh.getRange(2, 1, sh.getLastRow() - 1, KOLUMNY_STANOW.length).getValues().forEach(function (w) {
+    if (!w[0]) return;
+    var v = null;
+    if (w[7]) try { v = JSON.parse(w[7]); } catch (e) { v = null; }
+    m[String(w[0])] = { id: Number(w[1]), q: w[5] === "" ? null : Number(w[5]), s: String(w[6]), st: String(w[4]), v: v, at: String(w[8]) };
+  });
+  var json = JSON.stringify(m);
+  if (json.length < 95000) c.put("stanyWoo", json, 600);
+  return m;
+}
+
+function ustawWyzwalaczStanow_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (["pobierzStany", "pobierzStanyWoo"].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
+  var co = parseInt(wlasciwosc_("WOO_STANY_CO"), 10);
+  if (!(co > 0)) return;
+  var b = ScriptApp.newTrigger("pobierzStany").timeBased();
+  if (co >= 24) b.everyDays(1).atHour(5).create(); // raz dziennie rano
+  else b.everyHours([1, 2, 4, 6, 8, 12].filter(function (h) { return h <= co; }).pop() || 1).create();
+}
+
+/** Zapytanie do REST API WooCommerce z kluczem (zapis wymaga uprawnienia Read/Write). */
+function wooZadanie_(metoda, sciezka, dane) {
+  var klucz = wlasciwosc_("WOO_KEY"), sekret = wlasciwosc_("WOO_SECRET");
+  if (!klucz || !sekret) throw new Error("Brak klucza WooCommerce (Ustawienia → Integracje → WooCommerce)");
+  var baza = String(wlasciwosc_("WOO_URL") || "https://oneriver.pl").replace(/\/+$/, "");
+  var opcje = { method: metoda, muteHttpExceptions: true, contentType: "application/json",
+    headers: { Authorization: "Basic " + Utilities.base64Encode(klucz + ":" + sekret) } };
+  if (dane) opcje.payload = JSON.stringify(dane);
+  var r = UrlFetchApp.fetch(baza + "/wp-json/wc/v3" + sciezka, opcje);
+  var kod = r.getResponseCode();
+  if ((kod === 401 || kod === 403) && metoda !== "get")
+    throw new Error("Klucz WooCommerce nie ma prawa zapisu – w WooCommerce → Ustawienia → Zaawansowane → REST API zmień uprawnienia klucza na Odczyt/Zapis");
+  if (kod < 200 || kod >= 300) throw new Error("WooCommerce " + kod + " (" + sciezka + "): " + r.getContentText().slice(0, 200));
+  return JSON.parse(r.getContentText());
+}
+
+function wooWszystkie_(sciezka) {
+  var out = [];
+  for (var strona = 1; strona <= 30; strona++) {
+    var lista = wooZadanie_("get", sciezka + (sciezka.indexOf("?") < 0 ? "?" : "&") + "per_page=100&page=" + strona);
+    if (!Array.isArray(lista)) break;
+    out = out.concat(lista);
+    if (lista.length < 100) break;
+  }
+  return out;
+}
+
+function wooTekst_(x) {
+  return String(x || "").replace(/&amp;/g, "&").replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#8211;/g, "–").replace(/\s+/g, " ").trim();
+}
+
+/** Kategorie sklepu: { "ścieżka małymi": { id, path } } */
+function wooKategorie_() {
+  var kat = wooWszystkie_("/products/categories");
+  var poId = {};
+  kat.forEach(function (k) { poId[k.id] = k; });
+  var mapa = {};
+  kat.forEach(function (k) {
+    var cz = [], x = k, n = 0;
+    while (x && n++ < 10) { cz.unshift(wooTekst_(x.name)); x = x.parent ? poId[x.parent] : null; }
+    var sc = cz.join(" > ");
+    mapa[sc.toLowerCase()] = { id: k.id, path: sc };
+  });
+  return mapa;
+}
+
+/** Atrybuty globalne sklepu: { "nazwa małymi": { id, name } } */
+function wooAtrybuty_() {
+  var m = {};
+  wooWszystkie_("/products/attributes").forEach(function (a) { m[wooTekst_(a.name).toLowerCase()] = { id: a.id, name: wooTekst_(a.name) }; });
+  return m;
+}
+
+/**
+ * Przenosi do sklepu zmiany nazw zrobione w aplikacji (kategorie, atrybuty, wartości).
+ * Niczego w sklepie nie usuwa. Zwraca opis albo ostrzeżenie – błąd sklepu nie blokuje zapisu w aplikacji.
+ */
+function wooPrzemianuj_(rodzaj, dane) {
+  if (!wlasciwosc_("WOO_KEY") || String(wlasciwosc_("WOO_ZAPIS") || "tak").toLowerCase() === "nie") return "";
+  try {
+    var n = 0;
+    if (rodzaj === "kategorie") {
+      var mapa = wooKategorie_();
+      dane.forEach(function (r) {
+        var k = mapa[String(r.from).toLowerCase()];
+        if (!k) return;
+        var cz = String(r.to).split(" > ");
+        var zm = { name: cz[cz.length - 1] };
+        var rodzic = cz.slice(0, -1).join(" > ");
+        var staryRodzic = String(r.from).split(" > ").slice(0, -1).join(" > ");
+        if (rodzic.toLowerCase() !== staryRodzic.toLowerCase()) {
+          var rk = rodzic ? mapa[rodzic.toLowerCase()] : { id: 0 };
+          if (rk) zm.parent = rk.id;
+        }
+        wooZadanie_("put", "/products/categories/" + k.id, zm); n++;
+      });
+      return n ? "W sklepie zmieniono " + n + " kategorii." : "";
+    }
+    // atrybut: dane = { oldName, name, renames: [{from, to}] }
+    var at = wooAtrybuty_()[String(dane.oldName || dane.name).toLowerCase()];
+    if (!at) return "";
+    if (dane.oldName && dane.oldName !== dane.name) { wooZadanie_("put", "/products/attributes/" + at.id, { name: dane.name }); n++; }
+    if ((dane.renames || []).length) {
+      var terminy = {};
+      wooWszystkie_("/products/attributes/" + at.id + "/terms").forEach(function (t) { terminy[wooTekst_(t.name).toLowerCase()] = t.id; });
+      dane.renames.forEach(function (r) {
+        var id = terminy[String(r.from).toLowerCase()];
+        if (id) { wooZadanie_("put", "/products/attributes/" + at.id + "/terms/" + id, { name: r.to }); n++; }
+      });
+    }
+    return n ? "W sklepie zmieniono " + n + " nazw." : "";
+  } catch (e) {
+    return "Sklep: nie przeniesiono zmiany – " + e.message;
+  }
+}
+
 /**
  * Kategorie (ścieżki „A > B”) i atrybuty z wartościami ze sklepu.
  * Z kluczem REST (WOO_KEY/WOO_SECRET, uprawnienie Read) widać wszystko; bez klucza – publiczne Store API.
@@ -1321,6 +1637,26 @@ function pobierzSlownikiWoo_() {
   var atrybuty = pobierz("/products/attributes").map(function (a) {
     var wart = pobierz("/products/attributes/" + a.id + "/terms").map(function (t) { return tekst(t.name); }).filter(String);
     return { name: tekst(a.name), values: wart };
+  });
+  // Atrybuty „własne” produktu (wpisane w samym produkcie, np. Średnica rurki przy kuripe) nie są na liście globalnej –
+  // zbieramy je z produktów. REST z kluczem widzi też produkty prywatne i szkice.
+  var lokalne = {};
+  pobierz(rest ? "/products?status=any&_fields=attributes" : "/products").forEach(function (pr) {
+    (pr.attributes || []).forEach(function (at) {
+      if (at.id) return; // globalny – już jest wyżej
+      var n = tekst(at.name);
+      if (!n) return;
+      var l = lokalne[n] = lokalne[n] || {};
+      var opcje = at.options || (at.terms || []).map(function (t) { return t.name; });
+      opcje.forEach(function (o) { o = tekst(o); if (o) l[o] = true; });
+    });
+  });
+  var poNazwie = {};
+  atrybuty.forEach(function (a) { poNazwie[a.name.toLowerCase()] = a; });
+  Object.keys(lokalne).forEach(function (n) {
+    var a = poNazwie[n.toLowerCase()];
+    if (!a) { a = { name: n, values: [] }; atrybuty.push(a); poNazwie[n.toLowerCase()] = a; }
+    Object.keys(lokalne[n]).forEach(function (v) { if (a.values.indexOf(v) < 0) a.values.push(v); });
   });
   return { source: rest ? "REST API (klucz)" : "Store API (publiczne)", categories: kategorie.sort(), attributes: atrybuty };
 }
