@@ -25,6 +25,7 @@ const MAX_PHOTOS = 6;
 const emptyForm = {
   name: "", category: "", purchaseCost: "", suggestedPrice: "", quantity: "1",
   dimensions: "", productDimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "", photoPrompt: "",
+  productId: "", ean: "", // puste = automatycznie
 };
 
 // Lokalizacja i nr opakowania „globalnie”: zostają na kolejne produkty, dopóki ich nie zmienisz (jak spis z telefonu w Magazynie).
@@ -65,6 +66,7 @@ export default function Register() {
   const [attrs, setAttrs] = useState<Record<string, string>>({});
   const [pd, setPd] = useState<ProductData>({ type: "simple" });
   const [variants, setVariants] = useState<Variant[]>([]);
+  const [codesError, setCodesError] = useState(false);
   const [more, setMore] = useState(false);
   const [restored, setRestored] = useState(false);
   const [mimeType, setMimeType] = useState("audio/mp4");
@@ -199,6 +201,8 @@ export default function Register() {
             location: form.location || undefined,
             packageNo: form.packageNo || undefined,
             attributes: cleanAttrs,
+            productId: form.productId.trim() || undefined,
+            ean: form.ean.trim() || undefined,
             productData: pd,
             variants: vs,
           },
@@ -386,7 +390,9 @@ export default function Register() {
             fields={{ suggestedPrice: form.suggestedPrice, purchaseCost: form.purchaseCost, quantity: form.quantity, weight: form.weight, dimensions: form.dimensions }}
             setField={(k: keyof BasicFields, v: string) => setForm((p) => ({ ...p, [k]: v }))}
             pd={pd} setPd={setPd} attrs={attrs} setAttrs={setAttrs} variants={variants} setVariants={setVariants}
-            dicts={dicts} category={form.category} settings={settings} />
+            dicts={dicts} category={form.category} settings={settings}
+            codes={{ symbol: form.productId, ean: form.ean, setSymbol: (v) => setForm((p) => ({ ...p, productId: v })),
+              setEan: (v) => setForm((p) => ({ ...p, ean: v })), onError: setCodesError }} />
           <button type="button" onClick={() => setMore(!more)} className="w-full flex items-center justify-between text-sm font-medium text-stone-700 border border-stone-200 rounded-lg px-3 py-2 bg-white">
             Więcej danych (wymiary produktu, znaczniki, cechy)
             {more ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -415,7 +421,7 @@ export default function Register() {
         <Button
           className="w-full h-14 bg-stone-900 hover:bg-stone-800 text-white text-base"
           onClick={handleSubmit}
-          disabled={isSubmitting || loadingPhotos > 0 || !hasContent}
+          disabled={isSubmitting || loadingPhotos > 0 || !hasContent || codesError}
         >
           {isSubmitting ? (
             <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Przetwarzanie...</>

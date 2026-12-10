@@ -42,6 +42,9 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
   const [attrs, setAttrs] = useState<Record<string, string>>({});
   const [variants, setVariants] = useState<Variant[]>([]);
   const [pd, setPd] = useState<ProductData>({});
+  const [symbol, setSymbol] = useState("");
+  const [ean, setEan] = useState("");
+  const [codesError, setCodesError] = useState(false);
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [dictation, setDictation] = useState("");
   const [aiBusy, setAiBusy] = useState<"" | "extract" | "desc">("");
@@ -61,6 +64,9 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
     setAttrs(productAttributes(product, dicts));
     setVariants(Array.isArray(product.variants) ? product.variants : []);
     setPd({ ...(product.productData || {}), type: productType(product) });
+    setSymbol(String(product.productId || ""));
+    setEan(String(product.ean || ""));
+    setCodesError(false);
     setChanged(new Set());
     setAiMsg(null);
     setDictation("");
@@ -124,7 +130,15 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
   const save = async () => {
     const vs = pd.type === "variable" ? variants.filter((v) => Object.values(v.values || {}).some((x) => String(x).trim())) : [];
     const vTotal = vs.reduce((a, v) => a + (Number(v.qty) || 0), 0);
+    // Ręczna zmiana Symbolu (sprawdzana w skrypcie); EAN wewnętrzny przelicza się sam, jeśli nie wpisano innego
+    const symChanged = symbol.trim() && symbol.trim() !== String(product.productId);
+    if (symChanged) {
+      try { await api("products.changeSymbol", { id: product.id, symbol: symbol.trim() }); }
+      catch (e) { setAiMsg({ ok: false, text: (e as Error).message }); return; }
+    }
+    const eanChanged = ean.trim() !== String(product.ean || "");
     await update.mutateAsync({
+      ...(eanChanged ? { ean: ean.trim() } : {}),
       id: product.id, ...f, attributes: attrs, variants: vs, productData: pd,
       purchaseCost: f.purchaseCost, suggestedPrice: f.suggestedPrice, quantity: vs.length ? vTotal || 1 : parseInt(f.quantity) || 1,
     });
@@ -248,11 +262,13 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             setField={(k: keyof BasicFields, v: string) => setF((p) => ({ ...p, [k]: v }))}
             pd={pd} setPd={setPd} attrs={attrs} setAttrs={setAttrs} variants={variants} setVariants={setVariants}
             dicts={dicts} category={f.category} settings={settings} highlight={changed}
-            rowId={product?.id} symbol={product?.productId ? String(product.productId) : ""} ean={product?.gtin || product?.ean || ""} />
+            rowId={product?.id} symbol={product?.productId ? String(product.productId) : ""} ean={product?.gtin || product?.ean || ""}
+            codes={{ symbol, ean, setSymbol, setEan, onError: setCodesError,
+              original: { symbol: String(product?.productId || ""), ean: String(product?.ean || "") } }} />
 
           {update.error && <p className="text-sm text-red-600">{String(update.error.message)}</p>}
           <div className="sticky bottom-0 bg-white pt-2">
-            <Button className="w-full" onClick={save} disabled={update.isPending || aiBusy !== ""}>
+            <Button className="w-full" onClick={save} disabled={update.isPending || aiBusy !== "" || codesError}>
               <Save className="w-4 h-4 mr-2" />
               {update.isPending ? "Zapisywanie..." : "Zapisz"}
             </Button>

@@ -319,10 +319,23 @@ var AKCJE = {
     if (!s) throw new Error("Wybierz dostawę");
     var m = d.manualData || {};
     var p = zablokuj_(function () {
-      var nr = nadajSymbol_();
+      // Symbol i EAN: automatycznie albo ręcznie wpisane w „Dane produktu → Magazyn” (sprawdzane, czy wolne)
+      var nr;
+      if (String(m.productId || "").trim()) {
+        CacheService.getScriptCache().remove("zajeteMagazyn");
+        var bS = bladSymbolu_(m.productId, null);
+        if (bS) throw new Error(bS);
+        nr = parseInt(m.productId, 10);
+      } else nr = nadajSymbol_();
+      var ean = eanZNumeru_(nr);
+      if (String(m.ean || "").trim()) {
+        var bE = bladEan_(m.ean, null);
+        if (bE) throw new Error(bE);
+        ean = String(m.ean).trim();
+      }
       var teraz = new Date().toISOString();
       var rekord = {
-        id: nastepneId_("PRODUKTY"), shipmentId: s.id, productId: String(nr), ean: eanZNumeru_(nr),
+        id: nastepneId_("PRODUKTY"), shipmentId: s.id, productId: String(nr), ean: ean,
         gtin: "", entity: s.entity, name: m.name || "", category: m.category || "", origin: m.origin || "",
         dimensions: m.dimensions || "", productDimensions: m.productDimensions || "", weight: m.weight || "", material: m.material || "", purchaseCost: num_(m.purchaseCost),
         purchaseCurrency: s.currency || "PLN", suggestedPrice: num_(m.suggestedPrice),
@@ -378,6 +391,13 @@ var AKCJE = {
     if (d.productDimensions !== undefined) upewnijKolumne_("PRODUKTY", "productDimensions");
     var zm = {};
     if (d.clearAiError) zm.aiError = "";
+    // EAN wpisany ręcznie (Dane produktu → Magazyn); pusty = EAN wewnętrzny z Symbolu
+    if (d.ean !== undefined && d.ean !== null && String(d.ean).trim() !== String(p.ean || "")) {
+      var nowyEan = String(d.ean).trim() || eanZNumeru_(parseInt(p.productId, 10));
+      var bE = bladEan_(nowyEan, p);
+      if (bE) throw new Error(bE);
+      zm.ean = nowyEan;
+    }
     pola.forEach(function (k) { if (d[k] !== undefined && d[k] !== null) zm[k] = d[k]; });
     if (d.attributes && typeof d.attributes === "object") {
       var at = {};
@@ -461,12 +481,11 @@ var AKCJE = {
       var p = znajdz_("PRODUKTY", d.id);
       if (!p) throw new Error("Produkt nie istnieje");
       var nr = parseInt(d.symbol, 10);
-      if (!/^\d{1,5}$/.test(String(d.symbol).trim()) || nr < 1 || nr > SYMBOL_MAX) throw new Error("Symbol to liczba od 1 do " + SYMBOL_MAX);
       if (String(nr) === String(p.productId)) return p;
       CacheService.getScriptCache().remove("zajeteMagazyn");
-      var z = zajeteSymbole_();
       var stary = parseInt(p.productId, 10);
-      if (z.zajete[nr]) throw new Error("Symbol " + nr + " jest już zajęty (magazyn OFI, kolejka druku albo inny produkt)");
+      var bS = bladSymbolu_(d.symbol, p);
+      if (bS) throw new Error(bS);
       var zm = { productId: String(nr), updatedAt: new Date().toISOString() };
       if (!p.ean || numerZEan_(p.ean) === stary) zm.ean = eanZNumeru_(nr);
       zmien_("PRODUKTY", p.id, zm);
@@ -483,6 +502,18 @@ var AKCJE = {
       loguj_(u, "zmieniono Symbol", "PRODUKTY", p.id, stary + " → " + nr + (p.printedAt ? " (etykieta była już drukowana)" : ""));
       return p;
     });
+  },
+
+  /**
+   * Sprawdzenie ręcznie wpisanego Symbolu i EAN (Dane produktu → Magazyn), zanim produkt zostanie zapisany.
+   * d = { symbol?, ean?, id? } – id = produkt, który już ma te kody (edycja). Zwraca też następny wolny Symbol.
+   */
+  "codes.check": function (d) {
+    var p = d.id ? znajdz_("PRODUKTY", d.id) : null;
+    var out = { next: podgladSymbolu_() };
+    if (String(d.symbol || "").trim()) { CacheService.getScriptCache().remove("zajeteMagazyn"); out.symbolError = bladSymbolu_(d.symbol, p) || ""; }
+    if (String(d.ean || "").trim()) out.eanError = bladEan_(d.ean, p) || "";
+    return out;
   },
 
   /** Wolne Symbole jak w generatorze: następny wolny i luki poniżej najwyższego zajętego. d = { limit? } */
@@ -1895,6 +1926,29 @@ function zajeteSymbole_() {
   var max = parseInt(wlasciwosc_("OSTATNI_SYMBOL") || "0", 10);
   var od = parseInt(wlasciwosc_("SYMBOL_OD") || "0", 10);
   return { zajete: u, start: Math.max(max + 1, od || 0) };
+}
+
+/** Błąd ręcznie wpisanego Symbolu albo "" (wolny). p = produkt, który już go ma (edycja). Wołać pod blokadą albo do podglądu. */
+function bladSymbolu_(symbol, p) {
+  var t = String(symbol || "").trim();
+  var nr = parseInt(t, 10);
+  if (!/^\d{1,5}$/.test(t) || nr < 1 || nr > SYMBOL_MAX) return "Symbol to liczba od 1 do " + SYMBOL_MAX;
+  if (p && String(nr) === String(p.productId)) return "";
+  if (zajeteSymbole_().zajete[nr]) return "Symbol " + nr + " jest już zajęty (magazyn OFI, kolejka druku albo inny produkt)";
+  return "";
+}
+
+/** Błąd ręcznie wpisanego EAN albo "": 8 lub 13 cyfr z poprawną cyfrą kontrolną, nieużywany przez inny produkt. */
+function bladEan_(kod, p) {
+  var t = String(kod || "").trim();
+  if (!/^(\d{8}|\d{13})$/.test(t)) return "EAN to 13 cyfr (albo 8 dla EAN-8)";
+  var d = t.length === 13 ? t.slice(0, 12) : "00000" + t.slice(0, 7);
+  if (cyfraKontrolna_(d) !== t.slice(-1)) return "Zła cyfra kontrolna EAN (powinna być " + cyfraKontrolna_(d) + ")";
+  var inny = czytaj_("PRODUKTY").filter(function (x) { return (!p || x.id !== p.id) && (String(x.ean) === t || String(x.gtin) === t); })[0];
+  if (inny) return "EAN " + t + " ma już produkt " + inny.productId + (inny.name ? " (" + inny.name + ")" : "");
+  var nr = numerZEan_(t);
+  if (nr && (!p || String(nr) !== String(p.productId)) && zajeteSymbole_().zajete[nr]) return "EAN wewnętrzny " + t + " należy do zajętego Symbolu " + nr;
+  return "";
 }
 
 function nastepnyWolny_(z) {

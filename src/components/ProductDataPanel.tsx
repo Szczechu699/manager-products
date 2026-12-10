@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Wrench, Package, Truck, Link2, ListTree, Layers, X, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -6,12 +6,19 @@ import AttributeFields from "@/components/AttributeFields";
 import VariantsEditor from "@/components/VariantsEditor";
 import PriceHint from "@/components/PriceHint";
 import { trpc } from "@/providers/trpc";
+import { api } from "@/lib/api";
 import { attributesFor, type Dict } from "@/lib/dictionaries";
 import { COUNTRIES, TYPE_LABELS, joinDims, splitDims, type ProductData, type ProductType } from "@/lib/productData";
 import type { Variant } from "@/lib/export";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface BasicFields { suggestedPrice: string; purchaseCost: string; quantity: string; weight: string; dimensions: string }
+
+/** Symbol (SKU) i EAN do ręcznej zmiany: puste = automatycznie. original = kody zapisanego produktu (edycja). */
+export interface Codes {
+  symbol: string; ean: string; setSymbol: (v: string) => void; setEan: (v: string) => void;
+  original?: { symbol: string; ean: string }; onError?: (hasError: boolean) => void;
+}
 
 type Tab = "ogolne" | "magazyn" | "wysylka" | "powiazane" | "atrybuty" | "warianty";
 
@@ -22,14 +29,14 @@ type Tab = "ogolne" | "magazyn" | "wysylka" | "powiazane" | "atrybuty" | "warian
  */
 export default function ProductDataPanel({
   fields, setField, pd, setPd, attrs, setAttrs, variants, setVariants, dicts, category, settings,
-  rowId, symbol, ean, highlight,
+  rowId, symbol, ean, highlight, codes,
 }: {
   fields: BasicFields; setField: (k: keyof BasicFields, v: string) => void;
   pd: ProductData; setPd: (pd: ProductData) => void;
   attrs: Record<string, string>; setAttrs: (a: Record<string, string>) => void;
   variants: Variant[]; setVariants: (v: Variant[]) => void;
   dicts: Dict[]; category: string; settings: any;
-  rowId?: number; symbol?: string; ean?: string; highlight?: Set<string>;
+  rowId?: number; symbol?: string; ean?: string; highlight?: Set<string>; codes?: Codes;
 }) {
   const type: ProductType = pd.type || (variants.length ? "variable" : "simple");
   const [tab, setTab] = useState<Tab>("ogolne");
@@ -119,14 +126,18 @@ export default function ProductDataPanel({
 
           {cur === "magazyn" && (
             <>
-              <div className={row}>
-                <Label className={lbl}>SKU (Symbol)</Label>
-                <Input value={symbol || ""} disabled placeholder="nadawany przy zapisie" />
-              </div>
-              <div className={row}>
-                <Label className={lbl}>EAN</Label>
-                <Input value={ean || ""} disabled placeholder="nadawany przy zapisie" />
-              </div>
+              {codes ? <CodesFields codes={codes} rowId={rowId} row={row} lbl={lbl} /> : (
+                <>
+                  <div className={row}>
+                    <Label className={lbl}>SKU (Symbol)</Label>
+                    <Input value={symbol || ""} disabled placeholder="nadawany przy zapisie" />
+                  </div>
+                  <div className={row}>
+                    <Label className={lbl}>EAN</Label>
+                    <Input value={ean || ""} disabled placeholder="nadawany przy zapisie" />
+                  </div>
+                </>
+              )}
               {isVar && <p className="text-[11px] text-stone-500 sm:pl-[162px] -mt-2">Warianty nie mają własnego SKU ani EAN (zasada Subiektu).</p>}
               {type !== "grouped" && (
                 <>
@@ -252,6 +263,64 @@ export default function ProductDataPanel({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Symbol i EAN: generują się same (puste pole = automatycznie), ale można je wpisać ręcznie.
+ * Po wpisaniu aplikacja sprawdza w skrypcie, czy Symbol jest wolny i czy EAN jest poprawny i nieużywany.
+ */
+function CodesFields({ codes, rowId, row, lbl }: { codes: Codes; rowId?: number; row: string; lbl: string }) {
+  const [next, setNext] = useState<number | null>(null);
+  const [err, setErr] = useState<{ symbol?: string; ean?: string }>({});
+  const [checking, setChecking] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { symbol, ean, original, onError } = codes;
+  const sym = symbol.trim(), code = ean.trim();
+  const changedSym = sym && sym !== (original?.symbol || "");
+  const changedEan = code && code !== (original?.ean || "");
+
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      setChecking(true);
+      try {
+        const r: any = await api("codes.check", { symbol: changedSym ? sym : "", ean: changedEan ? code : "", id: rowId });
+        setNext(r.next ?? null);
+        const e = { symbol: changedSym ? r.symbolError || "" : "", ean: changedEan ? r.eanError || "" : "" };
+        setErr(e);
+        onError?.(!!(e.symbol || e.ean));
+      } catch { /* bez sieci – sprawdzi skrypt przy zapisie */ }
+      finally { setChecking(false); }
+    }, 600);
+    return () => { if (timer.current) clearTimeout(timer.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sym, code]);
+
+  const autoSym = original?.symbol ? "" : `automatycznie${next ? ` (następny wolny: ${next})` : ""}`;
+  return (
+    <>
+      <div className={row}>
+        <Label className={lbl}>SKU (Symbol)</Label>
+        <div>
+          <Input inputMode="numeric" value={symbol} onChange={(e) => codes.setSymbol(e.target.value.replace(/\D/g, ""))}
+            placeholder={autoSym} className={err.symbol ? "border-red-400" : ""} />
+          {err.symbol ? <p className="text-[11px] text-red-600 mt-0.5">{err.symbol}</p>
+            : changedSym && !checking ? <p className="text-[11px] text-emerald-700 mt-0.5">Symbol wolny{original?.symbol ? " – zmieni się przy zapisie (EAN wewnętrzny też)" : ""}.</p>
+            : !original?.symbol && <p className="text-[11px] text-stone-500 mt-0.5">Puste = nadany automatycznie przy zapisie. Możesz wpisać własny – sprawdzę, czy wolny.</p>}
+        </div>
+      </div>
+      <div className={row}>
+        <Label className={lbl}>EAN</Label>
+        <div>
+          <Input inputMode="numeric" value={ean} onChange={(e) => codes.setEan(e.target.value.replace(/\D/g, ""))}
+            placeholder="automatycznie z Symbolu (EAN wewnętrzny)" className={err.ean ? "border-red-400" : ""} />
+          {err.ean ? <p className="text-[11px] text-red-600 mt-0.5">{err.ean}</p>
+            : changedEan && !checking ? <p className="text-[11px] text-emerald-700 mt-0.5">EAN poprawny i wolny.</p>
+            : <p className="text-[11px] text-stone-500 mt-0.5">Puste = EAN wewnętrzny z Symbolu. Wpisz kod producenta albo GS1, jeśli produkt go ma.</p>}
+        </div>
+      </div>
+    </>
   );
 }
 
