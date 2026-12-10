@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.10.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.11.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -96,7 +96,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions", "productData"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -108,7 +108,7 @@ var KARTY = {
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true, productData: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
@@ -334,6 +334,9 @@ var AKCJE = {
         status: "zarejestrowany", needsReview: false, reviewFields: [], aiError: "",
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
       };
+      var war = oczyscWarianty_(m.variants);
+      if (war.length) { rekord.variants = war; rekord.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1; upewnijKolumne_("PRODUKTY", "variants"); }
+      if (m.productData) { rekord.productData = oczyscDaneProduktu_(m.productData); upewnijKolumne_("PRODUKTY", "productData"); }
       synchronizujPola_(rekord, rekord);
       if (rekord.productDimensions) upewnijKolumne_("PRODUKTY", "productDimensions");
       dopisz_("PRODUKTY", rekord);
@@ -389,13 +392,15 @@ var AKCJE = {
     // [{ values: { "Wzór": "...", "Odcień bambusa": "...", ... }, photo: "<id pliku>", qty: 1, price: "" }]
     if (Array.isArray(d.variants)) {
       upewnijKolumne_("PRODUKTY", "variants");
-      var war = d.variants.map(function (v) {
-        var vals = {};
-        Object.keys(v.values || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
-        return { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price) };
-      }).filter(function (v) { return Object.keys(v.values).length; });
+      var war = oczyscWarianty_(d.variants);
       zm.variants = war;
       if (war.length) zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
+    }
+    // „Dane produktu” jak w WooCommerce (typ, promocja, magazyn, wysyłka, dane celne, powiązane produkty)
+    if (d.productData && typeof d.productData === "object") {
+      upewnijKolumne_("PRODUKTY", "productData");
+      zm.productData = oczyscDaneProduktu_(d.productData);
+      if (zm.productData.type !== "variable" && !Array.isArray(d.variants)) zm.variants = [];
     }
     var nowy = Object.assign({}, p, zm);
     zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
@@ -1127,6 +1132,45 @@ var AKCJE = {
     return wynik;
   },
 
+  /**
+   * Mapowanie kategoria → atrybuty (Ustawienia → Słowniki → Atrybuty kategorii).
+   * d = { category: "Rapé > Akcesoria do rapé > Kuripe", names: ["Wzór", "Odcień bambusa"] }
+   * Zaznaczone atrybuty dostają tę kategorię, odznaczone ją tracą. Atrybuty „dla wszystkich kategorii” zostają bez zmian.
+   */
+  "dict.mapCategory": function (d, u) {
+    wymagajAdmina_(u);
+    var kat = String(d.category || "").trim();
+    if (!kat) throw new Error("Wybierz kategorię");
+    var chce = {};
+    (d.names || []).forEach(function (n) { chce[String(n)] = true; });
+    return zablokuj_(function () {
+      var n = 0;
+      czytaj_("ATRYBUTY").forEach(function (r) {
+        if (!r.nazwa || ["atrybut", "wewnetrzny"].indexOf(r.rodzaj || "atrybut") < 0) return;
+        var lista = String(r.kategorie || "").split(",").map(function (x) { return x.trim(); }).filter(String);
+        if (!lista.length) {
+          if (chce[r.nazwa]) return; // i tak jest dla wszystkich kategorii
+          // Atrybut „dla wszystkich” odznaczony tutaj → wszystkie kategorie poza tą (i jej podkategoriami oraz rodzicami)
+          lista = kategorie_().filter(function (c) {
+            return c !== kat && c.indexOf(kat + " > ") !== 0 && kat.indexOf(c + " > ") !== 0;
+          });
+          zmienPo_("ATRYBUTY", "nazwa", r.nazwa, { kategorie: lista.join(", ") });
+          n++;
+          return;
+        }
+        var ma = lista.indexOf(kat) >= 0;
+        if (chce[r.nazwa] && !ma) lista.push(kat);
+        else if (!chce[r.nazwa] && ma) lista = lista.filter(function (x) { return x !== kat; });
+        else return;
+        zmienPo_("ATRYBUTY", "nazwa", r.nazwa, { kategorie: lista.join(", ") });
+        n++;
+      });
+      DEFS_CACHE_ = null;
+      loguj_(u, "atrybuty kategorii", "ATRYBUTY", "", kat + ": " + Object.keys(chce).join(", ") + " (zmienione: " + n + ")");
+      return { ok: true, changed: n };
+    });
+  },
+
   "dict.delete": function (d, u) {
     wymagajAdmina_(u);
     return zablokuj_(function () {
@@ -1697,8 +1741,39 @@ function czytaj_(nazwa) {
   return out;
 }
 
+/** Warianty: [{ values: {atrybut: wartość}, photo, qty, price, salePrice }] – bez SKU/EAN (zasada Subiektu). */
+function oczyscWarianty_(lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista.map(function (v) {
+    var vals = {};
+    Object.keys((v && v.values) || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
+    return { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price), salePrice: num_(v.salePrice) };
+  }).filter(function (v) { return Object.keys(v.values).length; });
+}
+
+/** „Dane produktu”: tylko znane pola, w bezpiecznej postaci. */
+function oczyscDaneProduktu_(d) {
+  d = d || {};
+  var tekst = function (x, max) { return String(x === undefined || x === null ? "" : x).trim().slice(0, max || 200); };
+  var symbole = function (a) { return (Array.isArray(a) ? a : []).map(function (x) { return tekst(x, 40); }).filter(String); };
+  var o = {
+    type: ["simple", "variable", "grouped"].indexOf(d.type) >= 0 ? d.type : "simple",
+    salePrice: tekst(d.salePrice, 20), saleFrom: tekst(d.saleFrom, 10), saleTo: tekst(d.saleTo, 10),
+    manageStock: d.manageStock !== false, backorders: ["no", "notify", "yes"].indexOf(d.backorders) >= 0 ? d.backorders : "no",
+    lowStock: tekst(d.lowStock, 10), soldIndividually: !!d.soldIndividually, shippingClass: tekst(d.shippingClass, 100),
+    hsCode: tekst(d.hsCode, 20), customsCountry: tekst(d.customsCountry, 2).toUpperCase(), customsDescription: tekst(d.customsDescription, 300),
+    upsells: symbole(d.upsells), crossSells: symbole(d.crossSells), grouped: symbole(d.grouped),
+    variantAttrs: (Array.isArray(d.variantAttrs) ? d.variantAttrs : []).map(function (x) { return tekst(x, 100); }).filter(String),
+  };
+  if (d.defaultVariant && typeof d.defaultVariant === "object") {
+    o.defaultVariant = {};
+    Object.keys(d.defaultVariant).forEach(function (k) { var x = tekst(d.defaultVariant[k], 200); if (x) o.defaultVariant[k] = x; });
+  }
+  return o;
+}
+
 function zKomorki_(k, v) {
-  if (KOLUMNY_JSON[k]) { var pusty = k === "attributes" ? {} : []; try { return v ? JSON.parse(v) : pusty; } catch (e) { return pusty; } }
+  if (KOLUMNY_JSON[k]) { var pusty = k === "attributes" || k === "productData" ? {} : []; try { return v ? JSON.parse(v) : pusty; } catch (e) { return pusty; } }
   if (KOLUMNY_LICZBOWE[k]) return v === "" ? null : Number(v);
   if (k === "needsReview") return v === true || v === "TRUE" || v === "true";
   if (v instanceof Date) return v.toISOString();
@@ -1706,7 +1781,7 @@ function zKomorki_(k, v) {
 }
 
 function doKomorki_(k, v) {
-  if (KOLUMNY_JSON[k]) return JSON.stringify(v || (k === "attributes" ? {} : []));
+  if (KOLUMNY_JSON[k]) return JSON.stringify(v || (k === "attributes" || k === "productData" ? {} : []));
   if (v === null || v === undefined) return "";
   if (k === "needsReview") return !!v;
   // Kody i symbole jako tekst, żeby arkusz nie zjadał zer i nie robił 1,23E+12

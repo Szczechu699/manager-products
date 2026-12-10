@@ -7,11 +7,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import PackageNoPicker from "@/components/PackageNoPicker";
 import CategoryPicker from "@/components/CategoryPicker";
-import AttributeFields from "@/components/AttributeFields";
-import PriceHint from "@/components/PriceHint";
 import PhotosAndSymbol from "@/components/PhotosAndSymbol";
-import VariantsEditor from "@/components/VariantsEditor";
+import ProductDataPanel, { type BasicFields } from "@/components/ProductDataPanel";
 import type { Variant } from "@/lib/export";
+import { productType, type ProductData } from "@/lib/productData";
 import { trpc } from "@/providers/trpc";
 import { api } from "@/lib/api";
 import { blobToBase64 } from "@/lib/image";
@@ -42,6 +41,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
   const [f, setF] = useState<Form>(empty);
   const [attrs, setAttrs] = useState<Record<string, string>>({});
   const [variants, setVariants] = useState<Variant[]>([]);
+  const [pd, setPd] = useState<ProductData>({});
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [dictation, setDictation] = useState("");
   const [aiBusy, setAiBusy] = useState<"" | "extract" | "desc">("");
@@ -60,6 +60,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
     setF(o);
     setAttrs(productAttributes(product, dicts));
     setVariants(Array.isArray(product.variants) ? product.variants : []);
+    setPd({ ...(product.productData || {}), type: productType(product) });
     setChanged(new Set());
     setAiMsg(null);
     setDictation("");
@@ -121,10 +122,10 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
   };
 
   const save = async () => {
-    const vs = variants.filter((v) => Object.values(v.values || {}).some((x) => String(x).trim()));
+    const vs = pd.type === "variable" ? variants.filter((v) => Object.values(v.values || {}).some((x) => String(x).trim())) : [];
     const vTotal = vs.reduce((a, v) => a + (Number(v.qty) || 0), 0);
     await update.mutateAsync({
-      id: product.id, ...f, attributes: attrs, variants: vs,
+      id: product.id, ...f, attributes: attrs, variants: vs, productData: pd,
       purchaseCost: f.purchaseCost, suggestedPrice: f.suggestedPrice, quantity: vs.length ? vTotal || 1 : parseInt(f.quantity) || 1,
     });
     onSaved?.();
@@ -179,31 +180,6 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Wymiary do wysyłki <span className="text-stone-400 font-normal">(po złożeniu)</span></Label>
-              <Input className={`mt-1 ${hl("dimensions")}`} value={f.dimensions} onChange={set("dimensions")} placeholder="10 x 5 x 3 cm" />
-            </div>
-            <div>
-              <Label>Waga (kg)</Label>
-              <Input className={`mt-1 ${hl("weight")}`} inputMode="decimal" value={f.weight} onChange={set("weight")} />
-            </div>
-            <div>
-              <Label>Koszt zakupu</Label>
-              <Input className={`mt-1 ${hl("purchaseCost")}`} inputMode="decimal" value={f.purchaseCost} onChange={set("purchaseCost")} />
-            </div>
-            <div>
-              <Label>Cena sprzedaży</Label>
-              <Input className={`mt-1 ${hl("suggestedPrice")}`} inputMode="decimal" value={f.suggestedPrice} onChange={set("suggestedPrice")} />
-            </div>
-            <div className="col-span-2 -mt-1 empty:hidden">
-              <PriceHint settings={settings} category={f.category} attrs={attrs} cost={f.purchaseCost} price={f.suggestedPrice}
-                onUse={(v) => setF((p) => ({ ...p, suggestedPrice: v }))} />
-            </div>
-            <div>
-              <Label>Ilość sztuk</Label>
-              <Input className={`mt-1 ${hl("quantity")}`} inputMode="numeric" value={variants.length ? String(variants.reduce((a, v) => a + (Number(v.qty) || 0), 0)) : f.quantity}
-                onChange={set("quantity")} disabled={variants.length > 0} title={variants.length ? "Suma sztuk wariantów" : undefined} />
-            </div>
-            <div>
               <Label>Znaczniki</Label>
               <Input className="mt-1" list="dl-tags" value={f.tags} onChange={set("tags")} placeholder="po przecinku" />
               <DictList id="dl-tags" values={tagsDict?.values} />
@@ -218,14 +194,6 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
               <PackageNoPicker className="mt-1" value={f.packageNo} settings={settings} onChange={(v) => setF((p) => ({ ...p, packageNo: v }))} />
             </div>
           </div>
-          <div className="border-t border-stone-100 pt-3">
-            <p className="text-sm font-medium mb-2">Atrybuty sklepu</p>
-            <AttributeFields dicts={dicts} category={f.category} value={attrs} onChange={setAttrs} highlight={changed} />
-          </div>
-          {product?.id && (
-            <VariantsEditor key={product.id} id={product.id} dicts={dicts} category={f.category} value={variants} onChange={setVariants} />
-          )}
-
           </div>
 
           {/* Opisy */}
@@ -274,6 +242,13 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
           </div>
 
           </div>
+
+          <ProductDataPanel
+            fields={{ suggestedPrice: f.suggestedPrice, purchaseCost: f.purchaseCost, quantity: f.quantity, weight: f.weight, dimensions: f.dimensions }}
+            setField={(k: keyof BasicFields, v: string) => setF((p) => ({ ...p, [k]: v }))}
+            pd={pd} setPd={setPd} attrs={attrs} setAttrs={setAttrs} variants={variants} setVariants={setVariants}
+            dicts={dicts} category={f.category} settings={settings} highlight={changed}
+            rowId={product?.id} symbol={product?.productId ? String(product.productId) : ""} ean={product?.gtin || product?.ean || ""} />
 
           {update.error && <p className="text-sm text-red-600">{String(update.error.message)}</p>}
           <div className="sticky bottom-0 bg-white pt-2">

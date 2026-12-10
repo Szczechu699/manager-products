@@ -14,8 +14,9 @@ import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
 import { dictByField, type Dict } from "@/lib/dictionaries";
 import OutboxBadge from "@/components/OutboxBadge";
 import CategoryPicker from "@/components/CategoryPicker";
-import AttributeFields from "@/components/AttributeFields";
-import PriceHint from "@/components/PriceHint";
+import ProductDataPanel, { type BasicFields } from "@/components/ProductDataPanel";
+import type { Variant } from "@/lib/export";
+import type { ProductData } from "@/lib/productData";
 import { DictList } from "@/components/ProductEditDialog";
 import PackageNoPicker from "@/components/PackageNoPicker";
 
@@ -39,6 +40,8 @@ function rememberPlace(location: string, packageNo: string) {
 interface Draft {
   form: typeof emptyForm;
   attrs: Record<string, string>;
+  pd?: ProductData;
+  variants?: Variant[];
   photos: PhotoData[];
   audio?: Blob | null;
   audioType?: string;
@@ -60,6 +63,8 @@ export default function Register() {
   const [success, setSuccess] = useState(false);
   const [form, setForm] = useState(() => ({ ...emptyForm, ...lastPlace() }));
   const [attrs, setAttrs] = useState<Record<string, string>>({});
+  const [pd, setPd] = useState<ProductData>({ type: "simple" });
+  const [variants, setVariants] = useState<Variant[]>([]);
   const [more, setMore] = useState(false);
   const [restored, setRestored] = useState(false);
   const [mimeType, setMimeType] = useState("audio/mp4");
@@ -83,6 +88,8 @@ export default function Register() {
       if (d) {
         setForm({ ...emptyForm, ...lastPlace(), ...d.form });
         setAttrs(d.attrs || {});
+        setPd(d.pd || { type: "simple" });
+        setVariants(d.variants || []);
         setPhotos(d.photos || []);
         setMore(!!d.more);
         if (d.audio) {
@@ -98,8 +105,8 @@ export default function Register() {
   // …i zapis przy każdej zmianie
   useEffect(() => {
     if (!restored || !shipmentId) return;
-    void saveDraft(draftKey, { form, attrs, photos, audio: audioBlob, audioType: mimeType, more } satisfies Draft);
-  }, [restored, draftKey, shipmentId, form, attrs, photos, audioBlob, mimeType, more]);
+    void saveDraft(draftKey, { form, attrs, pd, variants, photos, audio: audioBlob, audioType: mimeType, more } satisfies Draft);
+  }, [restored, draftKey, shipmentId, form, attrs, pd, variants, photos, audioBlob, mimeType, more]);
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -152,6 +159,8 @@ export default function Register() {
     setAudioUrl(null);
     setForm((p) => ({ ...emptyForm, location: p.location, packageNo: p.packageNo }));
     setAttrs({});
+    setPd({ type: "simple" });
+    setVariants([]);
     void clearDraft(draftKey);
   };
 
@@ -167,6 +176,8 @@ export default function Register() {
         ? { name: "voice", contentBase64: await blobToBase64(audioBlob), contentType: mimeType.split(";")[0] }
         : undefined;
       const cleanAttrs = Object.fromEntries(Object.entries(attrs).filter(([, v]) => v && String(v).trim()));
+      const vs = pd.type === "variable" ? variants.filter((v) => Object.values(v.values || {}).some((x) => String(x).trim())) : [];
+      const qty = vs.length ? vs.reduce((a, v) => a + (Number(v.qty) || 0), 0) || 1 : form.quantity ? parseInt(form.quantity) : 1;
       await enqueue(
         "products.register",
         {
@@ -178,7 +189,7 @@ export default function Register() {
             category: form.category || undefined,
             purchaseCost: form.purchaseCost ? parseFloat(form.purchaseCost.replace(",", ".")) : undefined,
             suggestedPrice: form.suggestedPrice ? parseFloat(form.suggestedPrice.replace(",", ".")) : undefined,
-            quantity: form.quantity ? parseInt(form.quantity) : 1,
+            quantity: qty,
             dimensions: form.dimensions || undefined,
             productDimensions: form.productDimensions || undefined,
             weight: form.weight || undefined,
@@ -188,6 +199,8 @@ export default function Register() {
             location: form.location || undefined,
             packageNo: form.packageNo || undefined,
             attributes: cleanAttrs,
+            productData: pd,
+            variants: vs,
           },
         },
         form.name || `Produkt z ${new Date().toLocaleTimeString("pl-PL")}`,
@@ -348,22 +361,6 @@ export default function Register() {
 
             <CategoryPicker paths={categories} value={form.category} onChange={(v) => setForm((p) => ({ ...p, category: v }))} />
 
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <Label htmlFor="purchaseCost" className="text-xs text-stone-500">Koszt (zł)</Label>
-                <Input id="purchaseCost" inputMode="decimal" value={form.purchaseCost} onChange={set("purchaseCost")} placeholder="0" className="mt-1" />
-              </div>
-              <div>
-                <Label htmlFor="suggestedPrice" className="text-xs text-stone-500">Cena (zł)</Label>
-                <Input id="suggestedPrice" inputMode="decimal" value={form.suggestedPrice} onChange={set("suggestedPrice")} placeholder="0" className="mt-1" />
-              </div>
-              <div>
-                <Label htmlFor="quantity" className="text-xs text-stone-500">Sztuk</Label>
-                <Input id="quantity" inputMode="numeric" value={form.quantity} onChange={set("quantity")} className="mt-1" />
-              </div>
-            </div>
-            <PriceHint settings={settings} category={form.category} attrs={attrs} cost={form.purchaseCost} price={form.suggestedPrice}
-              onUse={(v) => setForm((p) => ({ ...p, suggestedPrice: v }))} />
           </div>
 
           {/* Miejsce: zostaje na kolejne produkty, dopóki go nie zmienisz */}
@@ -385,8 +382,13 @@ export default function Register() {
             </div>
             <p className="col-span-2 -mt-2 text-[11px] text-stone-500">Lokalizacja i opakowanie zostają dla kolejnych produktów, dopóki ich nie zmienisz.</p>
           </div>
+          <ProductDataPanel
+            fields={{ suggestedPrice: form.suggestedPrice, purchaseCost: form.purchaseCost, quantity: form.quantity, weight: form.weight, dimensions: form.dimensions }}
+            setField={(k: keyof BasicFields, v: string) => setForm((p) => ({ ...p, [k]: v }))}
+            pd={pd} setPd={setPd} attrs={attrs} setAttrs={setAttrs} variants={variants} setVariants={setVariants}
+            dicts={dicts} category={form.category} settings={settings} />
           <button type="button" onClick={() => setMore(!more)} className="w-full flex items-center justify-between text-sm font-medium text-stone-700 border border-stone-200 rounded-lg px-3 py-2 bg-white">
-            Więcej danych (atrybuty sklepu, wymiary, cechy)
+            Więcej danych (wymiary produktu, znaczniki, cechy)
             {more ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
           {more && (
@@ -396,17 +398,7 @@ export default function Register() {
                   <Label className="text-xs text-stone-500">Wymiary produktu (do opisu i atrybutów)</Label>
                   <Input className="mt-1" value={form.productDimensions} onChange={set("productDimensions")} placeholder="np. długość 45 cm" />
                 </div>
-                <div>
-                  <Label className="text-xs text-stone-500">Wymiary do wysyłki (po złożeniu)</Label>
-                  <Input className="mt-1" value={form.dimensions} onChange={set("dimensions")} placeholder="10 x 5 x 3 cm" />
-                </div>
-                <div>
-                  <Label className="text-xs text-stone-500">Waga (kg)</Label>
-                  <Input className="mt-1" inputMode="decimal" value={form.weight} onChange={set("weight")} placeholder="0.05" />
-                </div>
               </div>
-              {!form.category && <p className="text-xs text-stone-500">Wybierz kategorię, żeby zobaczyć atrybuty dla niej (np. zapięcie kolczyków, długość naszyjnika, rozmiar).</p>}
-              <AttributeFields dicts={dicts} category={form.category} value={attrs} onChange={setAttrs} />
               <div>
                 <Label className="text-xs text-stone-500">Znaczniki (tagi)</Label>
                 <Input className="mt-1" list="dl-tags-reg" value={form.tags} onChange={set("tags")} placeholder="po przecinku" />

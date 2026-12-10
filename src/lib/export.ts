@@ -1,14 +1,19 @@
 // Eksport CSV w formacie sklepu oneriver.pl (kolumny jak w eksporcie WooCommerce po polsku),
 // do importu w WooCommerce → Produkty → Import. Produkty trafiają jako szkice (Opublikowano = 0).
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { countryCode, productType } from "@/lib/productData";
+
 const HEADERS = [
   "Rodzaj", "SKU", "GTIN, UPC, EAN lub ISBN", "Nazwa", "Opublikowano", "Wyróżniony produkt?",
   "Widoczność w katalogu", "Krótki opis", "Opis", "Status podatku", "W magazynie?", "Stan magazynowy",
   "Sprzedawany pojedynczo?", "Waga (kg)", "Długość (cm)", "Szerokość (cm)", "Wysokość (cm)",
   "Włącz opinie klientów?", "Cena", "Kategorie", "Znaczniki", "Obrazki", "Kraj pochodzenia", "Nadrzędny",
+  // „Dane produktu” – nazwy kolumn z importera WooCommerce (angielskie nazwy importer rozpoznaje zawsze)
+  "Sale price", "Date sale price starts", "Date sale price ends", "Backorders allowed?", "Low stock amount",
+  "Shipping class", "Upsells", "Cross-sells", "Grouped products", "Commodity code (HS code)", "Customs description",
 ];
 
-export interface Variant { values: Record<string, string>; photo?: string; qty?: number; price?: string | number }
+export interface Variant { values: Record<string, string>; photo?: string; qty?: number; price?: string | number; salePrice?: string | number }
 
 /** Nazwy atrybutów, z których klient wybiera wariant (kolejność z pierwszego wariantu). */
 export function variantAttrNames(variants: Variant[] | undefined): string[] {
@@ -46,8 +51,10 @@ function attrPairs(p: any, skip: Set<string>): [string, string][] {
  * Wiersze wariantów używają tych samych numerów atrybutów co produkt nadrzędny.
  */
 function exportAttrs(p: any, skip: Set<string>): { pairs: [string, string][]; variantNames: string[] } {
-  const variants: Variant[] = (p.variants || []).filter((v: Variant) => v && Object.keys(v.values || {}).length);
-  const variantNames = variantAttrNames(variants);
+  const variants: Variant[] = productType(p) === "variable" ? (p.variants || []).filter((v: Variant) => v && Object.keys(v.values || {}).length) : [];
+  const used = variantAttrNames(variants);
+  // Kolejność jak w „do wariantów” (Dane produktu → Atrybuty), potem pozostałe
+  const variantNames = [...(p.productData?.variantAttrs || []).filter((n: string) => used.includes(n)), ...used.filter((n) => !(p.productData?.variantAttrs || []).includes(n))];
   const vPairs: [string, string][] = variantNames.map((n) => [n, [...new Set(variants.map((v) => v.values[n]).filter(Boolean))].join(", ")]);
   const rest = attrPairs(p, skip).filter(([k]) => !variantNames.includes(k));
   return { pairs: [...vPairs, ...rest], variantNames };
@@ -59,25 +66,38 @@ const variantLabel = (v: Variant, names: string[]) => names.map((n) => v.values[
 export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
   const nAttr = Math.max(0, ...products.map((p) => exportAttrs(p, skip).pairs.length));
   const attrHeaders: string[] = [];
-  for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`);
+  for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`, `Attribute ${i} default`);
   const rows: string[][] = [];
   products.forEach((p) => {
     const { pairs, variantNames } = exportAttrs(p, skip);
+    const pd = p.productData || {};
+    const type = productType(p);
     const variants: Variant[] = variantNames.length ? (p.variants || []).filter((v: Variant) => Object.keys(v.values || {}).length) : [];
     const isVariable = variants.length > 0;
+    const def: Record<string, string> = pd.defaultVariant || {};
     const attrCells: string[] = [];
     for (let i = 0; i < nAttr; i++) {
       const pr = pairs[i];
-      attrCells.push(pr ? pr[0] : "", pr ? pr[1] : "", pr ? "1" : "", pr ? "1" : "");
+      attrCells.push(pr ? pr[0] : "", pr ? pr[1] : "", pr ? "1" : "", pr ? "1" : "", pr && isVariable && variantNames.includes(pr[0]) ? def[pr[0]] || "" : "");
     }
+    const manage = pd.manageStock !== false;
+    const backorders = pd.backorders === "yes" ? "1" : pd.backorders === "notify" ? "notify" : "0";
+    const list = (a: string[] | undefined) => (a || []).join(", ");
+    const extra = (sale: string, from: string, to: string) => [
+      sale, sale ? from : "", sale ? to : "", manage ? backorders : "", manage ? pd.lowStock || "" : "",
+      pd.shippingClass || "", list(pd.upsells), list(pd.crossSells), type === "grouped" ? list(pd.grouped) : "",
+      pd.hsCode || "", pd.customsDescription || "",
+    ];
     const dims = String(p.dimensions || "").match(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/);
     const qty = isVariable ? variants.reduce((a, v) => a + (Number(v.qty) || 0), 0) : Number(p.quantity) || 1;
+    const soldInd = pd.soldIndividually !== undefined ? (pd.soldIndividually ? "1" : "0") : qty === 1 && !isVariable ? "1" : "0";
     rows.push([
-      isVariable ? "variable" : "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "0", "0", "visible",
-      p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", String(qty),
-      qty === 1 && !isVariable ? "1" : "0", p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
-      p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "), "", // Kraj pochodzenia (celny) – kod kraju, uzupełnia się w sklepie
-      "", ...attrCells,
+      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "0", "0", "visible",
+      p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", type === "grouped" || !manage ? "" : String(qty),
+      soldInd, p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
+      type === "grouped" ? "" : p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "),
+      pd.customsCountry || countryCode(p.origin), // Kraj pochodzenia (dane celne) – kod kraju
+      "", ...extra(type === "grouped" ? "" : pd.salePrice || "", pd.saleFrom || "", pd.saleTo || ""), ...attrCells,
     ]);
     // Warianty: bez własnego SKU i EAN (WooCommerce pokaże SKU rodzica), powiązanie przez „Nadrzędny” = Symbol.
     // Każdy wariant ma własny stan – sklep sam go zmniejsza po zamówieniu i ukrywa wyczerpany wariant.
@@ -86,14 +106,14 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
       const cells: string[] = [];
       for (let i = 0; i < nAttr; i++) {
         const n = variantNames[i];
-        cells.push(n ? n : "", n ? v.values[n] || "" : "", "", n ? "1" : "");
+        cells.push(n ? n : "", n ? v.values[n] || "" : "", "", n ? "1" : "", "");
       }
       rows.push([
         "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "", "",
         "", "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
         "", "", "", "", "", "",
         String(v.price || p.suggestedPrice || ""), "", "", v.photo ? publicImageUrl(v.photo) : "", "",
-        p.productId, ...cells,
+        p.productId, String(v.salePrice || ""), "", "", "", "", "", "", "", "", "", "", ...cells,
       ]);
     });
   });
