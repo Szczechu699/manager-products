@@ -110,4 +110,3 @@
   [data-slot="dialog-close"] { top: calc(env(safe-area-inset-top, 0px) + 0.75rem); }
 }
 .safe-area-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem); }
-html, body { overflow-x: hidden; }
