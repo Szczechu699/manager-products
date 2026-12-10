@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/providers/trpc";
 import WooSyncPanel from "@/components/WooSyncPanel";
+import CategoryAttributesMap from "./CategoryAttributesMap";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface Item { key: number; wartosc: string; aktywna: boolean; orig?: string; uses?: number }
@@ -19,7 +20,7 @@ const TYPES: Record<string, string> = {
   lista: "Lista – jedna wartość", wiele: "Lista – kilka wartości", liczba: "Liczba (wpisywana)", tekst: "Tekst (wpisywany)",
 };
 const FIELDS: Record<string, string> = {
-  "": "—", origin: "Pochodzenie (origin)", material: "Materiał (material)", tags: "Znaczniki (tags)", supplier: "Dostawca (przy dostawie)", location: "Lokalizacja", packageNo: "Nr opakowania",
+  "": "—", origin: "Pochodzenie (origin)", material: "Materiał (material)", tags: "Znaczniki (tags)", supplier: "Dostawca (przy dostawie)", location: "Lokalizacja", packageNo: "Nr opakowania", shippingClass: "Klasa wysyłkowa (podpowiedzi)",
 };
 
 /** Słowniki i atrybuty sklepu: Kolor, Materiał, Kraj pochodzenia, Plemię, Zapięcie…, Dostawcy, Znaczniki. */
@@ -32,6 +33,7 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
   const [dirty, setDirty] = useState(false);
   const [newValue, setNewValue] = useState("");
   const [msg, setMsg] = useState("");
+  const [view, setView] = useState<"slowniki" | "mapa">("slowniki");
 
   const dicts: any[] = data?.dictionaries || [];
   const allCats: string[] = (data?.categories || []).map((c: any) => c.sciezka);
@@ -95,8 +97,22 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
   if (!data) return <p className="text-sm text-stone-500 p-4">Wczytuję…</p>;
   const sl = "mt-1 w-full h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
+  const tabBtn = (v: typeof view, l: string) => (
+    <button onClick={() => setView(v)} className={`flex-1 py-2 text-sm rounded-md ${view === v ? "bg-stone-900 text-white" : "bg-white border border-stone-200"}`}>{l}</button>
+  );
+
+  if (view === "mapa") {
+    return (
+      <div className="space-y-3">
+        <div className="flex gap-2">{tabBtn("slowniki", "Słowniki i atrybuty")}{tabBtn("mapa", "Atrybuty kategorii")}</div>
+        <CategoryAttributesMap admin={admin} dicts={dicts} categories={allCats} onSaved={() => refetch()} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
+      <div className="flex gap-2">{tabBtn("slowniki", "Słowniki i atrybuty")}{tabBtn("mapa", "Atrybuty kategorii")}</div>
       {admin && <WooSyncPanel />}
       <p className="text-sm text-stone-600">
         Atrybuty to te same pola co „Nazwa atrybutu / Wartości atrybutu” w WooCommerce – trafiają do eksportu CSV.

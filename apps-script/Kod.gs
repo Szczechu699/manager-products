@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.10.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.11.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -96,7 +96,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions", "productData"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -108,7 +108,7 @@ var KARTY = {
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true, productData: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
@@ -319,10 +319,23 @@ var AKCJE = {
     if (!s) throw new Error("Wybierz dostawę");
     var m = d.manualData || {};
     var p = zablokuj_(function () {
-      var nr = nadajSymbol_();
+      // Symbol i EAN: automatycznie albo ręcznie wpisane w „Dane produktu → Magazyn” (sprawdzane, czy wolne)
+      var nr;
+      if (String(m.productId || "").trim()) {
+        CacheService.getScriptCache().remove("zajeteMagazyn");
+        var bS = bladSymbolu_(m.productId, null);
+        if (bS) throw new Error(bS);
+        nr = parseInt(m.productId, 10);
+      } else nr = nadajSymbol_();
+      var ean = eanZNumeru_(nr);
+      if (String(m.ean || "").trim()) {
+        var bE = bladEan_(m.ean, null);
+        if (bE) throw new Error(bE);
+        ean = String(m.ean).trim();
+      }
       var teraz = new Date().toISOString();
       var rekord = {
-        id: nastepneId_("PRODUKTY"), shipmentId: s.id, productId: String(nr), ean: eanZNumeru_(nr),
+        id: nastepneId_("PRODUKTY"), shipmentId: s.id, productId: String(nr), ean: ean,
         gtin: "", entity: s.entity, name: m.name || "", category: m.category || "", origin: m.origin || "",
         dimensions: m.dimensions || "", productDimensions: m.productDimensions || "", weight: m.weight || "", material: m.material || "", purchaseCost: num_(m.purchaseCost),
         purchaseCurrency: s.currency || "PLN", suggestedPrice: num_(m.suggestedPrice),
@@ -334,6 +347,9 @@ var AKCJE = {
         status: "zarejestrowany", needsReview: false, reviewFields: [], aiError: "",
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
       };
+      var war = oczyscWarianty_(m.variants);
+      if (war.length) { rekord.variants = war; rekord.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1; upewnijKolumne_("PRODUKTY", "variants"); }
+      if (m.productData) { rekord.productData = oczyscDaneProduktu_(m.productData); upewnijKolumne_("PRODUKTY", "productData"); }
       synchronizujPola_(rekord, rekord);
       if (rekord.productDimensions) upewnijKolumne_("PRODUKTY", "productDimensions");
       dopisz_("PRODUKTY", rekord);
@@ -375,6 +391,13 @@ var AKCJE = {
     if (d.productDimensions !== undefined) upewnijKolumne_("PRODUKTY", "productDimensions");
     var zm = {};
     if (d.clearAiError) zm.aiError = "";
+    // EAN wpisany ręcznie (Dane produktu → Magazyn); pusty = EAN wewnętrzny z Symbolu
+    if (d.ean !== undefined && d.ean !== null && String(d.ean).trim() !== String(p.ean || "")) {
+      var nowyEan = String(d.ean).trim() || eanZNumeru_(parseInt(p.productId, 10));
+      var bE = bladEan_(nowyEan, p);
+      if (bE) throw new Error(bE);
+      zm.ean = nowyEan;
+    }
     pola.forEach(function (k) { if (d[k] !== undefined && d[k] !== null) zm[k] = d[k]; });
     if (d.attributes && typeof d.attributes === "object") {
       var at = {};
@@ -389,13 +412,15 @@ var AKCJE = {
     // [{ values: { "Wzór": "...", "Odcień bambusa": "...", ... }, photo: "<id pliku>", qty: 1, price: "" }]
     if (Array.isArray(d.variants)) {
       upewnijKolumne_("PRODUKTY", "variants");
-      var war = d.variants.map(function (v) {
-        var vals = {};
-        Object.keys(v.values || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
-        return { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price) };
-      }).filter(function (v) { return Object.keys(v.values).length; });
+      var war = oczyscWarianty_(d.variants);
       zm.variants = war;
       if (war.length) zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
+    }
+    // „Dane produktu” jak w WooCommerce (typ, promocja, magazyn, wysyłka, dane celne, powiązane produkty)
+    if (d.productData && typeof d.productData === "object") {
+      upewnijKolumne_("PRODUKTY", "productData");
+      zm.productData = oczyscDaneProduktu_(d.productData);
+      if (zm.productData.type !== "variable" && !Array.isArray(d.variants)) zm.variants = [];
     }
     var nowy = Object.assign({}, p, zm);
     zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
@@ -456,12 +481,11 @@ var AKCJE = {
       var p = znajdz_("PRODUKTY", d.id);
       if (!p) throw new Error("Produkt nie istnieje");
       var nr = parseInt(d.symbol, 10);
-      if (!/^\d{1,5}$/.test(String(d.symbol).trim()) || nr < 1 || nr > SYMBOL_MAX) throw new Error("Symbol to liczba od 1 do " + SYMBOL_MAX);
       if (String(nr) === String(p.productId)) return p;
       CacheService.getScriptCache().remove("zajeteMagazyn");
-      var z = zajeteSymbole_();
       var stary = parseInt(p.productId, 10);
-      if (z.zajete[nr]) throw new Error("Symbol " + nr + " jest już zajęty (magazyn OFI, kolejka druku albo inny produkt)");
+      var bS = bladSymbolu_(d.symbol, p);
+      if (bS) throw new Error(bS);
       var zm = { productId: String(nr), updatedAt: new Date().toISOString() };
       if (!p.ean || numerZEan_(p.ean) === stary) zm.ean = eanZNumeru_(nr);
       zmien_("PRODUKTY", p.id, zm);
@@ -478,6 +502,18 @@ var AKCJE = {
       loguj_(u, "zmieniono Symbol", "PRODUKTY", p.id, stary + " → " + nr + (p.printedAt ? " (etykieta była już drukowana)" : ""));
       return p;
     });
+  },
+
+  /**
+   * Sprawdzenie ręcznie wpisanego Symbolu i EAN (Dane produktu → Magazyn), zanim produkt zostanie zapisany.
+   * d = { symbol?, ean?, id? } – id = produkt, który już ma te kody (edycja). Zwraca też następny wolny Symbol.
+   */
+  "codes.check": function (d) {
+    var p = d.id ? znajdz_("PRODUKTY", d.id) : null;
+    var out = { next: podgladSymbolu_() };
+    if (String(d.symbol || "").trim()) { CacheService.getScriptCache().remove("zajeteMagazyn"); out.symbolError = bladSymbolu_(d.symbol, p) || ""; }
+    if (String(d.ean || "").trim()) out.eanError = bladEan_(d.ean, p) || "";
+    return out;
   },
 
   /** Wolne Symbole jak w generatorze: następny wolny i luki poniżej najwyższego zajętego. d = { limit? } */
@@ -1127,6 +1163,45 @@ var AKCJE = {
     return wynik;
   },
 
+  /**
+   * Mapowanie kategoria → atrybuty (Ustawienia → Słowniki → Atrybuty kategorii).
+   * d = { category: "Rapé > Akcesoria do rapé > Kuripe", names: ["Wzór", "Odcień bambusa"] }
+   * Zaznaczone atrybuty dostają tę kategorię, odznaczone ją tracą. Atrybuty „dla wszystkich kategorii” zostają bez zmian.
+   */
+  "dict.mapCategory": function (d, u) {
+    wymagajAdmina_(u);
+    var kat = String(d.category || "").trim();
+    if (!kat) throw new Error("Wybierz kategorię");
+    var chce = {};
+    (d.names || []).forEach(function (n) { chce[String(n)] = true; });
+    return zablokuj_(function () {
+      var n = 0;
+      czytaj_("ATRYBUTY").forEach(function (r) {
+        if (!r.nazwa || ["atrybut", "wewnetrzny"].indexOf(r.rodzaj || "atrybut") < 0) return;
+        var lista = String(r.kategorie || "").split(",").map(function (x) { return x.trim(); }).filter(String);
+        if (!lista.length) {
+          if (chce[r.nazwa]) return; // i tak jest dla wszystkich kategorii
+          // Atrybut „dla wszystkich” odznaczony tutaj → wszystkie kategorie poza tą (i jej podkategoriami oraz rodzicami)
+          lista = kategorie_().filter(function (c) {
+            return c !== kat && c.indexOf(kat + " > ") !== 0 && kat.indexOf(c + " > ") !== 0;
+          });
+          zmienPo_("ATRYBUTY", "nazwa", r.nazwa, { kategorie: lista.join(", ") });
+          n++;
+          return;
+        }
+        var ma = lista.indexOf(kat) >= 0;
+        if (chce[r.nazwa] && !ma) lista.push(kat);
+        else if (!chce[r.nazwa] && ma) lista = lista.filter(function (x) { return x !== kat; });
+        else return;
+        zmienPo_("ATRYBUTY", "nazwa", r.nazwa, { kategorie: lista.join(", ") });
+        n++;
+      });
+      DEFS_CACHE_ = null;
+      loguj_(u, "atrybuty kategorii", "ATRYBUTY", "", kat + ": " + Object.keys(chce).join(", ") + " (zmienione: " + n + ")");
+      return { ok: true, changed: n };
+    });
+  },
+
   "dict.delete": function (d, u) {
     wymagajAdmina_(u);
     return zablokuj_(function () {
@@ -1697,8 +1772,39 @@ function czytaj_(nazwa) {
   return out;
 }
 
+/** Warianty: [{ values: {atrybut: wartość}, photo, qty, price, salePrice }] – bez SKU/EAN (zasada Subiektu). */
+function oczyscWarianty_(lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista.map(function (v) {
+    var vals = {};
+    Object.keys((v && v.values) || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
+    return { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price), salePrice: num_(v.salePrice) };
+  }).filter(function (v) { return Object.keys(v.values).length; });
+}
+
+/** „Dane produktu”: tylko znane pola, w bezpiecznej postaci. */
+function oczyscDaneProduktu_(d) {
+  d = d || {};
+  var tekst = function (x, max) { return String(x === undefined || x === null ? "" : x).trim().slice(0, max || 200); };
+  var symbole = function (a) { return (Array.isArray(a) ? a : []).map(function (x) { return tekst(x, 40); }).filter(String); };
+  var o = {
+    type: ["simple", "variable", "grouped"].indexOf(d.type) >= 0 ? d.type : "simple",
+    salePrice: tekst(d.salePrice, 20), saleFrom: tekst(d.saleFrom, 10), saleTo: tekst(d.saleTo, 10),
+    manageStock: d.manageStock !== false, backorders: ["no", "notify", "yes"].indexOf(d.backorders) >= 0 ? d.backorders : "no",
+    lowStock: tekst(d.lowStock, 10), soldIndividually: !!d.soldIndividually, shippingClass: tekst(d.shippingClass, 100),
+    hsCode: tekst(d.hsCode, 20), customsCountry: tekst(d.customsCountry, 2).toUpperCase(), customsDescription: tekst(d.customsDescription, 300),
+    upsells: symbole(d.upsells), crossSells: symbole(d.crossSells), grouped: symbole(d.grouped),
+    variantAttrs: (Array.isArray(d.variantAttrs) ? d.variantAttrs : []).map(function (x) { return tekst(x, 100); }).filter(String),
+  };
+  if (d.defaultVariant && typeof d.defaultVariant === "object") {
+    o.defaultVariant = {};
+    Object.keys(d.defaultVariant).forEach(function (k) { var x = tekst(d.defaultVariant[k], 200); if (x) o.defaultVariant[k] = x; });
+  }
+  return o;
+}
+
 function zKomorki_(k, v) {
-  if (KOLUMNY_JSON[k]) { var pusty = k === "attributes" ? {} : []; try { return v ? JSON.parse(v) : pusty; } catch (e) { return pusty; } }
+  if (KOLUMNY_JSON[k]) { var pusty = k === "attributes" || k === "productData" ? {} : []; try { return v ? JSON.parse(v) : pusty; } catch (e) { return pusty; } }
   if (KOLUMNY_LICZBOWE[k]) return v === "" ? null : Number(v);
   if (k === "needsReview") return v === true || v === "TRUE" || v === "true";
   if (v instanceof Date) return v.toISOString();
@@ -1706,7 +1812,7 @@ function zKomorki_(k, v) {
 }
 
 function doKomorki_(k, v) {
-  if (KOLUMNY_JSON[k]) return JSON.stringify(v || (k === "attributes" ? {} : []));
+  if (KOLUMNY_JSON[k]) return JSON.stringify(v || (k === "attributes" || k === "productData" ? {} : []));
   if (v === null || v === undefined) return "";
   if (k === "needsReview") return !!v;
   // Kody i symbole jako tekst, żeby arkusz nie zjadał zer i nie robił 1,23E+12
@@ -1820,6 +1926,29 @@ function zajeteSymbole_() {
   var max = parseInt(wlasciwosc_("OSTATNI_SYMBOL") || "0", 10);
   var od = parseInt(wlasciwosc_("SYMBOL_OD") || "0", 10);
   return { zajete: u, start: Math.max(max + 1, od || 0) };
+}
+
+/** Błąd ręcznie wpisanego Symbolu albo "" (wolny). p = produkt, który już go ma (edycja). Wołać pod blokadą albo do podglądu. */
+function bladSymbolu_(symbol, p) {
+  var t = String(symbol || "").trim();
+  var nr = parseInt(t, 10);
+  if (!/^\d{1,5}$/.test(t) || nr < 1 || nr > SYMBOL_MAX) return "Symbol to liczba od 1 do " + SYMBOL_MAX;
+  if (p && String(nr) === String(p.productId)) return "";
+  if (zajeteSymbole_().zajete[nr]) return "Symbol " + nr + " jest już zajęty (magazyn OFI, kolejka druku albo inny produkt)";
+  return "";
+}
+
+/** Błąd ręcznie wpisanego EAN albo "": 8 lub 13 cyfr z poprawną cyfrą kontrolną, nieużywany przez inny produkt. */
+function bladEan_(kod, p) {
+  var t = String(kod || "").trim();
+  if (!/^(\d{8}|\d{13})$/.test(t)) return "EAN to 13 cyfr (albo 8 dla EAN-8)";
+  var d = t.length === 13 ? t.slice(0, 12) : "00000" + t.slice(0, 7);
+  if (cyfraKontrolna_(d) !== t.slice(-1)) return "Zła cyfra kontrolna EAN (powinna być " + cyfraKontrolna_(d) + ")";
+  var inny = czytaj_("PRODUKTY").filter(function (x) { return (!p || x.id !== p.id) && (String(x.ean) === t || String(x.gtin) === t); })[0];
+  if (inny) return "EAN " + t + " ma już produkt " + inny.productId + (inny.name ? " (" + inny.name + ")" : "");
+  var nr = numerZEan_(t);
+  if (nr && (!p || String(nr) !== String(p.productId)) && zajeteSymbole_().zajete[nr]) return "EAN wewnętrzny " + t + " należy do zajętego Symbolu " + nr;
+  return "";
 }
 
 function nastepnyWolny_(z) {

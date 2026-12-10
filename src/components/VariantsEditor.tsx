@@ -1,71 +1,78 @@
 import { useState } from "react";
-import { Plus, Trash2, Layers, ImageOff } from "lucide-react";
+import { Plus, Trash2, Layers, ImageOff, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/providers/trpc";
 import { driveThumb } from "@/lib/api";
 import { attributesFor, splitMulti, type Dict } from "@/lib/dictionaries";
-import { variantAttrNames, type Variant } from "@/lib/export";
+import type { Variant } from "@/lib/export";
 
 /**
- * Warianty do wyboru przez klienta (produkt zmienny w WooCommerce), np. kuripe: Wzór, Odcień bambusa, Średnica rurki.
- * Cały produkt ma jeden Symbol i jeden EAN – warianty nie dostają własnego SKU. Ilość produktu = suma sztuk wariantów.
- * Każdy wariant może mieć swoje zdjęcie (wybrane ze zdjęć produktu) – w sklepie podmienia główne zdjęcie po wyborze.
+ * Warianty produktu (produkt z wariantami w WooCommerce), np. kuripe: Wzór, Odcień bambusa, Średnica rurki.
+ * Zasada Subiektu: Symbol (SKU) i EAN tylko na produkcie nadrzędnym – warianty nie mają własnego SKU/EAN,
+ * każdy ma swoją liczbę sztuk. Ilość rodzica = suma sztuk wariantów.
+ * Atrybuty wariantów wybiera się w zakładce Atrybuty („do wariantów”), tam też ich wartości → „Wygeneruj warianty”.
+ * Zdjęcie wariantu (ze zdjęć produktu) jest dostępne, gdy produkt jest już zapisany (id).
  */
-export default function VariantsEditor({ id, dicts, category, value, onChange }: {
-  id: number; dicts: Dict[]; category: string; value: Variant[]; onChange: (v: Variant[]) => void;
+export default function VariantsEditor({ id, dicts, category, attrs, names, onNames, value, onChange, defaultVariant, onDefault, symbol }: {
+  id?: number; dicts: Dict[]; category: string; attrs: Record<string, string>;
+  names: string[]; onNames: (n: string[]) => void;
+  value: Variant[]; onChange: (v: Variant[]) => void;
+  defaultVariant?: Record<string, string>; onDefault: (v: Record<string, string> | undefined) => void;
+  symbol?: string;
 }) {
-  const { data: p } = trpc.products.get.useQuery({ id });
-  const [names, setNames] = useState<string[]>(() => variantAttrNames(value));
+  const { data: p } = trpc.products.get.useQuery({ id }, { enabled: !!id });
   const [newName, setNewName] = useState("");
-  const [gen, setGen] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState<number | null>(null);
   const [pickFor, setPickFor] = useState<number | null>(null);
   const photos: string[] = p ? [p.packshotId, ...(p.detailPhotos || []), ...(p.rawPhotos || [])].filter(Boolean) : [];
-  const attrs = attributesFor(dicts, category);
-  const valuesOf = (n: string) => attrs.find((d) => d.name === n)?.values || [];
-  const on = names.length > 0 || value.length > 0;
+  const dictAttrs = attributesFor(dicts, category);
+  const valuesOf = (n: string) => {
+    const chosen = splitMulti(attrs[n]);
+    return chosen.length ? chosen : dictAttrs.find((d) => d.name === n)?.values || [];
+  };
 
   const addName = (n: string) => {
     const t = n.trim();
-    if (t && !names.includes(t)) setNames([...names, t]);
+    if (t && !names.includes(t)) onNames([...names, t]);
     setNewName("");
   };
   const removeName = (n: string) => {
-    setNames(names.filter((x) => x !== n));
+    onNames(names.filter((x) => x !== n));
     onChange(value.map((v) => { const vals = { ...v.values }; delete vals[n]; return { ...v, values: vals }; }).filter((v) => Object.keys(v.values).length));
   };
   const setRow = (i: number, patch: Partial<Variant>) => onChange(value.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   const setVal = (i: number, n: string, x: string) => setRow(i, { values: { ...value[i].values, [n]: x } });
-  const key = (v: Variant) => names.map((n) => v.values[n] || "").join("|");
+  const key = (vals: Record<string, string>) => names.map((n) => vals[n] || "").join("|");
+  const label = (v: Variant) => names.map((n) => v.values[n]).filter(Boolean).join(", ") || "wariant";
 
-  /** Wszystkie kombinacje wpisanych wartości (pomija te, które już są). */
+  /** Jak „Wygeneruj warianty” w WooCommerce: wszystkie kombinacje wartości zaznaczonych w Atrybutach (pomija istniejące). */
   const generate = () => {
-    const lists = names.map((n) => splitMulti(gen[n]));
-    if (lists.some((l) => !l.length)) return alert("Wpisz wartości dla każdego atrybutu (po przecinku).");
+    if (!names.length) return alert("Najpierw zaznacz w zakładce Atrybuty, które atrybuty są „do wariantów”.");
+    const lists = names.map((n) => splitMulti(attrs[n]));
+    const brak = names.filter((_, i) => !lists[i].length);
+    if (brak.length) return alert(`Zaznacz w zakładce Atrybuty wartości dla: ${brak.join(", ")}.`);
     let combos: Record<string, string>[] = [{}];
     names.forEach((n, i) => { combos = combos.flatMap((c) => lists[i].map((x) => ({ ...c, [n]: x }))); });
-    const have = new Set(value.map(key));
-    const add = combos.filter((c) => !have.has(names.map((n) => c[n]).join("|"))).map((c) => ({ values: c, qty: 1, photo: "", price: "" }));
+    const have = new Set(value.map((v) => key(v.values)));
+    const add = combos.filter((c) => !have.has(key(c))).map((c) => ({ values: c, qty: 1, photo: "", price: "", salePrice: "" }));
+    if (!add.length) return alert("Wszystkie kombinacje już są.");
+    if (add.length > 30 && !confirm(`Powstanie ${add.length} wariantów. Kontynuować?`)) return;
     onChange([...value, ...add]);
   };
 
-  if (!on) {
-    return (
-      <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => setNames(["Wzór"])}>
-        <Layers className="w-4 h-4 mr-1" /> Dodaj warianty do wyboru (wzór, odcień, rozmiar…)
-      </Button>
-    );
-  }
   const total = value.reduce((a, v) => a + (Number(v.qty) || 0), 0);
   const chip = "px-2.5 py-1 rounded-full text-xs border";
+  const cell = "w-full h-8 rounded-md border border-stone-200 bg-white px-2 text-xs";
+  const defKey = defaultVariant ? key(defaultVariant) : "";
 
   return (
-    <div className="rounded-lg border border-stone-200 p-3 space-y-3">
-      <div>
-        <p className="text-sm font-medium flex items-center gap-1"><Layers className="w-4 h-4" /> Warianty (klient wybiera w sklepie)</p>
-        <p className="text-xs text-stone-500">Jeden Symbol i EAN na cały produkt – warianty nie mają własnego SKU. Każdy wariant ma swoje sztuki: sklep sam je odejmuje i ukrywa wyczerpany wariant. Ilość produktu = suma ({total}).</p>
-      </div>
+    <div className="space-y-3">
+      <p className="text-xs text-stone-500">
+        SKU{symbol ? ` (${symbol})` : ""} i EAN ma tylko produkt nadrzędny – warianty nie mają własnego SKU ani EAN, tylko swoją liczbę sztuk.
+        Sklep odejmuje sztuki wariantu i ukrywa wyczerpany. Ilość produktu = suma ({total}).
+      </p>
 
       <div>
         <Label className="text-xs text-stone-500">Atrybuty wariantów</Label>
@@ -75,79 +82,99 @@ export default function VariantsEditor({ id, dicts, category, value, onChange }:
               {n}<button type="button" onClick={() => removeName(n)} aria-label="Usuń">×</button>
             </span>
           ))}
-          {attrs.filter((d) => !names.includes(d.name) && d.type !== "liczba").slice(0, 8).map((d) => (
-            <button key={d.name} type="button" className={`${chip} bg-white text-stone-700 border-stone-200`} onClick={() => addName(d.name)}>+ {d.name}</button>
-          ))}
+          {!names.length && <span className="text-xs text-stone-500">Zaznacz „do wariantów” przy atrybucie w zakładce Atrybuty albo dodaj własny poniżej.</span>}
         </div>
         <div className="flex gap-2 mt-2">
-          <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="inny, np. Odcień bambusa, Średnica rurki [mm]"
+          <Input className="h-8 text-xs" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="własny atrybut, np. Średnica rurki [mm]"
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addName(newName); } }} />
           <Button type="button" size="sm" variant="outline" onClick={() => addName(newName)}><Plus className="w-4 h-4" /></Button>
         </div>
       </div>
 
-      {names.length > 0 && (
-        <details className="rounded-md bg-stone-50 p-2">
-          <summary className="text-xs cursor-pointer">Utwórz kombinacje z wartości</summary>
-          <div className="space-y-2 mt-2">
-            {names.map((n) => (
-              <div key={n}>
-                <Label className="text-xs text-stone-500">{n} – wartości po przecinku</Label>
-                <Input className="mt-1" value={gen[n] || ""} onChange={(e) => setGen({ ...gen, [n]: e.target.value })}
-                  placeholder={valuesOf(n).slice(0, 4).join(", ") || "np. jasny, ciemny"} />
-              </div>
-            ))}
-            <Button type="button" size="sm" className="w-full" onClick={generate}>Dodaj wszystkie kombinacje</Button>
-            <p className="text-[11px] text-stone-500">Potem usuń kombinacje, których fizycznie nie ma, i wpisz ile jest sztuk.</p>
-          </div>
-        </details>
+      {value.length > 0 && (
+        <div className="flex items-center gap-2">
+          <Label className="text-xs text-stone-500 shrink-0">Domyślny wariant</Label>
+          <select className={cell} value={defKey} onChange={(e) => {
+            const v = value.find((x) => key(x.values) === e.target.value);
+            onDefault(v ? { ...v.values } : undefined);
+          }}>
+            <option value="">— brak —</option>
+            {value.map((v, i) => <option key={i} value={key(v.values)}>{label(v)}</option>)}
+          </select>
+        </div>
       )}
 
-      <div className="space-y-2">
+      <div className="flex gap-2">
+        <Button type="button" size="sm" variant="outline" className="flex-1" disabled={!names.length} onClick={generate}>
+          <Layers className="w-4 h-4 mr-1" /> Wygeneruj warianty
+        </Button>
+        <Button type="button" size="sm" variant="outline" className="flex-1" disabled={!names.length}
+          onClick={() => { onChange([...value, { values: Object.fromEntries(names.map((n) => [n, ""])), qty: 1, photo: "", price: "", salePrice: "" }]); setOpen(value.length); }}>
+          <Plus className="w-4 h-4 mr-1" /> Dodaj ręcznie
+        </Button>
+      </div>
+      <p className="text-[11px] text-stone-500 -mt-1">{value.length} wariantów. Usuń kombinacje, których fizycznie nie ma, i wpisz liczbę sztuk.</p>
+
+      <div className="space-y-1.5">
         {value.map((v, i) => (
-          <div key={i} className="rounded-md border border-stone-200 p-2 flex gap-2">
-            <button type="button" onClick={() => setPickFor(pickFor === i ? null : i)} title="Zdjęcie wariantu"
-              className="shrink-0 w-16 h-16 rounded-md bg-stone-100 overflow-hidden flex items-center justify-center">
-              {v.photo ? <img src={driveThumb(v.photo, 200)} alt="" className="w-full h-full object-cover" /> : <ImageOff className="w-5 h-5 text-stone-400" />}
-            </button>
-            <div className="flex-1 grid grid-cols-2 gap-1.5">
-              {names.map((n) => (
-                <div key={n}>
-                  <input list={`dl-var-${n}`} className="w-full h-8 rounded-md border border-stone-200 px-2 text-xs" placeholder={n}
-                    value={v.values[n] || ""} onChange={(e) => setVal(i, n, e.target.value)} />
-                  <datalist id={`dl-var-${n}`}>{valuesOf(n).map((o) => <option key={o} value={o} />)}</datalist>
-                </div>
-              ))}
-              <input className="h-8 rounded-md border border-stone-200 px-2 text-xs" inputMode="numeric" placeholder="szt."
-                value={String(v.qty ?? "")} onChange={(e) => setRow(i, { qty: parseInt(e.target.value) || 0 })} />
-              <input className="h-8 rounded-md border border-stone-200 px-2 text-xs" inputMode="decimal" placeholder="cena (jak produkt)"
-                value={String(v.price ?? "")} onChange={(e) => setRow(i, { price: e.target.value })} />
+          <div key={i} className="rounded-md border border-stone-200">
+            <div className="flex items-center gap-2 p-1.5">
+              <span className="text-[11px] text-stone-400 w-6 text-right">#{i + 1}</span>
+              {id ? (
+                <button type="button" onClick={() => setPickFor(pickFor === i ? null : i)} title="Zdjęcie wariantu"
+                  className="shrink-0 w-9 h-9 rounded bg-stone-100 overflow-hidden flex items-center justify-center">
+                  {v.photo ? <img src={driveThumb(v.photo, 120)} alt="" className="w-full h-full object-cover" /> : <ImageOff className="w-4 h-4 text-stone-400" />}
+                </button>
+              ) : null}
+              <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {names.map((n) => (
+                  <select key={n} className={cell} value={v.values[n] || ""} onChange={(e) => setVal(i, n, e.target.value)} title={n}>
+                    <option value="">{n}…</option>
+                    {[...new Set([...valuesOf(n), ...(v.values[n] ? [v.values[n]] : [])])].map((o) => <option key={o}>{o}</option>)}
+                  </select>
+                ))}
+                <input className={cell} inputMode="numeric" placeholder="szt." title="Sztuk"
+                  value={String(v.qty ?? "")} onChange={(e) => setRow(i, { qty: parseInt(e.target.value) || 0 })} />
+              </div>
+              {defKey && defKey === key(v.values) && <span className="text-[10px] text-emerald-700">domyślny</span>}
+              <button type="button" onClick={() => setOpen(open === i ? null : i)} className="text-stone-600 text-xs flex items-center" title="Edytuj">
+                {open === i ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+              <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} className="text-red-600" aria-label="Usuń wariant">
+                <Trash2 className="w-4 h-4" />
+              </button>
             </div>
-            <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} className="text-red-600 self-start" aria-label="Usuń wariant">
-              <Trash2 className="w-4 h-4" />
-            </button>
+            {open === i && (
+              <div className="grid grid-cols-2 gap-2 border-t border-stone-100 p-2">
+                <div>
+                  <Label className="text-[11px] text-stone-500">Cena (zł) – puste = jak produkt</Label>
+                  <input className={`${cell} mt-0.5`} inputMode="decimal" value={String(v.price ?? "")} onChange={(e) => setRow(i, { price: e.target.value })} />
+                </div>
+                <div>
+                  <Label className="text-[11px] text-stone-500">Cena promocyjna (zł)</Label>
+                  <input className={`${cell} mt-0.5`} inputMode="decimal" value={String(v.salePrice ?? "")} onChange={(e) => setRow(i, { salePrice: e.target.value })} />
+                </div>
+              </div>
+            )}
+            {pickFor === i && id && (
+              <div className="bg-stone-50 p-2 border-t border-stone-100">
+                <p className="text-xs mb-1">Zdjęcie dla: <b>{label(v)}</b></p>
+                <div className="flex gap-1.5 overflow-x-auto">
+                  <button type="button" onClick={() => { setRow(i, { photo: "" }); setPickFor(null); }}
+                    className="shrink-0 w-14 h-14 rounded-md border border-dashed border-stone-300 text-[10px] text-stone-500">bez zdjęcia</button>
+                  {photos.map((fid) => (
+                    <button key={fid} type="button" onClick={() => { setRow(i, { photo: fid }); setPickFor(null); }}
+                      className={`shrink-0 w-14 h-14 rounded-md overflow-hidden ${v.photo === fid ? "ring-2 ring-emerald-500" : ""}`}>
+                      <img src={driveThumb(fid, 200)} alt="" className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-stone-500 mt-1">Brakuje zdjęcia? Dodaj je w „Zdjęcia”, potem wybierz tutaj.</p>
+              </div>
+            )}
           </div>
         ))}
-        {pickFor !== null && value[pickFor] && (
-          <div className="rounded-md bg-stone-50 p-2">
-            <p className="text-xs mb-1">Zdjęcie dla: <b>{names.map((n) => value[pickFor].values[n]).filter(Boolean).join(", ") || "wariant"}</b></p>
-            <div className="flex gap-1.5 overflow-x-auto">
-              <button type="button" onClick={() => { setRow(pickFor, { photo: "" }); setPickFor(null); }}
-                className="shrink-0 w-16 h-16 rounded-md border border-dashed border-stone-300 text-[10px] text-stone-500">bez zdjęcia</button>
-              {photos.map((fid) => (
-                <button key={fid} type="button" onClick={() => { setRow(pickFor, { photo: fid }); setPickFor(null); }}
-                  className={`shrink-0 w-16 h-16 rounded-md overflow-hidden ${value[pickFor].photo === fid ? "ring-2 ring-emerald-500" : ""}`}>
-                  <img src={driveThumb(fid, 200)} alt="" className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-stone-500 mt-1">Brakuje zdjęcia? Dodaj je wyżej w „Zdjęcia”, potem wybierz tutaj.</p>
-          </div>
-        )}
-        <Button type="button" size="sm" variant="outline" className="w-full" disabled={!names.length}
-          onClick={() => onChange([...value, { values: Object.fromEntries(names.map((n) => [n, ""])), qty: 1, photo: "", price: "" }])}>
-          <Plus className="w-4 h-4 mr-1" /> Dodaj wariant
-        </Button>
+        {!id && value.length > 0 && <p className="text-[11px] text-stone-500">Zdjęcia wariantów wybierzesz w Edytuj, gdy produkt będzie zapisany.</p>}
       </div>
     </div>
   );
