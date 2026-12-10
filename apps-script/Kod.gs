@@ -40,7 +40,7 @@ var WLASCIWOSCI_Z_APLIKACJI = {
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_EKSTRAKCJA: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
   PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
-  PHOTOROOM_ANALIZA: {},
+  PHOTOROOM_ANALIZA: {}, WOO_URL: {}, WOO_KEY: { tajny: true }, WOO_SECRET: { tajny: true },
 };
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
@@ -1001,6 +1001,54 @@ var AKCJE = {
     });
   },
 
+  /**
+   * Odczyt słowników ze sklepu WooCommerce (tylko odczyt – do sklepu nic nie idzie).
+   * Porównuje kategorie i atrybuty sklepu z aplikacją. d.apply = true dopisuje brakujące
+   * kategorie, atrybuty i wartości (niczego nie usuwa ani nie zmienia nazw).
+   */
+  "woo.syncDicts": function (d, u) {
+    wymagajAdmina_(u);
+    var sklep = pobierzSlownikiWoo_();
+    var app = AKCJE["dict.get"]();
+    var maKat = {};
+    app.categories.forEach(function (k) { maKat[k.sciezka.toLowerCase()] = true; });
+    var noweKat = sklep.categories.filter(function (k) { return !maKat[k.toLowerCase()]; });
+    var wSklepie = {};
+    sklep.categories.forEach(function (k) { wSklepie[k.toLowerCase()] = true; });
+    var tylkoWAplikacji = app.categories.filter(function (k) { return !wSklepie[k.sciezka.toLowerCase()]; }).map(function (k) { return k.sciezka; });
+
+    var poNazwie = {};
+    app.dictionaries.forEach(function (s) { poNazwie[s.name.toLowerCase()] = s; });
+    var atrybuty = sklep.attributes.map(function (a) {
+      var s = poNazwie[a.name.toLowerCase()];
+      var ma = {};
+      (s ? s.items : []).forEach(function (i) { ma[i.wartosc.toLowerCase()] = true; });
+      return { name: s ? s.name : a.name, exists: !!s, newValues: a.values.filter(function (v) { return !ma[v.toLowerCase()]; }), total: a.values.length };
+    }).filter(function (a) { return !a.exists || a.newValues.length; });
+
+    var wynik = { source: sklep.source, shopCategories: sklep.categories.length, shopAttributes: sklep.attributes.length,
+      newCategories: noweKat, appOnlyCategories: tylkoWAplikacji, attributes: atrybuty, applied: false };
+    if (!d.apply) return wynik;
+
+    if (noweKat.length) {
+      AKCJE["dict.saveCategories"]({ items: app.categories.concat(noweKat.map(function (k) { return { sciezka: k, aktywna: true }; })) }, u);
+    }
+    atrybuty.forEach(function (a) {
+      var s = poNazwie[a.name.toLowerCase()];
+      if (s) {
+        AKCJE["dict.save"]({ oldName: s.name, name: s.name, kind: s.kind, type: s.type, categories: s.categories, field: s.field,
+          active: s.active, order: s.order, description: s.description,
+          items: s.items.concat(a.newValues.map(function (v) { return { wartosc: v, aktywna: true }; })) }, u);
+      } else {
+        AKCJE["dict.save"]({ name: a.name, kind: "atrybut", type: "lista", categories: [], active: true,
+          description: "Z WooCommerce", items: a.newValues.map(function (v) { return { wartosc: v, aktywna: true }; }) }, u);
+      }
+    });
+    loguj_(u, "pobrano słowniki z WooCommerce", "ATRYBUTY", "", noweKat.length + " kategorii, " + atrybuty.length + " atrybutów");
+    wynik.applied = true;
+    return wynik;
+  },
+
   "dict.delete": function (d, u) {
     wymagajAdmina_(u);
     return zablokuj_(function () {
@@ -1085,6 +1133,10 @@ var TESTY_ = {
     var t = llm_("Odpowiedz jednym słowem: OK", 10);
     var t2 = llm_("Odpowiedz jednym słowem: OK", 10, modelEkstrakcji_());
     return "Claude odpowiada – opisy: " + modelTekstu_() + " (" + t.trim().slice(0, 20) + "), rozkład na pola: " + modelEkstrakcji_() + " (" + t2.trim().slice(0, 20) + ").";
+  },
+  woo: function () {
+    var s = pobierzSlownikiWoo_();
+    return "Sklep odpowiada (" + s.source + "): " + s.categories.length + " kategorii, " + s.attributes.length + " atrybutów.";
   },
   photoroom: function () {
     if (!wlasciwosc_("PHOTOROOM_KEY")) throw new Error("Brak klucza PHOTOROOM_KEY");
@@ -1228,6 +1280,49 @@ function slowniki_() {
       description: r.opis || "", items: wart[r.nazwa] || [],
     };
   }).sort(function (a, b) { return a.order - b.order; });
+}
+
+/**
+ * Kategorie (ścieżki „A > B”) i atrybuty z wartościami ze sklepu.
+ * Z kluczem REST (WOO_KEY/WOO_SECRET, uprawnienie Read) widać wszystko; bez klucza – publiczne Store API.
+ */
+function pobierzSlownikiWoo_() {
+  var baza = String(wlasciwosc_("WOO_URL") || "https://oneriver.pl").replace(/\/+$/, "");
+  var klucz = wlasciwosc_("WOO_KEY"), sekret = wlasciwosc_("WOO_SECRET");
+  var rest = !!(klucz && sekret);
+  var pref = baza + (rest ? "/wp-json/wc/v3" : "/wp-json/wc/store/v1");
+  var naglowki = rest ? { Authorization: "Basic " + Utilities.base64Encode(klucz + ":" + sekret) } : {};
+  function pobierz(sciezka) {
+    var out = [];
+    for (var strona = 1; strona <= 30; strona++) {
+      var r = UrlFetchApp.fetch(pref + sciezka + (sciezka.indexOf("?") < 0 ? "?" : "&") + "per_page=100&page=" + strona,
+        { headers: naglowki, muteHttpExceptions: true });
+      if (r.getResponseCode() !== 200) throw new Error("WooCommerce " + r.getResponseCode() + " (" + sciezka + "): " + r.getContentText().slice(0, 200));
+      var lista = JSON.parse(r.getContentText());
+      if (!Array.isArray(lista)) break;
+      out = out.concat(lista);
+      if (lista.length < 100) break;
+    }
+    return out;
+  }
+  function tekst(x) {
+    return String(x || "").replace(/&amp;/g, "&").replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"')
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#8211;/g, "–").replace(/\s+/g, " ").trim();
+  }
+  var kat = pobierz("/products/categories");
+  var poId = {};
+  kat.forEach(function (k) { poId[k.id] = k; });
+  function sciezka(k) {
+    var cz = [], n = 0;
+    while (k && n++ < 10) { cz.unshift(tekst(k.name)); k = k.parent ? poId[k.parent] : null; }
+    return cz.join(" > ");
+  }
+  var kategorie = kat.filter(function (k) { return k.slug !== "uncategorized" && k.slug !== "bez-kategorii"; }).map(sciezka);
+  var atrybuty = pobierz("/products/attributes").map(function (a) {
+    var wart = pobierz("/products/attributes/" + a.id + "/terms").map(function (t) { return tekst(t.name); }).filter(String);
+    return { name: tekst(a.name), values: wart };
+  });
+  return { source: rest ? "REST API (klucz)" : "Store API (publiczne)", categories: kategorie.sort(), attributes: atrybuty };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

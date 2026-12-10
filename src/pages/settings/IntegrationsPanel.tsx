@@ -39,6 +39,15 @@ const SERVICES: Service[] = [
       { key: "PHOTOROOM_PROMPT", label: "Prompt – styl ai", multiline: true, hint: "Po angielsku. Styl ai przerysowuje produkt (1024 px) – tylko do testów i grafik do social mediów." },
     ],
   },
+  {
+    id: "woo", name: "WooCommerce – odczyt słowników", what: "Pobiera ze sklepu kategorie i atrybuty (Ustawienia → Słowniki → Sprawdź sklep). Tylko odczyt. Bez klucza działa publiczne Store API; klucz REST z uprawnieniem Read widzi też puste kategorie.",
+    keyUrl: "https://oneriver.pl/wp-admin/admin.php?page=wc-settings&tab=advanced&section=keys",
+    fields: [
+      { key: "WOO_URL", label: "Adres sklepu", hint: "domyślnie https://oneriver.pl" },
+      { key: "WOO_KEY", label: "Consumer key (ck_…), uprawnienie Read", secret: true },
+      { key: "WOO_SECRET", label: "Consumer secret (cs_…)", secret: true },
+    ],
+  },
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder. Zdjęcia usunięte albo dodane w folderze na Dysku aplikacja zauważa przy otwarciu produktu i co 15 minut.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
   { id: "arkusz", name: "Arkusz Manager Products", what: "Baza produktów, dostaw, słowników i zgłoszeń.", fields: [], link: "arkusz", linkLabel: "Otwórz arkusz" },
   {

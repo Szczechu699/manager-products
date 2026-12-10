@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/providers/trpc";
+import WooSyncPanel from "@/components/WooSyncPanel";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface Item { key: number; wartosc: string; aktywna: boolean; orig?: string; uses?: number }
@@ -96,6 +97,7 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
 
   return (
     <div className="space-y-3">
+      {admin && <WooSyncPanel />}
       <p className="text-sm text-stone-600">
         Atrybuty to te same pola co „Nazwa atrybutu / Wartości atrybutu” w WooCommerce – trafiają do eksportu CSV.
         Atrybuty wewnętrzne (np. kolory dominujące) są tylko w aplikacji, bez eksportu. Słowniki (Dostawcy, Znaczniki) to tylko podpowiedzi. Zmiana nazwy wartości poprawia ją też w produktach.
