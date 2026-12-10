@@ -75,6 +75,20 @@ export default function Register() {
   const shipment = (shipments || []).find((s: any) => String(s.id) === String(shipmentId));
   const draftKey = `rejestracja-${shipmentId || ""}`;
 
+  // „Dodaj produkt” bez wybranej dostawy: od razu formularz z ostatnią (albo jedyną) aktywną dostawą
+  const autoShipment = (() => {
+    if (shipmentId || !shipments) return null;
+    let last = "";
+    try { last = localStorage.getItem("mp-ostatnia-dostawa") || ""; } catch { /* brak */ }
+    return activeShipments.find((s: any) => String(s.id) === last) || (activeShipments.length === 1 ? activeShipments[0] : null);
+  })();
+  useEffect(() => {
+    if (autoShipment) navigate(`/rejestracja/${autoShipment.id}`, { replace: true });
+  }, [autoShipment, navigate]);
+  useEffect(() => {
+    if (shipment) try { localStorage.setItem("mp-ostatnia-dostawa", String(shipment.id)); } catch { /* brak */ }
+  }, [shipment]);
+
   // Szkic: wczytanie po wejściu (także po przeładowaniu strony przez aparat)…
   useEffect(() => {
     if (!shipmentId) return;
@@ -255,7 +269,15 @@ export default function Register() {
         </button>
         <div className="flex-1">
           <h1 className="text-lg font-semibold">Dodaj produkt</h1>
-          <p className="text-xs text-stone-400">{shipment?.name} · {shipment?.entity}</p>
+          <label className="text-xs text-stone-400 flex items-center gap-1">
+            Dostawa:
+            <select value={shipment?.id ?? ""} className="bg-transparent text-stone-200 underline max-w-[14rem] truncate"
+              onChange={(e) => e.target.value === "__nowa" ? navigate("/dostawy?nowa=1") : navigate(`/rejestracja/${e.target.value}`)}>
+              {activeShipments.map((s: any) => <option key={s.id} value={s.id} className="text-stone-900">{s.name} · {s.entity}</option>)}
+              {shipment && !activeShipments.some((s: any) => s.id === shipment.id) && <option value={shipment.id} className="text-stone-900">{shipment.name} · {shipment.entity}</option>}
+              <option value="__nowa" className="text-stone-900">+ Nowa dostawa…</option>
+            </select>
+          </label>
         </div>
         <OutboxBadge />
       </header>
