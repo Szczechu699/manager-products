@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { trpc } from "@/providers/trpc";
+import { queryClient, trpc } from "@/providers/trpc";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface Field { key: string; label: string; secret?: boolean; hint?: string; multiline?: boolean }
@@ -47,6 +47,14 @@ const SERVICES: Service[] = [
       { key: "WOO_KEY", label: "Consumer key (ck_…), uprawnienie Read", secret: true },
       { key: "WOO_SECRET", label: "Consumer secret (cs_…)", secret: true },
       { key: "WOO_ZAPIS", label: "Przenoś zmiany nazw do sklepu", hint: "tak (domyślnie) = zmiana nazwy kategorii, atrybutu albo wartości w aplikacji zmienia ją też w sklepie (klucz Odczyt/Zapis); nie = tylko w aplikacji" },
+    ],
+  },
+  {
+    id: "woo-stany", name: "WooCommerce – stany (tylko odczyt)", what: "Osobny klucz z uprawnieniem Odczyt. Skrypt w tle pobiera ze sklepu SKU i stany (z wariantami) do karty STANY_WOO, a aplikacja tylko czyta gotową kartę, więc nie zwalnia. Do sklepu nic nie idzie.",
+    keyUrl: "https://oneriver.pl/wp-admin/admin.php?page=wc-settings&tab=advanced&section=keys",
+    fields: [
+      { key: "WOO_STANY_KEY", label: "Consumer key (ck_…), uprawnienie Odczyt", secret: true },
+      { key: "WOO_STANY_SECRET", label: "Consumer secret (cs_…)", secret: true },
     ],
   },
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder. Zdjęcia usunięte albo dodane w folderze na Dysku aplikacja zauważa przy otwarciu produktu i co 15 minut.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
@@ -121,6 +129,43 @@ function ReorganizeButton() {
   );
 }
 
+function StockSyncPanel() {
+  const { data, refetch } = trpc.woo.stockState.useQuery();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const run = async (input: any) => {
+    setBusy(true); setMsg("");
+    try {
+      const r: any = await api("woo.syncStock", input);
+      setMsg(r.products !== undefined ? `Pobrano stany ${r.products} produktów (${r.seconds} s).` : "Zapisano harmonogram.");
+      await refetch();
+      await queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("products") });
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  };
+  if (!data) return null;
+  return (
+    <div className="text-sm space-y-2 border-t border-stone-100 pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-stone-500">Pobieraj w tle:</span>
+        <select className="h-8 rounded border border-stone-200 bg-white px-2" value={data.schedule} disabled={busy}
+          onChange={(e) => run({ schedule: e.target.value })}>
+          <option value="nie">wyłączone</option>
+          <option value="1">co godzinę</option>
+          <option value="6">co 6 godzin</option>
+          <option value="24">raz dziennie (rano)</option>
+        </select>
+        <Button size="sm" variant="outline" disabled={busy || !data.key} onClick={() => run({})}>
+          {busy ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null} Pobierz teraz
+        </Button>
+      </div>
+      <p className="text-xs text-stone-500">
+        Ostatnio: {data.last ? new Date(data.last).toLocaleString("pl-PL") : "jeszcze nie"}{data.schedule !== "nie" && !data.trigger ? " · wyzwalacz nie działa – wybierz harmonogram jeszcze raz" : ""}
+      </p>
+      {msg && <p className="text-xs text-stone-700">{msg}</p>}
+    </div>
+  );
+}
+
 export default function IntegrationsPanel() {
   const { data, error } = trpc.integrations.state.useQuery();
   const [tests, setTests] = useState<Record<string, { ok: boolean; msg: string } | "busy">>({});
@@ -171,6 +216,7 @@ export default function IntegrationsPanel() {
               </div>
               {s.fields.map((f) => <FieldRow key={f.key} f={f} current={data.values?.[f.key] || ""} def={data.defaults?.[f.key]} />)}
               {s.id === "drive" && <ReorganizeButton />}
+              {s.id === "woo-stany" && <StockSyncPanel />}
               <div className="flex flex-wrap gap-3 text-xs">
                 {link && <a className="underline text-stone-600 inline-flex items-center gap-1" href={link} target="_blank" rel="noreferrer">{s.linkLabel} <ExternalLink className="w-3 h-3" /></a>}
                 {s.keyUrl && <a className="underline text-stone-600 inline-flex items-center gap-1" href={s.keyUrl} target="_blank" rel="noreferrer">Gdzie wziąć klucz <ExternalLink className="w-3 h-3" /></a>}

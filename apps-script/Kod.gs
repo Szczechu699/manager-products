@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.9.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.10.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -40,7 +40,7 @@ var WLASCIWOSCI_Z_APLIKACJI = {
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_EKSTRAKCJA: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
   PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
-  PHOTOROOM_ANALIZA: {}, WOO_URL: {}, WOO_KEY: { tajny: true }, WOO_SECRET: { tajny: true }, WOO_ZAPIS: {},
+  PHOTOROOM_ANALIZA: {}, WOO_URL: {}, WOO_KEY: { tajny: true }, WOO_SECRET: { tajny: true }, WOO_ZAPIS: {}, WOO_STANY_KEY: { tajny: true }, WOO_STANY_SECRET: { tajny: true }, WOO_STANY_CO: {},
 };
 
 // Słowniki i atrybuty (jak „Nazwa atrybutu / Wartości atrybutu” w eksporcie WooCommerce).
@@ -266,6 +266,7 @@ var AKCJE = {
 
   // ─── Produkty ───
   "products.list": function (d) {
+    var st = stanyWoo_();
     var dostawy = {};
     czytaj_("DOSTAWY").forEach(function (s) { dostawy[s.id] = s; });
     return czytaj_("PRODUKTY")
@@ -276,13 +277,32 @@ var AKCJE = {
         if (d.missingField && (p.reviewFields || []).indexOf(d.missingField) < 0) return false;
         return true;
       })
-      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; return p; })
+      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; return p; })
       .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+  },
+
+  /** Stany ze sklepu: ręczne pobranie teraz (to samo robi wyzwalacz w tle). d.schedule: "1" | "6" | "24" | "nie" – co ile godzin. */
+  "woo.syncStock": function (d, u) {
+    wymagajAdmina_(u);
+    if (d.schedule) {
+      PropertiesService.getScriptProperties().setProperty("WOO_STANY_CO", String(d.schedule));
+      ustawWyzwalaczStanow_();
+      if (!d.now) return { ok: true, schedule: String(d.schedule) };
+    }
+    return pobierzStanyWoo();
+  },
+
+  "woo.stockState": function () {
+    return { last: PropertiesService.getScriptProperties().getProperty("WOO_STANY_OSTATNIO") || "",
+      schedule: wlasciwosc_("WOO_STANY_CO") || "nie",
+      key: !!(wlasciwosc_("WOO_STANY_KEY") && wlasciwosc_("WOO_STANY_SECRET")),
+      trigger: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "pobierzStanyWoo"; }) };
   },
 
   "products.get": function (d) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
+    p.woo = stanyWoo_()[String(p.productId)] || null;
     try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ }
     p.shipment = znajdz_("DOSTAWY", p.shipmentId);
     return p;
@@ -1190,6 +1210,15 @@ var TESTY_ = {
     var t2 = llm_("Odpowiedz jednym słowem: OK", 10, modelEkstrakcji_());
     return "Claude odpowiada – opisy: " + modelTekstu_() + " (" + t.trim().slice(0, 20) + "), rozkład na pola: " + modelEkstrakcji_() + " (" + t2.trim().slice(0, 20) + ").";
   },
+  "woo-stany": function () {
+    var k = wlasciwosc_("WOO_STANY_KEY"), s = wlasciwosc_("WOO_STANY_SECRET");
+    if (!k || !s) throw new Error("Brak klucza do stanów");
+    var baza = String(wlasciwosc_("WOO_URL") || "https://oneriver.pl").replace(/\/+$/, "");
+    var r = UrlFetchApp.fetch(baza + "/wp-json/wc/v3/products?per_page=1&_fields=id,sku,stock_quantity",
+      { headers: { Authorization: "Basic " + Utilities.base64Encode(k + ":" + s) }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error("WooCommerce " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
+    return "Klucz do stanów działa. W sklepie jest " + (r.getHeaders()["X-WP-Total"] || r.getHeaders()["x-wp-total"] || "?") + " produktów.";
+  },
   woo: function () {
     var s = pobierzSlownikiWoo_();
     return "Sklep odpowiada (" + s.source + "): " + s.categories.length + " kategorii, " + s.attributes.length + " atrybutów.";
@@ -1336,6 +1365,80 @@ function slowniki_() {
       description: r.opis || "", items: wart[r.nazwa] || [],
     };
   }).sort(function (a, b) { return a.order - b.order; });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Stany ze sklepu (tylko odczyt, osobny klucz Read). Pobiera wyzwalacz w tle – aplikacja czyta gotową kartę.
+// ═══════════════════════════════════════════════════════════════════════════
+var KOLUMNY_STANOW = ["sku", "wooId", "nazwa", "typ", "status", "stan", "dostepnosc", "warianty", "pobrano"];
+
+/** Wyzwalacz i przycisk: pobiera z WooCommerce SKU + stany (z wariantami) i zapisuje w karcie STANY_WOO. */
+function pobierzStanyWoo() {
+  var klucz = wlasciwosc_("WOO_STANY_KEY"), sekret = wlasciwosc_("WOO_STANY_SECRET");
+  if (!klucz || !sekret) throw new Error("Brak klucza do stanów (Ustawienia → Integracje → WooCommerce – stany)");
+  var baza = String(wlasciwosc_("WOO_URL") || "https://oneriver.pl").replace(/\/+$/, "");
+  var naglowki = { Authorization: "Basic " + Utilities.base64Encode(klucz + ":" + sekret) };
+  function get(sciezka) {
+    var r = UrlFetchApp.fetch(baza + "/wp-json/wc/v3" + sciezka, { method: "get", headers: naglowki, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error("WooCommerce " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
+    return JSON.parse(r.getContentText());
+  }
+  var t0 = Date.now();
+  var pola = "id,sku,name,type,status,stock_quantity,stock_status,manage_stock";
+  var produkty = [];
+  for (var strona = 1; strona <= 50; strona++) {
+    var lista = get("/products?status=any&per_page=100&page=" + strona + "&_fields=" + pola);
+    produkty = produkty.concat(lista);
+    if (lista.length < 100) break;
+  }
+  var teraz = new Date().toISOString();
+  var wiersze = produkty.filter(function (p) { return p.sku; }).map(function (p) {
+    var war = "";
+    if (p.type === "variable") {
+      try {
+        war = JSON.stringify(get("/products/" + p.id + "/variations?per_page=100&_fields=id,stock_quantity,stock_status,attributes").map(function (v) {
+          return { a: (v.attributes || []).map(function (x) { return x.option; }).join(" / "), q: v.stock_quantity, s: v.stock_status };
+        }));
+      } catch (e) { war = ""; }
+    }
+    return [String(p.sku), p.id, wooTekst_(p.name), p.type, p.status, p.stock_quantity === null ? "" : p.stock_quantity, p.stock_status, war, teraz];
+  });
+  var ss = arkusz_();
+  var sh = ss.getSheetByName("STANY_WOO") || ss.insertSheet("STANY_WOO");
+  sh.clearContents();
+  sh.getRange(1, 1, 1, KOLUMNY_STANOW.length).setValues([KOLUMNY_STANOW]).setFontWeight("bold");
+  if (wiersze.length) sh.getRange(2, 1, wiersze.length, KOLUMNY_STANOW.length).setNumberFormat("@").setValues(wiersze.map(function (w) { return w.map(String); }));
+  CacheService.getScriptCache().remove("stanyWoo");
+  PropertiesService.getScriptProperties().setProperty("WOO_STANY_OSTATNIO", teraz);
+  return { products: wiersze.length, seconds: Math.round((Date.now() - t0) / 100) / 10, at: teraz };
+}
+
+/** { Symbol/SKU: { id, q, s, st, v } } – z karty STANY_WOO, w pamięci podręcznej na 10 minut. */
+function stanyWoo_() {
+  var c = CacheService.getScriptCache();
+  var z = c.get("stanyWoo");
+  if (z) try { return JSON.parse(z); } catch (e) { /* odczyt z karty */ }
+  var sh = arkusz_().getSheetByName("STANY_WOO");
+  var m = {};
+  if (!sh || sh.getLastRow() < 2) return m;
+  sh.getRange(2, 1, sh.getLastRow() - 1, KOLUMNY_STANOW.length).getValues().forEach(function (w) {
+    if (!w[0]) return;
+    var v = null;
+    if (w[7]) try { v = JSON.parse(w[7]); } catch (e) { v = null; }
+    m[String(w[0])] = { id: Number(w[1]), q: w[5] === "" ? null : Number(w[5]), s: String(w[6]), st: String(w[4]), v: v, at: String(w[8]) };
+  });
+  var json = JSON.stringify(m);
+  if (json.length < 95000) c.put("stanyWoo", json, 600);
+  return m;
+}
+
+function ustawWyzwalaczStanow_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "pobierzStanyWoo") ScriptApp.deleteTrigger(t); });
+  var co = parseInt(wlasciwosc_("WOO_STANY_CO"), 10);
+  if (!(co > 0)) return;
+  var b = ScriptApp.newTrigger("pobierzStanyWoo").timeBased();
+  if (co >= 24) b.everyDays(1).atHour(5).create(); // raz dziennie rano
+  else b.everyHours([1, 2, 4, 6, 8, 12].filter(function (h) { return h <= co; }).pop() || 1).create();
 }
 
 /** Zapytanie do REST API WooCommerce z kluczem (zapis wymaga uprawnienia Read/Write). */

@@ -365,7 +365,10 @@ export default function Catalog() {
                       {p.category ? <><div className="font-medium">{c[0]}</div><div className="text-stone-500">{c.slice(1).join(" › ")}</div></>
                         : <span className="text-amber-600">bez kategorii</span>}
                     </td>
-                    <td className="p-2 text-right">{p.quantity || 1}</td>
+                    <td className="p-2 text-right">
+                      {p.quantity || 1}
+                      {p.woo && <div className={`text-[11px] ${p.woo.q > 0 || p.woo.s === "instock" ? "text-emerald-700" : "text-red-600"}`} title="Stan w sklepie WooCommerce">sklep: {p.woo.q ?? (p.woo.s === "instock" ? "jest" : "brak")}</div>}
+                    </td>
                     <td className="p-2 text-xs font-mono text-stone-500">
                       {p.ean && <div title="EAN wewnętrzny">{p.ean}</div>}
                       {p.gtin && <div className="text-emerald-700" title="GS1">{p.gtin}</div>}
