@@ -49,6 +49,7 @@ export default function ProductView() {
   const [photoStyle, setPhotoStyle] = useState("");
   const photoInput = useRef<HTMLInputElement>(null);
   const photoEdit = trpc.products.photos.useMutation();
+  const clearAiError = trpc.products.update.useMutation();
   const [symbolOpen, setSymbolOpen] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
 
@@ -147,7 +148,11 @@ export default function ProductView() {
         </Card>
 
         {product.aiError && (
-          <p className="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded-lg p-3">AI: {product.aiError}</p>
+          <div className="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded-lg p-3 flex items-start gap-2">
+            <p className="flex-1">AI (przy dodaniu produktu): {product.aiError}</p>
+            <button type="button" className="underline shrink-0" disabled={clearAiError.isPending}
+              onClick={() => clearAiError.mutateAsync({ id: product.id, clearAiError: true }).then(() => refetch())}>Ukryj</button>
+          </div>
         )}
 
         {/* Zdjęcia */}
@@ -284,7 +289,11 @@ export default function ProductView() {
                 <p className="font-medium">{product.origin || "—"}</p>
               </div>
               <div>
-                <span className="text-stone-500">Wymiary</span>
+                <span className="text-stone-500">Wymiary produktu</span>
+                <p className="font-medium">{product.productDimensions || "—"}</p>
+              </div>
+              <div>
+                <span className="text-stone-500">Wymiary do wysyłki</span>
                 <p className="font-medium">{product.dimensions || "—"}</p>
               </div>
               <div>

@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.7.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.8.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -96,7 +96,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -302,7 +302,7 @@ var AKCJE = {
       var rekord = {
         id: nastepneId_("PRODUKTY"), shipmentId: s.id, productId: String(nr), ean: eanZNumeru_(nr),
         gtin: "", entity: s.entity, name: m.name || "", category: m.category || "", origin: m.origin || "",
-        dimensions: m.dimensions || "", weight: m.weight || "", material: m.material || "", purchaseCost: num_(m.purchaseCost),
+        dimensions: m.dimensions || "", productDimensions: m.productDimensions || "", weight: m.weight || "", material: m.material || "", purchaseCost: num_(m.purchaseCost),
         purchaseCurrency: s.currency || "PLN", suggestedPrice: num_(m.suggestedPrice),
         marginPercent: marza_(m.purchaseCost, m.suggestedPrice), quantity: m.quantity || 1,
         descriptionRaw: m.descriptionRaw || "", descriptionShop: "", descriptionFb: "", descriptionIg: "", usp: "",
@@ -313,6 +313,7 @@ var AKCJE = {
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
       };
       synchronizujPola_(rekord, rekord);
+      if (rekord.productDimensions) upewnijKolumne_("PRODUKTY", "productDimensions");
       dopisz_("PRODUKTY", rekord);
       return rekord;
     });
@@ -347,9 +348,11 @@ var AKCJE = {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     var pola = ["name", "category", "origin", "dimensions", "material", "descriptionRaw", "usp",
-      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags", "location", "packageNo", "descriptionShort", "photoPrompt"];
+      "descriptionShop", "descriptionFb", "descriptionIg", "weight", "tags", "location", "packageNo", "descriptionShort", "photoPrompt", "productDimensions"];
     if (d.photoPrompt !== undefined) upewnijKolumne_("PRODUKTY", "photoPrompt");
+    if (d.productDimensions !== undefined) upewnijKolumne_("PRODUKTY", "productDimensions");
     var zm = {};
+    if (d.clearAiError) zm.aiError = "";
     pola.forEach(function (k) { if (d[k] !== undefined && d[k] !== null) zm[k] = d[k]; });
     if (d.attributes && typeof d.attributes === "object") {
       var at = {};
@@ -495,7 +498,7 @@ var AKCJE = {
       var blob = Utilities.newBlob(Utilities.base64Decode(d.voiceNote.contentBase64), d.voiceNote.contentType || "audio/mp4", "glosowka" + rozszerzenie_(d.voiceNote.contentType, "m4a"));
       var slowa = [];
       ust.dictionaries.forEach(function (s) { if (s.type === "lista" || s.type === "wiele") slowa = slowa.concat(s.values); });
-      transkrypcja = transkrybuj_(blob, slowa);
+      if (wlasciwosc_("OPENAI_KEY")) transkrypcja = transkrybuj_(blob, slowa);
       if (d.id) {
         try {
           var p = znajdz_("PRODUKTY", d.id);
@@ -507,6 +510,7 @@ var AKCJE = {
       }
       tekst = [tekst, transkrypcja].filter(String).join("\n");
     }
+    if (!tekst && d.voiceNote && !wlasciwosc_("OPENAI_KEY")) throw new Error("Głosówki nie są przepisywane (brak OpenAI) – podyktuj opis Wisprem w polu tekstowym");
     if (!tekst) throw new Error("Nagraj głosówkę albo wpisz tekst");
     var dane = wyciagnijDane_(tekst + (d.category ? "\n(Kategoria produktu: " + d.category + ")" : ""), ust.categories, ust.dictionaries);
     if (dane.category && ust.categories.indexOf(dane.category) < 0) delete dane.category;
@@ -521,7 +525,7 @@ var AKCJE = {
     if (d.draft) p = Object.assign(p, d.draft); // niezapisane zmiany z formularza
     var op = generujOpisy_(p, AKCJE["settings.get"]({}, null));
     var zm = { descriptionShop: op.shop || "", descriptionShort: op.short || "", descriptionFb: op.fb || "", descriptionIg: op.ig || "", updatedAt: new Date().toISOString() };
-    if (!d.preview) zmien_("PRODUKTY", p.id, zm);
+    if (!d.preview) zmien_("PRODUKTY", p.id, Object.assign({ aiError: "" }, zm));
     loguj_(u, "AI napisało opisy", "PRODUKTY", p.id, "");
     return zm;
   },
@@ -826,6 +830,31 @@ var AKCJE = {
     o.apiVersion = WERSJA_API;
     o.scriptVersion = WERSJA_SKRYPTU;
     return o;
+  },
+
+  /**
+   * Konfigurator numeru opakowania (jak spis z telefonu w aplikacji Magazyn): człony, np. SC + 9 + /2 = „SC9/2”.
+   * Każdy użytkownik może dopisać wartość albo nowy człon – zapis w USTAWIENIA, klucz KONFIGURATOR_OPAKOWAN (JSON).
+   * d.segments = [{ name, sep, values: [..] }]
+   */
+  "packageConfig.save": function (d, u) {
+    var seg = (d.segments || []).map(function (x) {
+      var vals = [];
+      (x.values || []).forEach(function (v) { v = String(v || "").trim().toUpperCase(); if (v && vals.indexOf(v) < 0) vals.push(v); });
+      return { name: String(x.name || "").trim() || "Człon", sep: String(x.sep || "").slice(0, 3), values: vals };
+    }).filter(function (x) { return x.values.length || x.name; });
+    if (!seg.length) throw new Error("Konfigurator musi mieć co najmniej jeden człon");
+    return zablokuj_(function () {
+      var sh = karta_("USTAWIENIA");
+      var w = sh.getDataRange().getValues();
+      var json = JSON.stringify(seg);
+      for (var i = 1; i < w.length; i++) {
+        if (w[i][0] === "KONFIGURATOR_OPAKOWAN") { sh.getRange(i + 1, 2).setValue(json); loguj_(u, "zmieniono konfigurator opakowań", "USTAWIENIA", "", ""); return { ok: true, segments: seg }; }
+      }
+      sh.appendRow(["KONFIGURATOR_OPAKOWAN", json, "Człony numeru opakowania (aplikacja)"]);
+      loguj_(u, "zmieniono konfigurator opakowań", "USTAWIENIA", "", "");
+      return { ok: true, segments: seg };
+    });
   },
 
   /** Teksty marki i inne ustawienia z karty USTAWIENIA. */
@@ -1612,7 +1641,8 @@ function przetworzProdukt_(id, kto) {
 
   // 1. Transkrypcja
   var tekst = p.transcription;
-  if (!tekst && p.voiceNoteId) {
+  // Bez klucza OpenAI transkrypcja jest wyłączona (dyktowanie przez Wispr) – to nie błąd.
+  if (!tekst && p.voiceNoteId && wlasciwosc_("OPENAI_KEY")) {
     try {
       var slowa = [];
       ust.dictionaries.forEach(function (s) { if (s.type === "lista" || s.type === "wiele") slowa = slowa.concat(s.values); });
@@ -1628,7 +1658,7 @@ function przetworzProdukt_(id, kto) {
     try { dane = wyciagnijDane_(tekst, ust.categories, ust.dictionaries); }
     catch (e) { bledy.push("ekstrakcja: " + e.message); }
   }
-  ["name", "category", "origin", "dimensions", "material", "descriptionRaw", "usp"].forEach(function (k) {
+  ["name", "category", "origin", "dimensions", "productDimensions", "material", "descriptionRaw", "usp"].forEach(function (k) {
     if (!p[k] && dane[k]) zm[k] = dane[k];
   });
   if (!p.weight && dane.weight) zm.weight = dane.weight;
@@ -1798,9 +1828,10 @@ function wyciagnijDane_(tekst, kategorie, sl) {
     "Jesteś asystentem katalogowania produktów sklepu z rękodziełem z Ameryki Południowej.\n" +
     "Z transkrypcji głosówki wyciągnij dane produktu. Pomiń pola, których nie ma w tekście – nie zgaduj.\n" +
     "Kategoria (pole category) to dokładnie jedna ścieżka z listy, najgłębsza pasująca, albo pomiń pole:\n" + kategorie.join("\n") + "\n" +
-    "Wymiary w formacie \"dł. x szer. x wys. cm\" albo \"45 cm\". Ceny jako liczby. Waga w kg.\n" +
+    "Wymiary w formacie \"dł. x szer. x wys. cm\" albo \"45 cm\". productDimensions = prawdziwe wymiary produktu (np. długość naszyjnika); " +
+    "dimensions = wymiary paczki do wysyłki (produkt złożony/zapakowany) – tylko gdy w tekście mowa o wysyłce, opakowaniu albo wymiarach po złożeniu. Ceny jako liczby. Waga w kg.\n" +
     (atrybuty ? "Atrybuty sklepu – używaj dokładnie wartości z listy, jeśli pasują:\n" + atrybuty + "\n" : "") +
-    "Zwróć wyłącznie JSON z polami: name, category, origin, dimensions, weight, material, " +
+    "Zwróć wyłącznie JSON z polami: name, category, origin, productDimensions, dimensions, weight, material, " +
     "purchaseCost, purchaseCurrency, suggestedPrice, quantity, descriptionRaw, usp, " +
     "attributes (obiekt {nazwa atrybutu: wartość}, tylko te z tekstu).\n\n" +
     "Transkrypcja:\n\"\"\"\n" + tekst + "\n\"\"\"";
@@ -1814,7 +1845,7 @@ function generujOpisy_(p, ust) {
     (ust.zakazaneSlowa ? "Nie używaj słów: " + ust.zakazaneSlowa + "\n" : "") +
     "Opis ręczny od właściciela jest najważniejszym źródłem – zachowaj jego fakty i sens. Nie wymyślaj faktów, których nie ma w danych.\n\nDane:\n" +
     JSON.stringify({ nazwa: p.name, kategoria: p.category, pochodzenie: p.origin, materiał: p.material,
-      wymiary: p.dimensions, waga: p.weight, opisRęczny: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {} }) +
+      wymiary: p.productDimensions || "", waga: p.weight, opisRęczny: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {} }) +
     "\n\nZwróć wyłącznie JSON: {" +
     "\"shop\": opis do sklepu 120–200 słów w HTML (akapity <p>, opcjonalnie lista <ul><li> z cechami: materiał, wymiary, pochodzenie), pod SEO, " +
     "\"short\": krótki opis do WooCommerce, 1–2 zdania, bez HTML, " +
@@ -1842,7 +1873,7 @@ function llm_(prompt, maxTokens, model) {
     return JSON.parse(r.getContentText()).content.map(function (c) { return c.text || ""; }).join("");
   }
   var ko = wlasciwosc_("OPENAI_KEY");
-  if (!ko) throw new Error("brak ANTHROPIC_KEY i OPENAI_KEY");
+  if (!ko) throw new Error("brak klucza Anthropic (Ustawienia → Integracje)");
   var r2 = UrlFetchApp.fetch("https://api.openai.com/v1/chat/completions", {
     method: "post", contentType: "application/json", muteHttpExceptions: true,
     headers: { Authorization: "Bearer " + ko },

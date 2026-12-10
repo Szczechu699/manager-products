@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { DictList } from "@/components/ProductEditDialog";
 import { dictByField } from "@/lib/dictionaries";
 import { trpc } from "@/providers/trpc";
@@ -19,7 +19,11 @@ import { ENTITIES } from "@contracts/index";
 import { ArrowLeft, Plus, Truck, Package, Calendar } from "lucide-react";
 
 export default function ShipmentsList() {
-  const [open, setOpen] = useState(false);
+  // „Dodaj dostawę” z ekranu Start otwiera od razu formularz, a po zapisie przechodzi do dodawania produktów
+  const [params] = useSearchParams();
+  const fromStart = params.get("nowa") === "1";
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(fromStart);
   const { data: settings } = trpc.settings.get.useQuery();
   const [newShipment, setNewShipment] = useState({ name: "", supplier: "", entity: "", currency: "PLN" });
 
@@ -28,7 +32,7 @@ export default function ShipmentsList() {
 
   const handleCreate = async () => {
     if (!newShipment.name || !newShipment.entity) return;
-    await createMutation.mutateAsync({
+    const r = await createMutation.mutateAsync({
       name: newShipment.name,
       supplier: newShipment.supplier || undefined,
       entity: newShipment.entity,
@@ -36,6 +40,7 @@ export default function ShipmentsList() {
     });
     setNewShipment({ name: "", supplier: "", entity: "", currency: "PLN" });
     setOpen(false);
+    if (fromStart && r?.id) { navigate(`/rejestracja/${r.id}`); return; }
     refetch();
   };
 

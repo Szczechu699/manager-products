@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import PackageNoPicker from "@/components/PackageNoPicker";
 import CategoryPicker from "@/components/CategoryPicker";
 import AttributeFields from "@/components/AttributeFields";
 import PriceHint from "@/components/PriceHint";
@@ -19,12 +20,12 @@ import { dictByField, productAttributes, type Dict } from "@/lib/dictionaries";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const empty = {
-  name: "", category: "", origin: "", material: "", dimensions: "", weight: "",
+  name: "", category: "", origin: "", material: "", dimensions: "", productDimensions: "", weight: "",
   purchaseCost: "", suggestedPrice: "", quantity: "1", descriptionRaw: "", usp: "", tags: "", location: "", packageNo: "", photoPrompt: "",
   descriptionShort: "", descriptionShop: "", descriptionFb: "", descriptionIg: "",
 };
 type Form = typeof empty;
-const AI_FIELDS: (keyof Form)[] = ["name", "category", "origin", "material", "dimensions", "weight", "purchaseCost", "suggestedPrice", "quantity", "descriptionRaw", "usp"];
+const AI_FIELDS: (keyof Form)[] = ["name", "category", "origin", "material", "productDimensions", "dimensions", "weight", "purchaseCost", "suggestedPrice", "quantity", "descriptionRaw", "usp"];
 
 /** Lista podpowiedzi ze słownika (Ustawienia → Słowniki). Można wpisać też inną wartość. */
 export function DictList({ id, values }: { id: string; values?: string[] }) {
@@ -172,9 +173,13 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
           <div className={`rounded-md ${hl("category")}`}>
             <CategoryPicker paths={settings?.categories || []} value={f.category} onChange={(v) => setF((p) => ({ ...p, category: v }))} />
           </div>
+          <div>
+            <Label>Wymiary produktu <span className="text-stone-400 font-normal">(do opisu i atrybutów)</span></Label>
+            <Input className={`mt-1 ${hl("productDimensions")}`} value={f.productDimensions} onChange={set("productDimensions")} placeholder="np. długość 45 cm" />
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Wymiary</Label>
+              <Label>Wymiary do wysyłki <span className="text-stone-400 font-normal">(po złożeniu)</span></Label>
               <Input className={`mt-1 ${hl("dimensions")}`} value={f.dimensions} onChange={set("dimensions")} placeholder="10 x 5 x 3 cm" />
             </div>
             <div>
@@ -204,14 +209,13 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
               <DictList id="dl-tags" values={tagsDict?.values} />
             </div>
             <div>
-              <Label>Lokalizacja</Label>
+              <Label>Lokalizacja <span className="text-stone-400 font-normal">(Elsterska/Weteranów)</span></Label>
               <Input className="mt-1" list="dl-loc" value={f.location} onChange={set("location")} />
               <DictList id="dl-loc" values={dictByField(dicts, "location")?.values} />
             </div>
             <div>
               <Label>Nr opakowania</Label>
-              <Input className="mt-1" list="dl-pack" value={f.packageNo} onChange={set("packageNo")} />
-              <DictList id="dl-pack" values={dictByField(dicts, "packageNo")?.values} />
+              <PackageNoPicker className="mt-1" value={f.packageNo} settings={settings} onChange={(v) => setF((p) => ({ ...p, packageNo: v }))} />
             </div>
           </div>
           <div className="border-t border-stone-100 pt-3">

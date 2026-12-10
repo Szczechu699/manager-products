@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { Routes, Route, Navigate } from "react-router"
 import Home from "./pages/Home"
 import Register from "./pages/Register"
+import Scanner from "./pages/Scanner"
 import ReviewQueue from "./pages/ReviewQueue"
 import ShipmentsList from "./pages/ShipmentsList"
 import ShipmentView from "./pages/ShipmentView"
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="/produkt/:id" element={<ProductView />} />
         <Route path="/katalog" element={<Catalog />} />
         <Route path="/kody" element={<Codes />} />
+        <Route path="/skaner" element={<Scanner />} />
         <Route path="/import" element={<ImportWoo />} />
         <Route path="/zgloszenia" element={<Reports />} />
         <Route path="/ustawienia" element={<Settings />} />

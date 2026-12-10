@@ -14,14 +14,6 @@ interface Service { id: string; name: string; what: string; fields: Field[]; lin
 
 const SERVICES: Service[] = [
   {
-    id: "openai", name: "OpenAI – transkrypcja głosówek", what: "Zamienia nagranie na tekst.",
-    keyUrl: "https://platform.openai.com/api-keys",
-    fields: [
-      { key: "OPENAI_KEY", label: "Klucz API (sk-…)", secret: true },
-      { key: "MODEL_TRANSKRYPCJA", label: "Model", hint: "gpt-transcribe (whisper-1 OpenAI wyłącza 26.02.2027)" },
-    ],
-  },
-  {
     id: "anthropic", name: "Anthropic Claude – dane i opisy", what: "Wyciąga dane z głosówki, uzupełnia atrybuty i pisze opisy do sklepu, FB i IG.",
     keyUrl: "https://console.anthropic.com/settings/keys",
     fields: [

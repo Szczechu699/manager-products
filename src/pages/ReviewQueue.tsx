@@ -13,7 +13,7 @@ type Product = any;
 const fieldLabels: Record<string, string> = {
   name: "Nazwa",
   category: "Kategoria",
-  dimensions: "Wymiary",
+  dimensions: "Wymiary do wysyłki",
   purchaseCost: "Koszt zakupu",
   suggestedPrice: "Cena sprzedaży",
 };
