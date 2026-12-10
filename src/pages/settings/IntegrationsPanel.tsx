@@ -40,7 +40,7 @@ const SERVICES: Service[] = [
     ],
   },
   {
-    id: "woo", name: "WooCommerce – odczyt słowników", what: "Pobiera ze sklepu kategorie i atrybuty (Ustawienia → Słowniki → Sprawdź sklep). Tylko odczyt. Bez klucza działa publiczne Store API; klucz REST z uprawnieniem Read widzi też puste kategorie.",
+    id: "woo", name: "WooCommerce – odczyt słowników", what: "Pobiera ze sklepu kategorie i atrybuty (przycisk „Aktualizuj ze sklepu” w Kategoriach i w Słownikach). Tylko odczyt. Bez klucza działa publiczne Store API; klucz REST z uprawnieniem Read widzi też puste kategorie.",
     keyUrl: "https://oneriver.pl/wp-admin/admin.php?page=wc-settings&tab=advanced&section=keys",
     fields: [
       { key: "WOO_URL", label: "Adres sklepu", hint: "domyślnie https://oneriver.pl" },

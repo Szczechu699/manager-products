@@ -37,10 +37,10 @@ export default function WooSyncPanel() {
         <div className="flex items-center gap-2">
           <p className="flex-1 font-medium">Słowniki ze sklepu WooCommerce</p>
           <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run(false)}>
-            {busy === "check" ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <RefreshCw className="w-4 h-4 mr-1" />} Sprawdź sklep
+            {busy === "check" ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <RefreshCw className="w-4 h-4 mr-1" />} Aktualizuj ze sklepu
           </Button>
         </div>
-        <p className="text-xs text-stone-500">Pobiera kategorie i atrybuty z wartościami ze sklepu i pokazuje, czego brakuje w aplikacji. Tylko odczyt – w sklepie nic się nie zmienia.</p>
+        <p className="text-xs text-stone-500">Pobiera ze sklepu kategorie i atrybuty z wartościami (także atrybuty wpisane w samym produkcie, np. średnica rurki) i pokazuje, czego brakuje w aplikacji. Tylko odczyt – w sklepie nic się nie zmienia.</p>
         {err && <p className="text-xs text-red-600">{err}{/Nieznana akcja/.test(err) ? " – wdróż nową wersję skryptu." : ""}</p>}
         {r && (
           <div className="space-y-2">

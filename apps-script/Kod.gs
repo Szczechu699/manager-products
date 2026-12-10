@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.8.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.8.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -1321,6 +1321,26 @@ function pobierzSlownikiWoo_() {
   var atrybuty = pobierz("/products/attributes").map(function (a) {
     var wart = pobierz("/products/attributes/" + a.id + "/terms").map(function (t) { return tekst(t.name); }).filter(String);
     return { name: tekst(a.name), values: wart };
+  });
+  // Atrybuty „własne” produktu (wpisane w samym produkcie, np. Średnica rurki przy kuripe) nie są na liście globalnej –
+  // zbieramy je z produktów. REST z kluczem widzi też produkty prywatne i szkice.
+  var lokalne = {};
+  pobierz(rest ? "/products?status=any&_fields=attributes" : "/products").forEach(function (pr) {
+    (pr.attributes || []).forEach(function (at) {
+      if (at.id) return; // globalny – już jest wyżej
+      var n = tekst(at.name);
+      if (!n) return;
+      var l = lokalne[n] = lokalne[n] || {};
+      var opcje = at.options || (at.terms || []).map(function (t) { return t.name; });
+      opcje.forEach(function (o) { o = tekst(o); if (o) l[o] = true; });
+    });
+  });
+  var poNazwie = {};
+  atrybuty.forEach(function (a) { poNazwie[a.name.toLowerCase()] = a; });
+  Object.keys(lokalne).forEach(function (n) {
+    var a = poNazwie[n.toLowerCase()];
+    if (!a) { a = { name: n, values: [] }; atrybuty.push(a); poNazwie[n.toLowerCase()] = a; }
+    Object.keys(lokalne[n]).forEach(function (v) { if (a.values.indexOf(v) < 0) a.values.push(v); });
   });
   return { source: rest ? "REST API (klucz)" : "Store API (publiczne)", categories: kategorie.sort(), attributes: atrybuty };
 }
