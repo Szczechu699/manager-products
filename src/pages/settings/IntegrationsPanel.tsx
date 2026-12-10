@@ -14,14 +14,6 @@ interface Service { id: string; name: string; what: string; fields: Field[]; lin
 
 const SERVICES: Service[] = [
   {
-    id: "openai", name: "OpenAI – transkrypcja głosówek", what: "Zamienia nagranie na tekst.",
-    keyUrl: "https://platform.openai.com/api-keys",
-    fields: [
-      { key: "OPENAI_KEY", label: "Klucz API (sk-…)", secret: true },
-      { key: "MODEL_TRANSKRYPCJA", label: "Model", hint: "gpt-transcribe (whisper-1 OpenAI wyłącza 26.02.2027)" },
-    ],
-  },
-  {
     id: "anthropic", name: "Anthropic Claude – dane i opisy", what: "Wyciąga dane z głosówki, uzupełnia atrybuty i pisze opisy do sklepu, FB i IG.",
     keyUrl: "https://console.anthropic.com/settings/keys",
     fields: [
@@ -45,6 +37,15 @@ const SERVICES: Service[] = [
       { key: "PHOTOROOM_FORMAT", label: "Format pliku", hint: "jpeg (mniejsze pliki, szybszy sklep) albo png" },
       { key: "PHOTOROOM_SWIATLO", label: "Poprawa światła", hint: "brak albo zachowaj_kolory (AI wyrównuje światło bez zmiany barw – do ciemnych zdjęć)" },
       { key: "PHOTOROOM_PROMPT", label: "Prompt – styl ai", multiline: true, hint: "Po angielsku. Styl ai przerysowuje produkt (1024 px) – tylko do testów i grafik do social mediów." },
+    ],
+  },
+  {
+    id: "woo", name: "WooCommerce – odczyt słowników", what: "Pobiera ze sklepu kategorie i atrybuty (Ustawienia → Słowniki → Sprawdź sklep). Tylko odczyt. Bez klucza działa publiczne Store API; klucz REST z uprawnieniem Read widzi też puste kategorie.",
+    keyUrl: "https://oneriver.pl/wp-admin/admin.php?page=wc-settings&tab=advanced&section=keys",
+    fields: [
+      { key: "WOO_URL", label: "Adres sklepu", hint: "domyślnie https://oneriver.pl" },
+      { key: "WOO_KEY", label: "Consumer key (ck_…), uprawnienie Read", secret: true },
+      { key: "WOO_SECRET", label: "Consumer secret (cs_…)", secret: true },
     ],
   },
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder. Zdjęcia usunięte albo dodane w folderze na Dysku aplikacja zauważa przy otwarciu produktu i co 15 minut.", fields: [], link: "folder", linkLabel: "Otwórz folder" },

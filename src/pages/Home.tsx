@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ArrowRight,
   Barcode,
+  ScanLine,
   MessageSquare,
   Settings as SettingsIcon,
   LayoutList,
@@ -105,15 +106,15 @@ export default function Home() {
 
         {/* Szybkie akcje */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 mb-6">
-          <Link to="/rejestracja">
+          <Link to="/dostawy?nowa=1">
             <Card className="bg-stone-900 text-white hover:bg-stone-800 transition-colors cursor-pointer">
               <CardContent className="p-5 flex items-center gap-4">
                 <div className="w-12 h-12 rounded-full bg-stone-700 flex items-center justify-center">
                   <Camera className="w-6 h-6" />
                 </div>
                 <div>
-                  <div className="font-semibold">Dodaj produkt</div>
-                  <div className="text-sm text-stone-400">Zdjęcia + głosówka, Symbol i EAN nadają się same</div>
+                  <div className="font-semibold">Dodaj dostawę</div>
+                  <div className="text-sm text-stone-400">Nowa dostawa, potem produkty: zdjęcia + opis, Symbol i EAN nadają się same</div>
                 </div>
               </CardContent>
             </Card>
@@ -198,9 +199,9 @@ export default function Home() {
             <Package className="w-5 h-5" />
             <span className="text-xs">Start</span>
           </Link>
-          <Link to="/rejestracja" className="flex flex-col items-center gap-1 text-stone-500">
-            <Camera className="w-5 h-5" />
-            <span className="text-xs">Dodaj</span>
+          <Link to="/skaner" className="flex flex-col items-center gap-1 text-stone-500">
+            <ScanLine className="w-5 h-5" />
+            <span className="text-xs">Skaner</span>
           </Link>
           <Link to="/kolejka" className="flex flex-col items-center gap-1 text-stone-500 relative">
             <ListChecks className="w-5 h-5" />

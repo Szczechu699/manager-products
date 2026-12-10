@@ -102,7 +102,6 @@ export default function Settings() {
             <CardContent className="p-4 text-sm space-y-1">
               <p className="font-medium mb-2">Usługi po stronie serwera</p>
               {[
-                ["Transkrypcja (Whisper)", server.ai?.transkrypcja],
                 ["Ekstrakcja i opisy (AI)", server.ai?.tekst],
                 ["Packshot (Photoroom)", server.ai?.packshot],
                 ["Sprawdzanie Symboli w magazynie", server.ai?.magazyn],

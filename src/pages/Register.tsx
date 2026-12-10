@@ -17,13 +17,24 @@ import CategoryPicker from "@/components/CategoryPicker";
 import AttributeFields from "@/components/AttributeFields";
 import PriceHint from "@/components/PriceHint";
 import { DictList } from "@/components/ProductEditDialog";
+import PackageNoPicker from "@/components/PackageNoPicker";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const MAX_PHOTOS = 6;
 const emptyForm = {
   name: "", category: "", purchaseCost: "", suggestedPrice: "", quantity: "1",
-  dimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "", photoPrompt: "",
+  dimensions: "", productDimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "", photoPrompt: "",
 };
+
+// Lokalizacja i nr opakowania „globalnie”: zostają na kolejne produkty, dopóki ich nie zmienisz (jak spis z telefonu w Magazynie).
+const PLACE_KEY = "mp-ostatnie-miejsce";
+function lastPlace(): { location: string; packageNo: string } {
+  try { const o = JSON.parse(localStorage.getItem(PLACE_KEY) || "{}"); return { location: o.location || "", packageNo: o.packageNo || "" }; }
+  catch { return { location: "", packageNo: "" }; }
+}
+function rememberPlace(location: string, packageNo: string) {
+  try { localStorage.setItem(PLACE_KEY, JSON.stringify({ location, packageNo })); } catch { /* bez pamięci */ }
+}
 
 interface Draft {
   form: typeof emptyForm;
@@ -47,7 +58,7 @@ export default function Register() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState(() => ({ ...emptyForm, ...lastPlace() }));
   const [attrs, setAttrs] = useState<Record<string, string>>({});
   const [more, setMore] = useState(false);
   const [restored, setRestored] = useState(false);
@@ -70,7 +81,7 @@ export default function Register() {
     setRestored(false);
     loadDraft<Draft>(draftKey).then((d) => {
       if (d) {
-        setForm({ ...emptyForm, ...d.form });
+        setForm({ ...emptyForm, ...lastPlace(), ...d.form });
         setAttrs(d.attrs || {});
         setPhotos(d.photos || []);
         setMore(!!d.more);
@@ -139,7 +150,7 @@ export default function Register() {
     setPhotos([]);
     setAudioBlob(null);
     setAudioUrl(null);
-    setForm(emptyForm);
+    setForm((p) => ({ ...emptyForm, location: p.location, packageNo: p.packageNo }));
     setAttrs({});
     void clearDraft(draftKey);
   };
@@ -169,6 +180,7 @@ export default function Register() {
             suggestedPrice: form.suggestedPrice ? parseFloat(form.suggestedPrice.replace(",", ".")) : undefined,
             quantity: form.quantity ? parseInt(form.quantity) : 1,
             dimensions: form.dimensions || undefined,
+            productDimensions: form.productDimensions || undefined,
             weight: form.weight || undefined,
             descriptionRaw: form.descriptionRaw || undefined,
             photoPrompt: form.photoPrompt || undefined,
@@ -180,6 +192,7 @@ export default function Register() {
         },
         form.name || `Produkt z ${new Date().toLocaleTimeString("pl-PL")}`,
       );
+      rememberPlace(form.location, form.packageNo);
       // Telefon od razu gotowy na kolejny produkt – wysyłka idzie w tle
       setSuccess(true);
       resetForm();
@@ -353,15 +366,38 @@ export default function Register() {
               onUse={(v) => setForm((p) => ({ ...p, suggestedPrice: v }))} />
           </div>
 
+          {/* Miejsce: zostaje na kolejne produkty, dopóki go nie zmienisz */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label className="text-xs text-stone-500">Lokalizacja (Elsterska/Weteranów)</Label>
+              <div className="mt-1 flex gap-1">
+                {(dictByField(dicts, "location")?.values?.length ? dictByField(dicts, "location")!.values : ["WETERANÓW", "ELSTERSKA"]).map((v) => (
+                  <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, location: p.location === v ? "" : v }))}
+                    className={`flex-1 h-9 rounded border text-[11px] font-medium ${form.location === v ? "bg-stone-900 text-white border-stone-900" : "bg-white border-stone-300 text-stone-700"}`}>
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs text-stone-500">Nr opakowania</Label>
+              <PackageNoPicker className="mt-1" value={form.packageNo} settings={settings} onChange={(v) => setForm((p) => ({ ...p, packageNo: v }))} />
+            </div>
+            <p className="col-span-2 -mt-2 text-[11px] text-stone-500">Lokalizacja i opakowanie zostają dla kolejnych produktów, dopóki ich nie zmienisz.</p>
+          </div>
           <button type="button" onClick={() => setMore(!more)} className="w-full flex items-center justify-between text-sm font-medium text-stone-700 border border-stone-200 rounded-lg px-3 py-2 bg-white">
-            Więcej danych (atrybuty sklepu, wymiary, lokalizacja, cechy)
+            Więcej danych (atrybuty sklepu, wymiary, cechy)
             {more ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
           {more && (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2">
+                  <Label className="text-xs text-stone-500">Wymiary produktu (do opisu i atrybutów)</Label>
+                  <Input className="mt-1" value={form.productDimensions} onChange={set("productDimensions")} placeholder="np. długość 45 cm" />
+                </div>
                 <div>
-                  <Label className="text-xs text-stone-500">Wymiary</Label>
+                  <Label className="text-xs text-stone-500">Wymiary do wysyłki (po złożeniu)</Label>
                   <Input className="mt-1" value={form.dimensions} onChange={set("dimensions")} placeholder="10 x 5 x 3 cm" />
                 </div>
                 <div>
@@ -371,18 +407,6 @@ export default function Register() {
               </div>
               {!form.category && <p className="text-xs text-stone-500">Wybierz kategorię, żeby zobaczyć atrybuty dla niej (np. zapięcie kolczyków, długość naszyjnika, rozmiar).</p>}
               <AttributeFields dicts={dicts} category={form.category} value={attrs} onChange={setAttrs} />
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label className="text-xs text-stone-500">Lokalizacja</Label>
-                  <Input className="mt-1" list="dl-loc-reg" value={form.location} onChange={set("location")} />
-                  <DictList id="dl-loc-reg" values={dictByField(dicts, "location")?.values} />
-                </div>
-                <div>
-                  <Label className="text-xs text-stone-500">Nr opakowania</Label>
-                  <Input className="mt-1" list="dl-pack-reg" value={form.packageNo} onChange={set("packageNo")} />
-                  <DictList id="dl-pack-reg" values={dictByField(dicts, "packageNo")?.values} />
-                </div>
-              </div>
               <div>
                 <Label className="text-xs text-stone-500">Znaczniki (tagi)</Label>
                 <Input className="mt-1" list="dl-tags-reg" value={form.tags} onChange={set("tags")} placeholder="po przecinku" />
