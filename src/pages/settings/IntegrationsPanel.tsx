@@ -40,12 +40,13 @@ const SERVICES: Service[] = [
     ],
   },
   {
-    id: "woo", name: "WooCommerce – odczyt słowników", what: "Pobiera ze sklepu kategorie i atrybuty (przycisk „Aktualizuj ze sklepu” w Kategoriach i w Słownikach). Tylko odczyt. Bez klucza działa publiczne Store API; klucz REST z uprawnieniem Read widzi też puste kategorie.",
+    id: "woo", name: "WooCommerce – kategorie i atrybuty", what: "Pobiera ze sklepu kategorie i atrybuty (przycisk „Aktualizuj ze sklepu” w Kategoriach i w Słownikach). Do odczytu wystarczy klucz Read, a do wysyłania i zmian nazw potrzebny jest Read/Write. Produktów aplikacja w sklepie nie zmienia.",
     keyUrl: "https://oneriver.pl/wp-admin/admin.php?page=wc-settings&tab=advanced&section=keys",
     fields: [
       { key: "WOO_URL", label: "Adres sklepu", hint: "domyślnie https://oneriver.pl" },
       { key: "WOO_KEY", label: "Consumer key (ck_…), uprawnienie Read", secret: true },
       { key: "WOO_SECRET", label: "Consumer secret (cs_…)", secret: true },
+      { key: "WOO_ZAPIS", label: "Przenoś zmiany nazw do sklepu", hint: "tak (domyślnie) = zmiana nazwy kategorii, atrybutu albo wartości w aplikacji zmienia ją też w sklepie (klucz Odczyt/Zapis); nie = tylko w aplikacji" },
     ],
   },
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder. Zdjęcia usunięte albo dodane w folderze na Dysku aplikacja zauważa przy otwarciu produktu i co 15 minut.", fields: [], link: "folder", linkLabel: "Otwórz folder" },

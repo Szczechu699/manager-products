@@ -83,7 +83,7 @@ export default function CategoriesEditor({ admin }: { admin: boolean }) {
     setDirty(false);
     const fo = res.folders || {};
     setMsg(`Zapisano ${res.saved} kategorii${res.productsMoved ? `, zmieniono kategorię w ${res.productsMoved} produktach` : ""}` +
-      `${fo.created ? `, nowe foldery: ${fo.created}` : ""}${fo.deleted ? `, foldery w koszu: ${fo.deleted}` : ""}${fo.uncategorized ? `, produktów bez kategorii: ${fo.uncategorized}` : ""}.`);
+      `${fo.created ? `, nowe foldery: ${fo.created}` : ""}${fo.deleted ? `, foldery w koszu: ${fo.deleted}` : ""}${fo.uncategorized ? `, produktów bez kategorii: ${fo.uncategorized}` : ""}.` + (res.shop ? ` ${res.shop}` : ""));
     refetch();
   };
 
