@@ -4,7 +4,8 @@
 import { countryCode, productType } from "@/lib/productData";
 
 const HEADERS = [
-  "Rodzaj", "SKU", "GTIN, UPC, EAN lub ISBN", "Nazwa", "Opublikowano", "Wyróżniony produkt?",
+  // „Type” i GTIN po angielsku: polskie nagłówki tych dwóch kolumn importer nie zawsze rozpoznaje
+  "Type", "SKU", "GTIN, UPC, EAN, or ISBN", "Nazwa", "Opublikowano", "Wyróżniony produkt?",
   "Widoczność w katalogu", "Krótki opis", "Opis", "Status podatku", "W magazynie?", "Stan magazynowy",
   "Sprzedawany pojedynczo?", "Waga (kg)", "Długość (cm)", "Szerokość (cm)", "Wysokość (cm)",
   "Włącz opinie klientów?", "Cena", "Kategorie", "Znaczniki", "Obrazki", "Kraj pochodzenia", "Nadrzędny",
@@ -25,14 +26,37 @@ export function variantAttrNames(variants: Variant[] | undefined): string[] {
 /** Publiczny adres zdjęcia z Dysku (plik udostępniony „każdy z linkiem”). */
 export const publicImageUrl = (id: string) => `https://drive.google.com/uc?export=download&id=${id}`;
 
+const slugify = (t: string) =>
+  String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/Ł/g, "L")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "zdjecie";
+
+/**
+ * Adres zdjęcia z Dysku dla importera WooCommerce. Importer bierze nazwę pliku z końcówki adresu
+ * i odrzuca adres bez rozszerzenia („Brak uprawnienia do przesyłania plików tego typu”).
+ * Dlatego: serwer obrazów Google (lh3, plik w pełnym rozmiarze =s0) + nazwa z rozszerzeniem po „#/”.
+ * Część po # nie jest wysyłana do serwera – służy tylko jako nazwa pliku w WordPressie.
+ */
+export const wooImageUrl = (id: string, name: string, ext: "jpg" | "webp") =>
+  `https://lh3.googleusercontent.com/d/${id}=s0#/${slugify(name)}.${ext}`;
+
 const html = (t: string) =>
   /<(p|ul|ol|h\d|br)\b/i.test(String(t || "")) ? String(t) : String(t || "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`).join("\n");
 
+/** Adres zdjęcia do sklepu: wersja WebP (productData.webImages), a gdy jej nie ma – oryginał z Dysku. */
+const shopUrl = (p: any, id: string, label = "") => {
+  const web = p?.productData?.webImages?.[id];
+  const name = String(p?.name || "produkt");
+  const sym = p?.productId && !name.includes(String(p.productId)) ? `-${p.productId}` : "";
+  return wooImageUrl(web || id, `${name}${sym}${label ? "-" + label : ""}`, web ? "webp" : "jpg");
+};
+
 export function productImages(p: any): string[] {
+  let n = 0;
+  const url = (id: string) => shopUrl(p, id, String(++n).padStart(2, "0"));
   return [
-    ...(p.packshotId ? [publicImageUrl(p.packshotId)] : []),
-    ...(p.detailPhotos || []).map(publicImageUrl),
-    ...(p.rawPhotos || []).map(publicImageUrl),
+    ...(p.packshotId ? [url(p.packshotId)] : []),
+    ...(p.detailPhotos || []).map(url),
+    ...(p.rawPhotos || []).map(url),
     ...(p.imageUrls || []),
   ];
 }
@@ -109,15 +133,18 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
         cells.push(n ? n : "", n ? v.values[n] || "" : "", "", n ? "1" : "", "");
       }
       rows.push([
-        "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "", "",
+        "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
         "", "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
         "", "", "", "", "", "",
-        String(v.price || p.suggestedPrice || ""), "", "", v.photo ? publicImageUrl(v.photo) : "", "",
+        String(v.price || p.suggestedPrice || ""), "", "", v.photo ? shopUrl(p, v.photo, Object.values(v.values || {}).join("-")) : "", "",
         p.productId, String(v.salePrice || ""), "", "", "", "", "", "", "", "", "", "", ...cells,
       ]);
     });
   });
-  return [[...HEADERS, ...attrHeaders], ...rows].map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const q = (c: unknown) => `"${String(c ?? "").replace(/"/g, '""')}"`;
+  // Nagłówki bez cudzysłowów (chyba że mają przecinek): po znaku BOM importer czytał pierwszy nagłówek razem z cudzysłowem
+  const head = [...HEADERS, ...attrHeaders].map((h) => (/[",]/.test(h) ? q(h) : h)).join(",");
+  return [head, ...rows.map((r) => r.map(q).join(","))].join("\n");
 }
 
 export function downloadText(text: string, filename: string, type = "text/csv") {

@@ -15,6 +15,7 @@ import Catalog from "./pages/Catalog"
 import ReportButton from "./components/ReportButton"
 import AdminLayout from "./components/AdminLayout"
 import { isConfigured } from "./lib/api"
+import { Toaster } from "sonner"
 
 // Sprawdzane przy każdym wejściu, a nie raz przy starcie (po zapisaniu Ustawień od razu działa)
 function RequireSettings({ children }: { children: ReactNode }) {
@@ -28,6 +29,7 @@ function Reports_() {
 export default function App() {
   return (
     <AdminLayout>
+      <Toaster position="top-center" richColors />
       <Routes>
         <Route path="/" element={<RequireSettings><Home /></RequireSettings>} />
         <Route path="/rejestracja" element={<Register />} />

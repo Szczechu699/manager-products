@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.12.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.13.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -429,6 +429,8 @@ var AKCJE = {
     if (d.productData && typeof d.productData === "object") {
       upewnijKolumne_("PRODUKTY", "productData");
       zm.productData = oczyscDaneProduktu_(d.productData);
+      // Zdjęcia WebP do sklepu ustawia tylko photos.saveWeb – formularz ich nie zmienia
+      if (p.productData && p.productData.webImages) zm.productData.webImages = p.productData.webImages;
       if (zm.productData.type !== "variable" && !Array.isArray(d.variants)) zm.variants = [];
     }
     var nowy = Object.assign({}, p, zm);
@@ -671,6 +673,42 @@ var AKCJE = {
     try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
     loguj_(u, "packshot wariantu " + wynik.styl, "PRODUKTY", p.id, d.photoId);
     return { fileId: plik.getId(), style: wynik.styl };
+  },
+
+  // ─── Zdjęcia do sklepu w WebP ───
+  // Przeglądarka pobiera oryginał (photos.source), koduje go do WebP i odsyła (photos.saveWeb).
+  // Pliki WebP leżą w podfolderze „Sklep WebP” folderu produktu (synchronizacja zdjęć ich nie widzi),
+  // a mapa oryginał → WebP jest w productData.webImages. Eksport CSV podaje WordPressowi pliki WebP.
+  "photos.source": function (d) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    if (zdjeciaProduktu_(p).indexOf(String(d.fileId)) < 0) throw new Error("To zdjęcie nie należy do produktu");
+    var blob = DriveApp.getFileById(d.fileId).getBlob();
+    return { contentBase64: Utilities.base64Encode(blob.getBytes()), contentType: blob.getContentType() };
+  },
+
+  "photos.saveWeb": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    if (zdjeciaProduktu_(p).indexOf(String(d.sourceId)) < 0) throw new Error("To zdjęcie nie należy do produktu");
+    var folder = p.driveFolderId ? DriveApp.getFolderById(p.driveFolderId) : folderDlaProduktu_(p);
+    var it = folder.getFoldersByName("Sklep WebP");
+    var sklep = it.hasNext() ? it.next() : folder.createFolder("Sklep WebP");
+    var typ = d.contentType === "image/jpeg" ? "image/jpeg" : "image/webp";
+    var nazwa = String(d.name || p.productId).replace(/[^a-z0-9-]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() + (typ === "image/webp" ? ".webp" : ".jpg");
+    var plik = zapiszPlik_(sklep, nazwa, { contentBase64: d.contentBase64, contentType: typ });
+    return zablokuj_(function () {
+      var swiezy = znajdz_("PRODUKTY", d.id);
+      var pd = Object.assign({}, swiezy.productData && !Array.isArray(swiezy.productData) ? swiezy.productData : {});
+      var mapa = Object.assign({}, pd.webImages || {});
+      if (mapa[d.sourceId]) { try { DriveApp.getFileById(mapa[d.sourceId]).setTrashed(true); } catch (e) { /* */ } }
+      mapa[d.sourceId] = plik.getId();
+      pd.webImages = mapa;
+      upewnijKolumne_("PRODUKTY", "productData");
+      zmien_("PRODUKTY", swiezy.id, { productData: pd });
+      loguj_(u, "zdjęcie do sklepu " + typ, "PRODUKTY", swiezy.id, nazwa);
+      return { fileId: plik.getId(), webImages: mapa };
+    });
   },
 
   /** Zbliżenie na cechę z wybranego zdjęcia: kadr z oryginału, nic nie jest generowane. d.focus = co pokazać (po polsku). */
@@ -1914,6 +1952,11 @@ function oczyscDaneProduktu_(d) {
     o.defaultVariant = {};
     Object.keys(d.defaultVariant).forEach(function (k) { var x = tekst(d.defaultVariant[k], 200); if (x) o.defaultVariant[k] = x; });
   }
+  // Mapa zdjęć do sklepu (oryginał → WebP) – ustawiana przez photos.saveWeb, tu tylko przenoszona
+  if (d.webImages && typeof d.webImages === "object") {
+    o.webImages = {};
+    Object.keys(d.webImages).forEach(function (k) { var x = tekst(d.webImages[k], 100); if (x) o.webImages[tekst(k, 100)] = x; });
+  }
   return o;
 }
 
@@ -2287,6 +2330,12 @@ function przemianujFolderyKategorii_(renames) {
       stary.setTrashed(true);
     } else stary.setName(bezpiecznaNazwa_(doCz[doCz.length - 1]));
   });
+}
+
+/** Wszystkie zdjęcia produktu z Dysku: packshot, zbliżenia, oryginały, zdjęcia wariantów. */
+function zdjeciaProduktu_(p) {
+  return [p.packshotId].concat(p.detailPhotos || [], p.rawPhotos || [], (p.variants || []).map(function (v) { return v && v.photo; }))
+    .filter(function (x) { return x; }).map(String);
 }
 
 function zapiszPlik_(folder, nazwa, f) {
