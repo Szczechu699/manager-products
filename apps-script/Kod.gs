@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.13.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.14.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -151,12 +151,20 @@ function doPost(e) {
   if (!akcja) return json_({ ok: false, blad: "Nieznana akcja: " + zad.akcja });
   try {
     var dane = akcja(zad.dane || {}, u);
+    if (!AKCJE_TYLKO_ODCZYT[zad.akcja]) CacheService.getScriptCache().remove("ustawieniaApp"); // coś mogło się zmienić
     return json_({ ok: true, wersja: WERSJA_API, uzytkownik: u.nazwa, dane: dane });
   } catch (err) {
     loguj_(u, "BLAD " + zad.akcja, "", "", String(err && err.message || err));
     return json_({ ok: false, blad: String(err && err.message || err) });
   }
 }
+
+// Akcje, które niczego nie zmieniają – po pozostałych kasujemy pamięć podręczną ustawień
+var AKCJE_TYLKO_ODCZYT = {
+  ping: 1, "shipments.list": 1, "shipments.get": 1, "products.list": 1, "products.get": 1, "products.syncPhotos": 1,
+  "products.stats": 1, "settings.get": 1, "dict.get": 1, "reports.list": 1, "codes.state": 1, "codes.check": 1,
+  "symbols.free": 1, "woo.stockState": 1, "integrations.state": 1, "photos.source": 1,
+};
 
 function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
@@ -228,9 +236,11 @@ var AKCJE = {
   },
 
   // ─── Dostawy ───
-  "shipments.list": function () {
+  "shipments.list": function (d) {
     var dostawy = czytaj_("DOSTAWY");
     var produkty = czytaj_("PRODUKTY");
+    // d.lite: lista dostaw potrzebuje tylko liczby produktów i „do uzupełnienia” – bez opisów i zdjęć (mniej danych do przesłania)
+    if (d && d.lite) produkty = produkty.map(function (p) { return { id: p.id, shipmentId: p.shipmentId, status: p.status, needsReview: p.needsReview }; });
     return dostawy
       .map(function (s) {
         s.products = produkty.filter(function (p) { return p.shipmentId === s.id; });
@@ -305,9 +315,22 @@ var AKCJE = {
     if (!p) throw new Error("Produkt nie istnieje");
     p.woo = stanyWoo_()[String(p.productId)] || null;
     p.inco = stanyInco_()[String(p.productId)] || null;
-    try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ }
+    // Sprawdzanie folderu na Dysku trwa kilka sekund – aplikacja 0.14+ robi to osobno (products.syncPhotos) w tle.
+    if (!d.skipSync) { try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ } }
     p.shipment = znajdz_("DOSTAWY", p.shipmentId);
     return p;
+  },
+
+  /** Zdjęcia dodane/usunięte ręcznie na Dysku → arkusz. Wołane w tle po otwarciu produktu; najwyżej raz na 2 min na produkt. */
+  "products.syncPhotos": function (d) {
+    var c = CacheService.getScriptCache(), k = "syncZdjec_" + Number(d.id);
+    if (c.get(k)) return { changed: false, skipped: true };
+    c.put(k, "1", 120);
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) return { changed: false };
+    var przed = JSON.stringify([p.rawPhotos, p.packshotId, p.detailPhotos]);
+    try { p = synchronizujZdjecia_(p) || p; } catch (e) { return { changed: false, error: String(e.message || e) }; }
+    return { changed: JSON.stringify([p.rawPhotos, p.packshotId, p.detailPhotos]) !== przed };
   },
 
   /**
@@ -978,6 +1001,9 @@ var AKCJE = {
 
   // ─── Ustawienia ───
   "settings.get": function (d, u) {
+    // Ustawienia, kategorie i słowniki zmieniają się rzadko: pamięć podręczna 5 min, kasowana po każdej zmianie z aplikacji
+    var c = CacheService.getScriptCache(), z = c.get("ustawieniaApp");
+    if (z) { try { var zc = JSON.parse(z); zc.role = u ? u.rola : ""; return zc; } catch (e) { /* liczymy od nowa */ } }
     var o = {};
     czytaj_("USTAWIENIA").forEach(function (r) { o[r.klucz] = r.wartosc; });
     o.categories = kategorie_();
@@ -992,9 +1018,10 @@ var AKCJE = {
       packshot: !!wlasciwosc_("PHOTOROOM_KEY"),
       magazyn: !!wlasciwosc_("MAGAZYN_ARKUSZ_ID"),
     };
-    o.role = u ? u.rola : "";
     o.apiVersion = WERSJA_API;
     o.scriptVersion = WERSJA_SKRYPTU;
+    try { var js = JSON.stringify(o); if (js.length < 95000) c.put("ustawieniaApp", js, 300); } catch (e) { /* bez pamięci */ }
+    o.role = u ? u.rola : "";
     return o;
   },
 
@@ -1897,15 +1924,20 @@ function kategorie_() {
   return k.length ? k : DOMYSLNE_KATEGORIE;
 }
 
+// Otwarcie arkusza kosztuje (ok. 0,1–0,5 s), więc w jednym wywołaniu robimy to raz.
+var ARKUSZ_PAMIEC_ = null, KARTY_PAMIEC_ = {};
 function arkusz_() {
+  if (ARKUSZ_PAMIEC_) return ARKUSZ_PAMIEC_;
   var id = wlasciwosc_("ARKUSZ_ID");
   if (!id) throw new Error("Brak ARKUSZ_ID – uruchom funkcję instaluj w edytorze skryptu");
-  return SpreadsheetApp.openById(id);
+  ARKUSZ_PAMIEC_ = SpreadsheetApp.openById(id);
+  return ARKUSZ_PAMIEC_;
 }
 
 function karta_(nazwa) {
-  var sh = arkusz_().getSheetByName(nazwa);
+  var sh = KARTY_PAMIEC_[nazwa] || arkusz_().getSheetByName(nazwa);
   if (!sh) throw new Error("Brak karty " + nazwa + " – uruchom instaluj");
+  KARTY_PAMIEC_[nazwa] = sh;
   return sh;
 }
 

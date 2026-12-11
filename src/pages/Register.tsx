@@ -86,7 +86,7 @@ export default function Register() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
-  const { data: shipments } = trpc.shipments.list.useQuery();
+  const { data: shipments } = trpc.shipments.list.useQuery({ lite: true });
   const { data: settings } = trpc.settings.get.useQuery();
   const categories: string[] = settings?.categories?.length ? settings.categories : [...DEFAULT_CATEGORIES];
   const dicts: Dict[] = settings?.dictionaries || [];

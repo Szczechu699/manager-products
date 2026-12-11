@@ -21,7 +21,7 @@ import OutboxBadge from "@/components/OutboxBadge";
 
 export default function Home() {
   const { data: stats } = trpc.products.stats.useQuery();
-  const { data: shipments } = trpc.shipments.list.useQuery();
+  const { data: shipments } = trpc.shipments.list.useQuery({ lite: true });
 
   const needsReviewCount = stats?.needsReview ?? 0;
   const readyCount = stats?.byStatus?.gotowy ?? 0;
