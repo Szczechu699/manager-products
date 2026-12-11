@@ -19,6 +19,7 @@
  *   MODEL_EKSTRAKCJA   model do rozkładania głosówki/tekstu na pola, domyślnie claude-haiku-5-5
  *   MODEL_TRANSKRYPCJA domyślnie gpt-transcribe (whisper-1 jest wycofywany w lutym 2027)
  *   PHOTOROOM_STYL     styl packshotu: lewitacja (domyślnie), auto (według kategorii) albo inny ze STYLE_PHOTOROOM
+ *   PHOTOROOM_AUTO     tak = packshot automatycznie po dodaniu produktu; domyślnie nie (tylko przyciskiem)
  *   PHOTOROOM_STYLE_KATEGORII  linie „początek ścieżki kategorii = styl” (najdłuższy pasujący wygrywa)
  *   PHOTOROOM_TLO      kolor tła packshotu, domyślnie FFFFFF
  *   PHOTOROOM_MARGINES margines wokół produktu (0–0.4), puste = wartość ze stylu
@@ -32,14 +33,14 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.14.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.14.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
   OPENAI_KEY: { tajny: true }, ANTHROPIC_KEY: { tajny: true }, PHOTOROOM_KEY: { tajny: true },
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_EKSTRAKCJA: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
-  PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
+  PHOTOROOM_STYL: {}, PHOTOROOM_AUTO: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
   PHOTOROOM_ANALIZA: {}, WOO_URL: {}, WOO_KEY: { tajny: true }, WOO_SECRET: { tajny: true }, WOO_ZAPIS: {}, WOO_STANY_KEY: { tajny: true }, WOO_STANY_SECRET: { tajny: true }, WOO_STANY_CO: {},
 };
 
@@ -182,6 +183,7 @@ var DOMYSLNE_WLASCIWOSCI = {
   MAGAZYN_ARKUSZ_ID: "1L-clqS5X_XRaPDE-1DwayUtK77i09v5Vp7lpaRSxhms", // Magazyn_OneRiver_Nowa_Struktura
   PHOTOROOM_TLO: "FFFFFF",
   PHOTOROOM_STYL: "lewitacja", // decyzja Dariusza 8.12.2026
+  PHOTOROOM_AUTO: "nie", // automatyczny packshot po dodaniu produktu (11.12.2026: wyłączony)
   PHOTOROOM_ANALIZA: "tak",
   PHOTOROOM_ROZMIAR: "2000x2000",
   PHOTOROOM_FORMAT: "jpeg",
@@ -1391,7 +1393,7 @@ var AKCJE = {
     return {
       values: o, links: linki,
       defaults: { MODEL_TEKST: "claude-sonnet-5-5", MODEL_EKSTRAKCJA: "claude-haiku-5-5", MODEL_TRANSKRYPCJA: "gpt-transcribe", PHOTOROOM_TLO: "FFFFFF", PHOTOROOM_MARGINES: "według stylu",
-        PHOTOROOM_STYL: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYL, PHOTOROOM_STYLE_KATEGORII: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYLE_KATEGORII,
+        PHOTOROOM_STYL: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYL, PHOTOROOM_AUTO: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_AUTO, PHOTOROOM_STYLE_KATEGORII: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_STYLE_KATEGORII,
         PHOTOROOM_ROZMIAR: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ROZMIAR, PHOTOROOM_FORMAT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_FORMAT,
         PHOTOROOM_SWIATLO: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_SWIATLO, PHOTOROOM_ANALIZA: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_ANALIZA,
         PHOTOROOM_PROMPT: DOMYSLNE_WLASCIWOSCI.PHOTOROOM_PROMPT },
@@ -2472,8 +2474,9 @@ function przetworzProdukt_(id, kto) {
     } catch (e) { bledy.push("opisy: " + e.message); }
   }
 
-  // 4. Packshot
-  if (!p.packshotId && wlasciwosc_("PHOTOROOM_KEY") && (p.rawPhotos || []).length) {
+  // 4. Packshot – tylko gdy PHOTOROOM_AUTO = tak (decyzja Dariusza 11.12: zdjęcia bywają już obrobione,
+  //    packshot robimy na żądanie przyciskiem „packshot”)
+  if (String(wlasciwosc_("PHOTOROOM_AUTO") || "").toLowerCase() === "tak" && !p.packshotId && wlasciwosc_("PHOTOROOM_KEY") && (p.rawPhotos || []).length) {
     try {
       var wyn = zrobZdjeciaProduktu_(nowy, p.rawPhotos[0], null, false);
       zm.packshotId = wyn.packshotId;
