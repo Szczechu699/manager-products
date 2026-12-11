@@ -12,7 +12,9 @@
  *   FOLDER_ID          id folderu na Dysku na pliki (ustawia `instaluj`)
  *   MAGAZYN_ARKUSZ_ID  id arkusza „Magazyn_OneRiver_Nowa_Struktura” (opcjonalnie,
  *                      do sprawdzania zajętych Symboli w ST_OFI – numeracja tylko z magazynu OFI)
- *   OPENAI_KEY         klucz OpenAI (transkrypcja Whisper)
+ *   GEMINI_KEY         klucz Google Gemini (transkrypcja głosówek – Claude nie przyjmuje audio)
+ *   MODEL_GLOS         model Gemini do transkrypcji, domyślnie gemini-3.5-flash
+ *   OPENAI_KEY         klucz OpenAI (zapasowa transkrypcja, gdy nie ma GEMINI_KEY)
  *   ANTHROPIC_KEY      klucz Anthropic (ekstrakcja danych i opisy)
  *   PHOTOROOM_KEY      klucz Photoroom (packshot, Image Editing API v2) – opcjonalnie
  *   MODEL_TEKST        model do opisów WordPress/FB/IG, domyślnie claude-sonnet-5-5
@@ -32,11 +34,11 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.12.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.13.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
-  OPENAI_KEY: { tajny: true }, ANTHROPIC_KEY: { tajny: true }, PHOTOROOM_KEY: { tajny: true },
+  GEMINI_KEY: { tajny: true }, MODEL_GLOS: {}, OPENAI_KEY: { tajny: true }, ANTHROPIC_KEY: { tajny: true }, PHOTOROOM_KEY: { tajny: true },
   MAGAZYN_ARKUSZ_ID: {}, MODEL_TEKST: {}, MODEL_EKSTRAKCJA: {}, MODEL_TRANSKRYPCJA: {}, SYMBOL_OD: {},
   PHOTOROOM_TLO: {}, PHOTOROOM_MARGINES: {}, PHOTOROOM_CIEN: {}, PHOTOROOM_TRYB: {}, PHOTOROOM_PROMPT: {},
   PHOTOROOM_STYL: {}, PHOTOROOM_STYLE_KATEGORII: {}, PHOTOROOM_ROZMIAR: {}, PHOTOROOM_FORMAT: {}, PHOTOROOM_SWIATLO: {},
@@ -598,7 +600,7 @@ var AKCJE = {
       var blob = Utilities.newBlob(Utilities.base64Decode(d.voiceNote.contentBase64), d.voiceNote.contentType || "audio/mp4", "glosowka" + rozszerzenie_(d.voiceNote.contentType, "m4a"));
       var slowa = [];
       ust.dictionaries.forEach(function (s) { if (s.type === "lista" || s.type === "wiele") slowa = slowa.concat(s.values); });
-      if (wlasciwosc_("OPENAI_KEY")) transkrypcja = transkrybuj_(blob, slowa);
+      if (moznaPrzepisac_()) transkrypcja = transkrybuj_(blob, slowa);
       if (d.id) {
         try {
           var p = znajdz_("PRODUKTY", d.id);
@@ -610,7 +612,8 @@ var AKCJE = {
       }
       tekst = [tekst, transkrypcja].filter(String).join("\n");
     }
-    if (!tekst && d.voiceNote && !wlasciwosc_("OPENAI_KEY")) throw new Error("Głosówki nie są przepisywane (brak OpenAI) – podyktuj opis Wisprem w polu tekstowym");
+    if (!tekst && d.voiceNote && !moznaPrzepisac_()) throw new Error("Głosówki nie są przepisywane – dodaj klucz Gemini (Ustawienia → Integracje) albo podyktuj opis w polu tekstowym");
+    if (!tekst && d.voiceNote) throw new Error("Nie usłyszałem opisu w nagraniu – nagraj jeszcze raz");
     if (!tekst) throw new Error("Nagraj głosówkę albo wpisz tekst");
     var dane = wyciagnijDane_(tekst + (d.category ? "\n(Kategoria produktu: " + d.category + ")" : ""), ust.categories, ust.dictionaries);
     if (dane.category && ust.categories.indexOf(dane.category) < 0) delete dane.category;
@@ -949,7 +952,7 @@ var AKCJE = {
         values: s.items.filter(function (i) { return i.aktywna; }).map(function (i) { return i.wartosc; }) };
     });
     o.ai = {
-      transkrypcja: !!wlasciwosc_("OPENAI_KEY"),
+      transkrypcja: moznaPrzepisac_(),
       tekst: !!(wlasciwosc_("ANTHROPIC_KEY") || wlasciwosc_("OPENAI_KEY")),
       packshot: !!wlasciwosc_("PHOTOROOM_KEY"),
       magazyn: !!wlasciwosc_("MAGAZYN_ARKUSZ_ID"),
@@ -1364,6 +1367,17 @@ var AKCJE = {
 };
 
 var TESTY_ = {
+  gemini: function () {
+    var k = wlasciwosc_("GEMINI_KEY");
+    if (!k) throw new Error("Brak klucza GEMINI_KEY");
+    var model = wlasciwosc_("MODEL_GLOS") || "gemini-3.5-flash";
+    var r = UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "post", contentType: "application/json", muteHttpExceptions: true, headers: { "x-goog-api-key": k },
+      payload: JSON.stringify({ model: model, input: [{ type: "text", text: "Odpowiedz jednym słowem: OK" }] }),
+    });
+    if (r.getResponseCode() !== 200) throw new Error("Gemini " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
+    return "Klucz działa. Transkrypcja głosówek: " + model + " (" + tekstGemini_(JSON.parse(r.getContentText())).trim().slice(0, 20) + ").";
+  },
   openai: function () {
     var k = wlasciwosc_("OPENAI_KEY");
     if (!k) throw new Error("Brak klucza OPENAI_KEY");
@@ -2293,8 +2307,8 @@ function przetworzProdukt_(id, kto) {
 
   // 1. Transkrypcja
   var tekst = p.transcription;
-  // Bez klucza OpenAI transkrypcja jest wyłączona (dyktowanie przez Wispr) – to nie błąd.
-  if (!tekst && p.voiceNoteId && wlasciwosc_("OPENAI_KEY")) {
+  // Bez klucza Gemini/OpenAI transkrypcja jest wyłączona (dyktowanie tekstem) – to nie błąd.
+  if (!tekst && p.voiceNoteId && moznaPrzepisac_()) {
     try {
       var slowa = [];
       ust.dictionaries.forEach(function (s) { if (s.type === "lista" || s.type === "wiele") slowa = slowa.concat(s.values); });
@@ -2479,7 +2493,65 @@ function przetworzKolejke() {
   if (Date.now() - start < 3 * 60 * 1000) { try { synchronizujZdjeciaWszystkich_(); } catch (e) { /* */ } }
 }
 
+function moznaPrzepisac_() { return !!(wlasciwosc_("GEMINI_KEY") || wlasciwosc_("OPENAI_KEY")); }
+
+/** Głosówka → tekst. Gemini (Claude nie przyjmuje audio), a gdy nie ma klucza Gemini – OpenAI. Na pola rozkłada potem Claude. */
 function transkrybuj_(blob, slowa) {
+  if (wlasciwosc_("GEMINI_KEY")) return transkrybujGemini_(blob, slowa);
+  return transkrybujOpenAI_(blob, slowa);
+}
+
+function transkrybujGemini_(blob, slowa) {
+  var klucz = wlasciwosc_("GEMINI_KEY");
+  var polecenie = "Przepisz dokładnie po polsku, co mówi osoba na nagraniu – słowo w słowo, bez komentarzy, streszczeń i znaczników czasu. " +
+    "To opis produktu przy rozpakowywaniu dostawy rękodzieła z Ameryki Południowej: nazwa, materiał, pochodzenie, plemię, wymiary, ceny, ilości, warianty. " +
+    "Liczby zapisuj cyframi. Gdy na nagraniu nie ma mowy, zwróć pusty tekst." +
+    (slowa && slowa.length ? "\nSłownictwo, które może paść (pisz tak samo): " + slowa.slice(0, 150).join(", ") + "." : "");
+  var typ = String(blob.getContentType() || "audio/mp4").split(";")[0];
+  var dane = Utilities.base64Encode(blob.getBytes());
+  // Nagrania z iPhone'a to AAC w kontenerze mp4, z Androida – webm/opus. Gdy Gemini nie przyjmie typu, druga próba z typem z listy obsługiwanych.
+  var typy = [typ];
+  var zastepczy = /mp4|m4a|aac/.test(typ) ? "audio/aac" : /webm|ogg|opus/.test(typ) ? "audio/ogg" : "";
+  if (zastepczy && zastepczy !== typ) typy.push(zastepczy);
+  var blad = "";
+  for (var i = 0; i < typy.length; i++) {
+    var r = UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "post", contentType: "application/json", muteHttpExceptions: true,
+      headers: { "x-goog-api-key": klucz },
+      payload: JSON.stringify({
+        model: wlasciwosc_("MODEL_GLOS") || "gemini-3.5-flash",
+        input: [
+          { type: "text", text: polecenie },
+          { type: "audio", data: dane, mime_type: typy[i] },
+        ],
+      }),
+    });
+    var kod = r.getResponseCode();
+    if (kod === 200) {
+      var tekst = tekstGemini_(JSON.parse(r.getContentText()));
+      return String(tekst || "").trim();
+    }
+    blad = "Gemini " + kod + ": " + r.getContentText().slice(0, 250);
+    if (kod !== 400) break; // inny błąd niż typ pliku – nie ma sensu próbować dalej
+  }
+  throw new Error(blad);
+}
+
+/** Tekst z odpowiedzi Interactions API (output_text albo bloki {type: "text"} w outputs). */
+function tekstGemini_(o) {
+  if (!o) return "";
+  if (typeof o.output_text === "string") return o.output_text;
+  var wyj = o.outputs || o.output || [];
+  if (!Array.isArray(wyj)) wyj = [wyj];
+  return wyj.map(function (x) {
+    if (!x) return "";
+    if (x.type === "text" && typeof x.text === "string") return x.text;
+    if (Array.isArray(x.content)) return x.content.filter(function (c) { return c && typeof c.text === "string"; }).map(function (c) { return c.text; }).join("");
+    return "";
+  }).join("");
+}
+
+function transkrybujOpenAI_(blob, slowa) {
   var klucz = wlasciwosc_("OPENAI_KEY");
   if (!klucz) throw new Error("brak OPENAI_KEY");
   var model = wlasciwosc_("MODEL_TRANSKRYPCJA") || "gpt-transcribe";

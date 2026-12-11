@@ -174,7 +174,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
           {/* Głos / tekst → pola */}
           <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2">
             <p className="text-sm font-medium flex items-center gap-1"><Wand2 className="w-4 h-4" /> Uzupełnij z głosu albo tekstu</p>
-            <p className="text-xs text-stone-500">Nagraj głosówkę albo podyktuj tekst (klawiatura telefonu, Wispr) – AI rozłoży go na pola i atrybuty poniżej.</p>
+            <p className="text-xs text-stone-500">Nagraj głosówkę albo podyktuj tekst (klawiatura telefonu, Wispr) – Gemini przepisze nagranie, a Claude rozłoży go na pola i atrybuty poniżej.</p>
             <div className="flex gap-2">
               {!rec.url ? (
                 <Button type="button" size="sm" variant={rec.recording ? "destructive" : "outline"} onClick={rec.recording ? rec.stop : rec.start}>

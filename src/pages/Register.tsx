@@ -82,6 +82,8 @@ export default function Register() {
   const [more, setMore] = useState(false);
   const [restored, setRestored] = useState(false);
   const [mimeType, setMimeType] = useState("audio/mp4");
+  const [heard, setHeard] = useState(""); // transkrypcja nagrania (Gemini) – żeby nie przepisywać go drugi raz
+  const [autoExtract, setAutoExtract] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -164,6 +166,8 @@ export default function Register() {
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/mp4" });
         setAudioBlob(blob);
         setAudioUrl(URL.createObjectURL(blob));
+        setHeard("");
+        setAutoExtract(true); // od razu: Gemini przepisuje, Claude rozkłada na pola
         stream.getTracks().forEach((t) => t.stop());
       };
       recorder.start();
@@ -182,6 +186,7 @@ export default function Register() {
     setPhotos([]);
     setAudioBlob(null);
     setAudioUrl(null);
+    setHeard("");
     setForm((p) => ({ ...emptyForm, location: p.location, packageNo: p.packageNo, category: p.category }));
     setDictation("");
     setAiMsg(null);
@@ -230,7 +235,8 @@ export default function Register() {
             ean: form.ean.trim() || undefined,
             productData: pd,
             variants: vs,
-            transcription: dictation.trim() || undefined, // nierozłożony opis – AI rozłoży go w tle
+            // nierozłożony opis / gotowa transkrypcja głosówki – AI rozłoży w tle bez ponownego przepisywania
+            transcription: [heard.trim(), dictation.trim()].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join("\n") || undefined,
           },
         },
         form.name || `Produkt z ${new Date().toLocaleTimeString("pl-PL")}`,
@@ -291,12 +297,15 @@ export default function Register() {
   const tagsDict = dictByField(dicts, "tags");
   const hasContent = photos.length > 0 || !!audioBlob || !!form.name || !!dictation.trim();
 
-  /** Dyktowany tekst (Wispr / klawiatura) → AI → pola, kategoria, atrybuty i warianty. Do przejrzenia przed zapisem. */
+  /** Głosówka (Gemini → tekst) i/lub dyktowany tekst → Claude → pola, kategoria, atrybuty i warianty. Do przejrzenia przed zapisem. */
   const extract = async () => {
     setAiBusy(true);
     setAiMsg(null);
     try {
-      const r: any = await api("ai.extract", { text: dictation, category: form.category });
+      const withAudio = !!audioBlob && !heard;
+      const voiceNote = withAudio && audioBlob ? { contentBase64: await blobToBase64(audioBlob), contentType: mimeType.split(";")[0] } : undefined;
+      const r: any = await api("ai.extract", { text: dictation, voiceNote, category: form.category });
+      if (withAudio) setHeard(String(r.transcription || "").trim() || " ");
       const d = r.data || {};
       const nf: any = { ...form };
       const n = { pola: 0 };
@@ -327,13 +336,21 @@ export default function Register() {
       setForm(nf);
       setAttrs(na);
       if (n.pola || nv) setDictation("");
-      setAiMsg({ ok: true, text: n.pola || nv ? `Uzupełniono ${n.pola} pól${nv ? ` i ${nv} wariantów` : ""}. Sprawdź i zarejestruj.` : "AI nie znalazło danych w tekście." });
+      else if (withAudio && r.transcription && !dictation.trim()) setDictation(String(r.transcription));
+      setAiMsg({ ok: true, text: n.pola || nv ? `Uzupełniono ${n.pola} pól${nv ? ` i ${nv} wariantów` : ""}. Sprawdź i zarejestruj.` : "AI nie znalazło danych produktu – popraw tekst poniżej i rozłóż jeszcze raz." });
     } catch (e) {
       setAiMsg({ ok: false, text: (e as Error).message });
     } finally {
       setAiBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!autoExtract || !audioBlob || aiBusy) return;
+    setAutoExtract(false);
+    void extract();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoExtract, audioBlob, aiBusy]);
 
   return (
     <div className="min-h-screen bg-stone-50 pb-24">
@@ -414,19 +431,19 @@ export default function Register() {
             <Card className="bg-stone-100 border-stone-200">
               <CardContent className="p-3 flex items-center gap-3">
                 <audio src={audioUrl} controls className="flex-1 h-10" />
-                <Button variant="ghost" size="icon" onClick={() => { setAudioBlob(null); setAudioUrl(null); }}>
+                <Button variant="ghost" size="icon" onClick={() => { setAudioBlob(null); setAudioUrl(null); setHeard(""); }}>
                   <X className="w-4 h-4" />
                 </Button>
               </CardContent>
             </Card>
           )}
           <Textarea className="mt-3" rows={4} value={dictation} onChange={(e) => setDictation(e.target.value)}
-            placeholder="Albo podyktuj tutaj (Wispr / mikrofon klawiatury): nazwa, kategoria, pochodzenie, plemię, materiał, kolor, wymiary, koszt, cena, cechy. Warianty np.: „20 wzorów: kolibri, jaguar… po 2 sztuki, rurka 8 mm”." />
+            placeholder="Albo wpisz / podyktuj tutaj: nazwa, kategoria, pochodzenie, plemię, materiał, kolor, wymiary, koszt, cena, cechy. Warianty np.: „20 wzorów: kolibri, jaguar… po 2 sztuki, rurka 8 mm”." />
           <div className="flex items-center gap-2 mt-2">
-            <Button type="button" size="sm" disabled={aiBusy || !dictation.trim()} onClick={extract}>
+            <Button type="button" size="sm" disabled={aiBusy || (!dictation.trim() && !(audioBlob && !heard))} onClick={extract}>
               {aiBusy ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Sparkles className="w-4 h-4 mr-1" />} Rozłóż na pola
             </Button>
-            <span className="text-[11px] text-stone-500">albo od razu „Zarejestruj” – AI rozłoży tekst w tle</span>
+            <span className="text-[11px] text-stone-500">{aiBusy && audioBlob && !heard ? "Przepisuję nagranie i rozkładam na pola…" : "nagranie rozkłada się samo; albo od razu „Zarejestruj” – AI zrobi to w tle"}</span>
           </div>
           {aiMsg && <p className={`text-xs mt-1 ${aiMsg.ok ? "text-emerald-700" : "text-red-600"}`}>{aiMsg.text}</p>}
         </section>
