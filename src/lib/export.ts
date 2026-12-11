@@ -55,6 +55,12 @@ const shopUrl = (p: any, id: string, label = "") => {
  * każde z nich jest tylko przy swoim wariancie i pokazuje się po wyborze w sklepie.
  * Gdy poza zdjęciami wariantów nic nie ma, rodzic bierze pierwsze z nich jako główne.
  */
+// Woo przypisuje tylko ostatni poziom ścieżki „A > B > C”, więc podajemy wszystkie poziomy drzewa.
+export function categoryCell(category: string): string {
+  const parts = String(category || "").split(">").map((x) => x.trim()).filter(Boolean);
+  return parts.map((_, i) => parts.slice(0, i + 1).map((x) => x.replace(/,/g, "\\,")).join(" > ")).join(", ");
+}
+
 export function productImages(p: any): string[] {
   let n = 0;
   const url = (id: string) => shopUrl(p, id, String(++n).padStart(2, "0"));
@@ -127,7 +133,7 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
       type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "-1", "0", "visible", // -1 = szkic
       p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", type === "grouped" || !manage ? "" : String(qty),
       soldInd, p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
-      type === "grouped" ? "" : p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "),
+      type === "grouped" ? "" : p.suggestedPrice || "", categoryCell(p.category), p.tags || "", productImages(p).join(", "),
       pd.customsCountry || countryCode(p.origin), // Kraj pochodzenia (dane celne) – kod kraju
       "", ...extra(type === "grouped" ? "" : pd.salePrice || "", pd.saleFrom || "", pd.saleTo || ""), ...attrCells,
     ]);
