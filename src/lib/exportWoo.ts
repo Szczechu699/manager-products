@@ -1,0 +1,20 @@
+// Eksport do WooCommerce: najpierw brakujące zdjęcia WebP, potem plik CSV.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { toast } from "sonner";
+import { buildWooCsv, downloadText } from "@/lib/export";
+import { missingWeb, prepareWebImages } from "@/lib/webImages";
+
+export async function exportWooWithWebp(products: any[], skip: Set<string>, filename: string) {
+  const todo = products.reduce((a, p) => a + missingWeb(p).length, 0);
+  let list = products;
+  if (todo) {
+    const t = toast.loading(`Przygotowuję zdjęcia WebP: 0 z ${todo}…`);
+    const r = await prepareWebImages(products, (d, n) => toast.loading(`Przygotowuję zdjęcia WebP: ${d} z ${n}…`, { id: t }));
+    list = r.products;
+    if (r.errors.length) toast.error(`Nie udało się przygotować ${r.errors.length} zdjęć – w CSV zostaną oryginały. ${r.errors.slice(0, 3).join("; ")}`, { id: t, duration: 12000 });
+    else if (r.jpgFallback) toast.warning("Ta przeglądarka nie zapisuje WebP (stare Safari) – zdjęcia zapisano jako JPG. Do WebP użyj Chrome.", { id: t, duration: 10000 });
+    else toast.success(`Zdjęcia WebP gotowe (${todo}).`, { id: t });
+  }
+  downloadText(buildWooCsv(list, skip), filename);
+  return list;
+}

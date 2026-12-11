@@ -28,11 +28,15 @@ export const publicImageUrl = (id: string) => `https://drive.google.com/uc?expor
 const html = (t: string) =>
   /<(p|ul|ol|h\d|br)\b/i.test(String(t || "")) ? String(t) : String(t || "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`).join("\n");
 
+/** Adres zdjęcia do sklepu: wersja WebP (productData.webImages), a gdy jej nie ma – oryginał z Dysku. */
+const shopUrl = (p: any, id: string) => publicImageUrl(p?.productData?.webImages?.[id] || id);
+
 export function productImages(p: any): string[] {
+  const url = (id: string) => shopUrl(p, id);
   return [
-    ...(p.packshotId ? [publicImageUrl(p.packshotId)] : []),
-    ...(p.detailPhotos || []).map(publicImageUrl),
-    ...(p.rawPhotos || []).map(publicImageUrl),
+    ...(p.packshotId ? [url(p.packshotId)] : []),
+    ...(p.detailPhotos || []).map(url),
+    ...(p.rawPhotos || []).map(url),
     ...(p.imageUrls || []),
   ];
 }
@@ -112,7 +116,7 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
         "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "", "",
         "", "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
         "", "", "", "", "", "",
-        String(v.price || p.suggestedPrice || ""), "", "", v.photo ? publicImageUrl(v.photo) : "", "",
+        String(v.price || p.suggestedPrice || ""), "", "", v.photo ? shopUrl(p, v.photo) : "", "",
         p.productId, String(v.salePrice || ""), "", "", "", "", "", "", "", "", "", "", ...cells,
       ]);
     });

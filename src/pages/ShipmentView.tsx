@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { trpc } from "@/providers/trpc";
-import { buildWooCsv, downloadText } from "@/lib/export";
+import { exportWooWithWebp } from "@/lib/exportWoo";
 import { internalNames } from "@/lib/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -61,7 +61,7 @@ export default function ShipmentView() {
 
   const handleExport = () => {
     const items = (shipment?.products || []).filter((p: any) => selected.includes(p.id));
-    downloadText(buildWooCsv(items, internalNames(settings?.dictionaries)), `woocommerce-${shipment?.entity || ""}-D${shipment?.id}-${new Date().toISOString().slice(0, 10)}.csv`);
+    exportWooWithWebp(items, internalNames(settings?.dictionaries), `woocommerce-${shipment?.entity || ""}-D${shipment?.id}-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   const totalPurchase = shipment?.products.reduce(

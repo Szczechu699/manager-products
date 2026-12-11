@@ -10,8 +10,8 @@ import PhotoViewer, { productPhotos } from "@/components/PhotoViewer";
 import { trpc } from "@/providers/trpc";
 import { driveLink, driveThumb } from "@/lib/api";
 import { splitMulti } from "@/lib/dictionaries";
-import { buildWooCsv, downloadText } from "@/lib/export";
 import { internalNames } from "@/lib/dictionaries";
+import { exportWooWithWebp } from "@/lib/exportWoo";
 import { PRODUCT_STATUSES } from "@contracts/index";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -76,6 +76,7 @@ export default function Catalog() {
   const { data: products, isLoading, refetch } = trpc.products.list.useQuery({});
   const { data: settings } = trpc.settings.get.useQuery();
   const [editing, setEditing] = useState<any>(null);
+  const [exporting, setExporting] = useState(false);
   const del = trpc.products.delete.useMutation();
   const [delMsg, setDelMsg] = useState("");
   /** Usunięcie produktu z potwierdzeniem; Symbol wraca do puli, o ile nie jest już w Subiekcie ani na wydrukowanej etykiecie. */
@@ -198,6 +199,16 @@ export default function Catalog() {
   const anyFilter = q || status || entity || cat || flag || loc || color || pattern;
   const sel = "h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
+  const runExport = async (items: any[]) => {
+    setExporting(true);
+    try {
+      await exportWooWithWebp(items, internalNames(settings?.dictionaries), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`);
+      refetch();
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
       <PageHeader
@@ -207,9 +218,9 @@ export default function Catalog() {
             <Link to="/rejestracja" className="hidden lg:inline-flex items-center h-8 px-2.5 text-[13px] rounded border border-[#2271b1] text-[#2271b1] bg-[#f6f7f7] hover:bg-[#f0f0f1]">
               <Plus className="w-4 h-4 mr-1" /> Dodaj nowy
             </Link>
-            <Button size="sm" variant="secondary" disabled={!list.length}
+            <Button size="sm" variant="secondary"
               title={picked.size ? "Eksport tylko zaznaczonych produktów" : "Eksport wszystkich produktów z listy"}
-              onClick={() => downloadText(buildWooCsv(picked.size ? list.filter((p: any) => picked.has(p.id)) : list, internalNames(settings?.dictionaries)), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
+              disabled={exporting || !list.length} onClick={() => runExport(picked.size ? list.filter((p: any) => picked.has(p.id)) : list)}>
               <Download className="w-4 h-4 mr-1" /> CSV{picked.size ? ` (${picked.size})` : ""}
             </Button>
           </div>
@@ -323,7 +334,7 @@ export default function Catalog() {
         {picked.size > 0 && !grid && (
           <div className="hidden md:flex items-center gap-3 text-sm bg-white border border-[#c3c4c7] px-3 py-2">
             <span>Zaznaczono: <b>{picked.size}</b></span>
-            <Button size="sm" variant="outline" onClick={() => downloadText(buildWooCsv(list.filter((p: any) => picked.has(p.id)), internalNames(settings?.dictionaries)), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`)}>
+            <Button size="sm" variant="outline" disabled={exporting} onClick={() => runExport(list.filter((p: any) => picked.has(p.id)))}>
               <Download className="w-4 h-4 mr-1" /> Eksportuj zaznaczone do CSV
             </Button>
             <button className="text-[#2271b1] underline" onClick={() => setPicked(new Set())}>Odznacz</button>
