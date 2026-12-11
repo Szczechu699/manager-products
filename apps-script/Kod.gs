@@ -1198,7 +1198,7 @@ var AKCJE = {
     }).filter(function (a) { return !a.exists || a.newValues.length; });
 
     var wynik = { source: sklep.source, shopCategories: sklep.categories.length, shopAttributes: sklep.attributes.length,
-      newCategories: noweKat, appOnlyCategories: tylkoWAplikacji, attributes: atrybuty, applied: false };
+      newCategories: noweKat, appOnlyCategories: tylkoWAplikacji, attributes: atrybuty, applied: false, warning: sklep.warning || "" };
     if (!d.apply) return wynik;
 
     if (noweKat.length) {
@@ -1813,16 +1813,34 @@ function pobierzSlownikiWoo_() {
   var rest = !!(klucz && sekret);
   var pref = baza + (rest ? "/wp-json/wc/v3" : "/wp-json/wc/store/v1");
   var naglowki = rest ? { Authorization: "Basic " + Utilities.base64Encode(klucz + ":" + sekret) } : {};
-  function pobierz(sciezka) {
+  // Jedna strona z ponowieniem: serwer sklepu przy wielu zapytaniach pod rząd czasem nie odpowiada
+  // („Niedostępny adres”, 429, 5xx) – czekamy chwilę i próbujemy jeszcze 2 razy.
+  function strona_(url) {
+    var blad;
+    for (var proba = 0; proba < 3; proba++) {
+      if (proba) Utilities.sleep(2000 * proba);
+      try {
+        var r = UrlFetchApp.fetch(url, { headers: naglowki, muteHttpExceptions: true });
+        var kod = r.getResponseCode();
+        if (kod === 200) return r;
+        blad = new Error("WooCommerce " + kod + ": " + r.getContentText().slice(0, 200));
+        if (kod !== 429 && kod < 500) throw blad;
+      } catch (e) { blad = e; if (/WooCommerce 4\d\d/.test(e.message) && !/WooCommerce 429/.test(e.message)) throw e; }
+    }
+    throw blad;
+  }
+  function pobierz(sciezka, czesciowo) {
     var out = [];
-    for (var strona = 1; strona <= 30; strona++) {
-      var r = UrlFetchApp.fetch(pref + sciezka + (sciezka.indexOf("?") < 0 ? "?" : "&") + "per_page=100&page=" + strona,
-        { headers: naglowki, muteHttpExceptions: true });
-      if (r.getResponseCode() !== 200) throw new Error("WooCommerce " + r.getResponseCode() + " (" + sciezka + "): " + r.getContentText().slice(0, 200));
+    for (var strona = 1; strona <= 50; strona++) {
+      if (strona > 1) Utilities.sleep(300);
+      var r;
+      try { r = strona_(pref + sciezka + (sciezka.indexOf("?") < 0 ? "?" : "&") + "per_page=100&page=" + strona); }
+      catch (e) { if (!czesciowo) throw e; czesciowo.blad = "strona " + strona + ": " + String(e.message || e).slice(0, 120); break; }
       var lista = JSON.parse(r.getContentText());
       if (!Array.isArray(lista)) break;
       out = out.concat(lista);
-      if (lista.length < 100) break;
+      var stron = parseInt(r.getHeaders()["X-WP-TotalPages"] || r.getHeaders()["x-wp-totalpages"] || "0", 10);
+      if (lista.length < 100 || (stron && strona >= stron)) break;
     }
     return out;
   }
@@ -1845,8 +1863,12 @@ function pobierzSlownikiWoo_() {
   });
   // Atrybuty „własne” produktu (wpisane w samym produkcie, np. Średnica rurki przy kuripe) nie są na liście globalnej –
   // zbieramy je z produktów. REST z kluczem widzi też produkty prywatne i szkice.
-  var lokalne = {};
-  pobierz(rest ? "/products?status=any&_fields=attributes" : "/products").forEach(function (pr) {
+  var lokalne = {}, ostrzezenie = "", stan = {};
+  // Ten krok czyta wszystkie produkty (kilkanaście stron) – gdy sklep przestanie odpowiadać, zostaje to, co już pobrane
+  var produkty = pobierz(rest ? "/products?status=any&_fields=attributes" : "/products", stan);
+  if (stan.blad) ostrzezenie = "Sklep przestał odpowiadać przy przeglądaniu produktów (" + stan.blad + "). Kategorie i atrybuty globalne są pełne; przejrzano " +
+    produkty.length + " produktów, więc mogą brakować tylko wartości atrybutów wpisanych w samych produktach. Spróbuj ponownie za chwilę.";
+  produkty.forEach(function (pr) {
     (pr.attributes || []).forEach(function (at) {
       if (at.id) return; // globalny – już jest wyżej
       var n = tekst(at.name);
@@ -1863,7 +1885,7 @@ function pobierzSlownikiWoo_() {
     if (!a) { a = { name: n, values: [] }; atrybuty.push(a); poNazwie[n.toLowerCase()] = a; }
     Object.keys(lokalne[n]).forEach(function (v) { if (a.values.indexOf(v) < 0) a.values.push(v); });
   });
-  return { source: rest ? "REST API (klucz)" : "Store API (publiczne)", categories: kategorie.sort(), attributes: atrybuty };
+  return { source: rest ? "REST API (klucz)" : "Store API (publiczne)", categories: kategorie.sort(), attributes: atrybuty, warning: ostrzezenie };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

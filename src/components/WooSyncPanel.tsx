@@ -55,6 +55,7 @@ export default function WooSyncPanel() {
               ? (r.applied ? "Wysłane. Sklep ma już wszystko z aplikacji." : "Sklep ma wszystkie kategorie i wartości z aplikacji.")
               : (r.applied ? "Dopisane. Aplikacja ma już wszystko ze sklepu." : "Aplikacja ma wszystkie kategorie i wartości ze sklepu.")}</p>}
             {r.applied && mode === "push" && !nothing && <p className="text-emerald-700">Wysłane do sklepu.</p>}
+            {r.warning && <p className="text-xs text-amber-700">{r.warning}</p>}
             {r.errors?.length > 0 && <ul className="text-xs text-red-600 list-disc pl-5">{r.errors.map((x: string) => <li key={x}>{x}</li>)}</ul>}
             {r.newCategories.length > 0 && (
               <div>
