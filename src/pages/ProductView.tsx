@@ -180,7 +180,7 @@ export default function ProductView() {
               </div>
               {fid === rawList[0] && <span className="absolute top-1 left-1 text-[10px] bg-stone-800 text-white rounded px-1">główne</span>}
               <a href={driveLink(fid)} target="_blank" rel="noreferrer" className="block relative">
-                <img src={driveThumb(fid, 400)} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
+                <img src={driveThumb(fid, 400)} alt="" loading="lazy" decoding="async" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
                 {fid === product.packshotId && <span className="absolute bottom-1 left-1 text-[10px] bg-emerald-600 text-white rounded px-1">packshot</span>}
                 {(product.detailPhotos || []).includes(fid) && <span className="absolute bottom-1 left-1 text-[10px] bg-amber-600 text-white rounded px-1">zbliżenie</span>}
               </a>
@@ -202,7 +202,7 @@ export default function ProductView() {
           ))}
           {(product.imageUrls || []).map((u: string) => (
             <a key={u} href={u} target="_blank" rel="noreferrer" className="shrink-0">
-              <img src={u} alt="" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
+              <img src={u} alt="" loading="lazy" decoding="async" className="w-32 h-32 object-cover rounded-lg bg-stone-200" />
             </a>
           ))}
           <input ref={photoInput} type="file" accept="image/*" multiple className="hidden" onChange={onPhotos} />

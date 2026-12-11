@@ -27,7 +27,7 @@ export default function ShipmentsList() {
   const { data: settings } = trpc.settings.get.useQuery();
   const [newShipment, setNewShipment] = useState({ name: "", supplier: "", entity: "", currency: "PLN" });
 
-  const { data: shipments, refetch } = trpc.shipments.list.useQuery();
+  const { data: shipments, refetch } = trpc.shipments.list.useQuery({ lite: true });
   const createMutation = trpc.shipments.create.useMutation();
 
   const handleCreate = async () => {

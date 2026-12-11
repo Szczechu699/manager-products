@@ -173,7 +173,7 @@ export default function ShipmentView() {
                     )}
                     <div className="w-12 h-12 bg-stone-200 rounded-lg flex items-center justify-center shrink-0">
                       {product.thumbnailUrl ? (
-                        <img src={product.thumbnailUrl} alt="" className="w-full h-full object-cover rounded-lg" />
+                        <img src={product.thumbnailUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover rounded-lg" />
                       ) : (
                         <Package className="w-5 h-5 text-stone-400" />
                       )}

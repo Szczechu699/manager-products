@@ -117,7 +117,7 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
             <div className="flex items-center gap-2 p-1.5">
               <span className="text-[11px] text-stone-400 w-6 text-right">#{i + 1}</span>
               <span title="Zdjęcie wariantu ustawiasz na górze, przy zdjęciach" className="shrink-0 w-9 h-9 rounded bg-stone-100 overflow-hidden flex items-center justify-center">
-                {v.photo && !v.photo.startsWith("#") && id ? <img src={driveThumb(v.photo, 120)} alt="" className="w-full h-full object-cover" />
+                {v.photo && !v.photo.startsWith("#") && id ? <img src={driveThumb(v.photo, 120)} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                   : v.photo ? <span className="text-[10px] text-stone-500">zdj. {Number(v.photo.slice(1)) + 1}</span> : <ImageOff className="w-4 h-4 text-stone-400" />}
               </span>
               <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
