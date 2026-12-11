@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus } from "lucide-react";
+import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,6 +76,17 @@ export default function Catalog() {
   const { data: products, isLoading, refetch } = trpc.products.list.useQuery({});
   const { data: settings } = trpc.settings.get.useQuery();
   const [editing, setEditing] = useState<any>(null);
+  const del = trpc.products.delete.useMutation();
+  const [delMsg, setDelMsg] = useState("");
+  /** Usunięcie produktu z potwierdzeniem; Symbol wraca do puli, o ile nie jest już w Subiekcie ani na wydrukowanej etykiecie. */
+  const removeProduct = async (p: any) => {
+    if (!confirm(`Usunąć produkt ${p.productId} „${p.name || "bez nazwy"}”?\n\nFolder ze zdjęciami trafi do kosza na Dysku (30 dni na przywrócenie), a Symbol zwolni się, o ile nie ma go już w Subiekcie.`)) return;
+    try {
+      const r: any = await del.mutateAsync({ id: p.id });
+      setDelMsg(r.symbolFree ? `Usunięto. Symbol ${r.symbol} jest wolny.` : `Usunięto. Symbol ${r.symbol} nadal zajęty: ${r.symbolNote}`);
+      refetch();
+    } catch (e) { setDelMsg("Nie usunięto: " + (e as Error).message); }
+  };
   const [limit, setLimit] = useState(100);
   const [viewer, setViewer] = useState<any>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -205,6 +216,7 @@ export default function Catalog() {
         }
       />
       <main className="max-w-6xl lg:max-w-none mx-auto p-4 space-y-3">
+        {delMsg && <p className="text-sm bg-white border border-stone-200 rounded px-3 py-2 flex justify-between gap-2">{delMsg}<button onClick={() => setDelMsg("")}><X className="w-4 h-4" /></button></p>}
         {/* Zakładki statusów z licznikami, jak „Wszystkie | Opublikowane | Szkice” w WordPressie (komputer) */}
         <ul className="hidden lg:flex flex-wrap gap-x-1 text-[13px] text-[#646970]">
           {[["", "Wszystkie", products?.length ?? 0] as const, ...PRODUCT_STATUSES.map((st) => [st, STATUS_LABEL[st], statusCount[st] || 0] as const)]
@@ -359,6 +371,8 @@ export default function Catalog() {
                         <Link className="hover:text-[#135e96]" to={`/produkt/${p.id}`}>Podgląd</Link>
                         {thumb(p) && <><span className="text-stone-300">|</span><button className="hover:text-[#135e96]" onClick={() => setViewer(p)}>Zdjęcia</button></>}
                         {p.driveFolderId && <><span className="text-stone-300">|</span><a className="hover:text-[#135e96]" href={driveLink(p.driveFolderId, true)} target="_blank" rel="noreferrer">Dysk</a></>}
+                        <span className="text-stone-300">|</span>
+                        <button className="text-[#b32d2e] hover:text-red-800" onClick={() => removeProduct(p)}>Usuń</button>
                       </div>
                     </td>
                     <td className="p-2 text-xs">
@@ -408,7 +422,10 @@ export default function Catalog() {
                     {money(p.suggestedPrice)} · {p.quantity || 1} szt.{p.location ? ` · ${p.location}` : ""}{p.packageNo ? ` / ${p.packageNo}` : ""}
                   </div>
                 </Link>
-                <Button size="icon" variant="ghost" onClick={() => setEditing(p)}><Pencil className="w-4 h-4" /></Button>
+                <div className="flex flex-col">
+                  <Button size="icon" variant="ghost" onClick={() => setEditing(p)}><Pencil className="w-4 h-4" /></Button>
+                  <Button size="icon" variant="ghost" className="text-red-600" onClick={() => removeProduct(p)} aria-label="Usuń"><Trash2 className="w-4 h-4" /></Button>
+                </div>
               </CardContent>
             </Card>
           ))}
@@ -419,6 +436,11 @@ export default function Catalog() {
         )}
         {!isLoading && !list.length && <p className="text-center text-stone-500 py-8">Nic nie pasuje do filtrów.</p>}
       </main>
+      {/* „+” nad przyciskiem zgłoszeń – dodanie nowego produktu (telefon) */}
+      <Link to="/rejestracja" aria-label="Dodaj produkt"
+        className="lg:hidden fixed right-3 bottom-[8.5rem] z-40 w-11 h-11 rounded-full bg-stone-900 text-white shadow-lg flex items-center justify-center">
+        <Plus className="w-5 h-5" />
+      </Link>
       {viewer && <PhotoViewer photos={productPhotos(viewer)} title={`${viewer.productId} · ${viewer.name || ""}`} onClose={() => setViewer(null)} />}
       <ProductEditDialog product={editing} onClose={() => setEditing(null)} onSaved={() => refetch()} />
     </div>
