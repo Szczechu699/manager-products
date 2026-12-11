@@ -6,7 +6,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Camera, Images, Mic, MicOff, Send, Loader2, CheckCircle2, X, ChevronDown, ChevronUp } from "lucide-react";
+import { Camera, Images, Mic, MicOff, Send, Loader2, CheckCircle2, X, ChevronDown, ChevronUp, Sparkles } from "lucide-react";
+import { api } from "@/lib/api";
 import { DEFAULT_CATEGORIES } from "@contracts/index";
 import { enqueue } from "@/lib/outbox";
 import { blobToBase64, photoSrc, resizeImage, type PhotoData } from "@/lib/image";
@@ -23,7 +24,8 @@ import { DictList } from "@/components/ProductEditDialog";
 import PackageNoPicker from "@/components/PackageNoPicker";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const MAX_PHOTOS = 6;
+// Do 30 zdjęć (np. 20 wzorów kuripe). Zdjęcia są zmniejszane w telefonie; przy wielu – mocniej, żeby wysyłka była lekka.
+const MAX_PHOTOS = 30;
 const emptyForm = {
   name: "", category: "", purchaseCost: "", suggestedPrice: "", quantity: "1",
   dimensions: "", productDimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "", photoPrompt: "",
@@ -40,7 +42,12 @@ function rememberPlace(location: string, packageNo: string) {
   try { localStorage.setItem(PLACE_KEY, JSON.stringify({ location, packageNo })); } catch { /* bez pamięci */ }
 }
 
+// Kategoria zostaje na kolejne produkty (jak lokalizacja), dopóki jej nie zmienisz
+const CAT_KEY = "mp-ostatnia-kategoria";
+function lastCategory(): string { try { return localStorage.getItem(CAT_KEY) || ""; } catch { return ""; } }
+
 interface Draft {
+  dictation?: string;
   form: typeof emptyForm;
   attrs: Record<string, string>;
   pd?: ProductData;
@@ -64,7 +71,10 @@ export default function Register() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
-  const [form, setForm] = useState(() => ({ ...emptyForm, ...lastPlace() }));
+  const [form, setForm] = useState(() => ({ ...emptyForm, ...lastPlace(), category: lastCategory() }));
+  const [dictation, setDictation] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiMsg, setAiMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [attrs, setAttrs] = useState<Record<string, string>>({});
   const [pd, setPd] = useState<ProductData>({ type: "simple" });
   const [variants, setVariants] = useState<Variant[]>([]);
@@ -91,6 +101,7 @@ export default function Register() {
     loadDraft<Draft>(draftKey).then((d) => {
       if (d) {
         setForm({ ...emptyForm, ...lastPlace(), ...d.form });
+        setDictation(d.dictation || "");
         setAttrs(d.attrs || {});
         setPd(d.pd || { type: "simple" });
         setVariants(d.variants || []);
@@ -109,8 +120,8 @@ export default function Register() {
   // …i zapis przy każdej zmianie
   useEffect(() => {
     if (!restored || !shipmentId) return;
-    void saveDraft(draftKey, { form, attrs, pd, variants, photos, audio: audioBlob, audioType: mimeType, more } satisfies Draft);
-  }, [restored, draftKey, shipmentId, form, attrs, pd, variants, photos, audioBlob, mimeType, more]);
+    void saveDraft(draftKey, { form, attrs, pd, variants, photos, audio: audioBlob, audioType: mimeType, more, dictation } satisfies Draft);
+  }, [restored, draftKey, shipmentId, form, attrs, pd, variants, photos, audioBlob, mimeType, more, dictation]);
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -119,7 +130,8 @@ export default function Register() {
     setLoadingPhotos((n) => n + files.length);
     for (const f of files) {
       try {
-        const p = await resizeImage(f);
+        // Przy wielu zdjęciach mniejszy rozmiar (1200 px) – szybsza wysyłka, packshot i tak robi się z pierwszych
+        const p = await resizeImage(f, files.length > 6 || photos.length >= 6 ? 1200 : 1600, 0.82);
         setPhotos((prev) => [...prev, p].slice(0, MAX_PHOTOS));
       } catch (err) {
         alert("Nie udało się wczytać zdjęcia: " + (err as Error).message);
@@ -170,7 +182,9 @@ export default function Register() {
     setPhotos([]);
     setAudioBlob(null);
     setAudioUrl(null);
-    setForm((p) => ({ ...emptyForm, location: p.location, packageNo: p.packageNo }));
+    setForm((p) => ({ ...emptyForm, location: p.location, packageNo: p.packageNo, category: p.category }));
+    setDictation("");
+    setAiMsg(null);
     setAttrs({});
     setPd({ type: "simple" });
     setVariants([]);
@@ -179,7 +193,7 @@ export default function Register() {
 
   const handleSubmit = async () => {
     if (!shipment) return;
-    if (photos.length === 0 && !audioBlob && !form.name) {
+    if (photos.length === 0 && !audioBlob && !form.name && !dictation.trim()) {
       alert("Dodaj zdjęcie, nagraj opis albo wpisz nazwę");
       return;
     }
@@ -216,11 +230,13 @@ export default function Register() {
             ean: form.ean.trim() || undefined,
             productData: pd,
             variants: vs,
+            transcription: dictation.trim() || undefined, // nierozłożony opis – AI rozłoży go w tle
           },
         },
         form.name || `Produkt z ${new Date().toLocaleTimeString("pl-PL")}`,
       );
       rememberPlace(form.location, form.packageNo);
+      try { localStorage.setItem(CAT_KEY, form.category || ""); } catch { /* brak */ }
       // Telefon od razu gotowy na kolejny produkt – wysyłka idzie w tle
       setSuccess(true);
       resetForm();
@@ -273,7 +289,51 @@ export default function Register() {
   }
 
   const tagsDict = dictByField(dicts, "tags");
-  const hasContent = photos.length > 0 || !!audioBlob || !!form.name;
+  const hasContent = photos.length > 0 || !!audioBlob || !!form.name || !!dictation.trim();
+
+  /** Dyktowany tekst (Wispr / klawiatura) → AI → pola, kategoria, atrybuty i warianty. Do przejrzenia przed zapisem. */
+  const extract = async () => {
+    setAiBusy(true);
+    setAiMsg(null);
+    try {
+      const r: any = await api("ai.extract", { text: dictation, category: form.category });
+      const d = r.data || {};
+      const nf: any = { ...form };
+      const n = { pola: 0 };
+      (["name", "category", "purchaseCost", "suggestedPrice", "quantity", "dimensions", "productDimensions", "weight", "descriptionRaw"] as const).forEach((k) => {
+        const v = d[k];
+        if (v === undefined || v === null || v === "") return;
+        nf[k] = k === "descriptionRaw" && form.descriptionRaw ? `${form.descriptionRaw}\n${v}` : String(v);
+        n.pola++;
+      });
+      const na = { ...attrs };
+      Object.entries(d.attributes || {}).forEach(([k, v]: [string, any]) => {
+        const val = Array.isArray(v) ? v.join(", ") : String(v ?? "").trim();
+        if (val) { na[k] = val; n.pola++; }
+      });
+      let nv = 0;
+      if (Array.isArray(d.variants) && d.variants.length > 1) {
+        const vs: Variant[] = d.variants.map((v: any) => ({
+          values: Object.fromEntries(Object.entries(v.values || {}).map(([k, x]) => [k, String(x ?? "").trim()]).filter(([, x]) => x)),
+          qty: Math.max(0, parseInt(v.qty, 10) || 1), photo: "", price: "",
+        })).filter((v: Variant) => Object.keys(v.values).length);
+        if (vs.length) {
+          const names = [...new Set(vs.flatMap((v) => Object.keys(v.values)))];
+          setVariants(vs);
+          setPd((p) => ({ ...p, type: "variable", variantAttrs: names }));
+          nv = vs.length;
+        }
+      }
+      setForm(nf);
+      setAttrs(na);
+      if (n.pola || nv) setDictation("");
+      setAiMsg({ ok: true, text: n.pola || nv ? `Uzupełniono ${n.pola} pól${nv ? ` i ${nv} wariantów` : ""}. Sprawdź i zarejestruj.` : "AI nie znalazło danych w tekście." });
+    } catch (e) {
+      setAiMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-stone-50 pb-24">
@@ -360,9 +420,15 @@ export default function Register() {
               </CardContent>
             </Card>
           )}
-          <p className="text-xs text-stone-500 mt-2">
-            Powiedz: nazwa, kategoria, pochodzenie, plemię, materiał, kolor, wymiary, koszt zakupu, cena, cechy
-          </p>
+          <Textarea className="mt-3" rows={4} value={dictation} onChange={(e) => setDictation(e.target.value)}
+            placeholder="Albo podyktuj tutaj (Wispr / mikrofon klawiatury): nazwa, kategoria, pochodzenie, plemię, materiał, kolor, wymiary, koszt, cena, cechy. Warianty np.: „20 wzorów: kolibri, jaguar… po 2 sztuki, rurka 8 mm”." />
+          <div className="flex items-center gap-2 mt-2">
+            <Button type="button" size="sm" disabled={aiBusy || !dictation.trim()} onClick={extract}>
+              {aiBusy ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Sparkles className="w-4 h-4 mr-1" />} Rozłóż na pola
+            </Button>
+            <span className="text-[11px] text-stone-500">albo od razu „Zarejestruj” – AI rozłoży tekst w tle</span>
+          </div>
+          {aiMsg && <p className={`text-xs mt-1 ${aiMsg.ok ? "text-emerald-700" : "text-red-600"}`}>{aiMsg.text}</p>}
         </section>
 
         {/* Dane ręczne */}

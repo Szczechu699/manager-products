@@ -32,7 +32,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.11.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.12.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -78,9 +78,9 @@ var DOMYSLNE_ATRYBUTY = [
   ["Intensywność Rape", "atrybut", "lista", "Rapé", "", "", ["Mocna", "Średnia"]],
   ["Kolor dominujący 1", "wewnetrzny", "lista", "", "", "Najbardziej widoczny kolor (filtry i wycena, nie idzie do sklepu)", ["Wielokolorowy", "Czarny", "Niebieski", "Zielony", "Biały", "Czerwony", "Brązowy", "Żółty", "Pomarańczowy", "Złoty", "Fioletowy", "Beżowy", "Różowy", "Szary", "Bordowy", "Granatowy", "Półprzezroczysty", "Oliwkowy"]],
   ["Kolor dominujący 2", "wewnetrzny", "lista", "", "", "Drugi najbardziej widoczny kolor", ["Wielokolorowy", "Czarny", "Niebieski", "Zielony", "Biały", "Czerwony", "Brązowy", "Żółty", "Pomarańczowy", "Złoty", "Fioletowy", "Beżowy", "Różowy", "Szary", "Bordowy", "Granatowy", "Półprzezroczysty", "Oliwkowy"]],
-  ["Rodzaj koralików", "atrybut", "lista", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę (Ustawienia → Wycena)", ["Miyuki", "Toho", "Czeskie", "Szklane"]],
-  ["Wielkość koralików", "atrybut", "lista", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę", ["Małe", "Duże"]],
-  ["Liczba rzędów", "atrybut", "liczba", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę", []],
+  ["Rodzaj koralików", "wewnetrzny", "lista", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę (Ustawienia → Wycena)", ["Miyuki", "Toho", "Czeskie", "Szklane"]],
+  ["Wielkość koralików", "wewnetrzny", "lista", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę", ["Małe", "Duże"]],
+  ["Liczba rzędów", "wewnetrzny", "liczba", "Biżuteria > Bransoletki > Koralikowe", "", "Wpływa na wycenę", []],
   ["Dostawcy", "slownik", "lista", "", "supplier", "Podpowiedzi przy nowej dostawie", []],
   ["Lokalizacja", "slownik", "lista", "", "location", "Gdzie leży produkt (magazyn)", ["WETERANÓW", "ELSTERSKA"]],
   ["Nr opakowania", "slownik", "lista", "", "packageNo", "Opakowanie zbiorcze, np. TOR1", ["TOR1", "TOR2", "TOR3", "TOR4", "TOR5", "TOR6"]],
@@ -343,7 +343,7 @@ var AKCJE = {
         descriptionRaw: m.descriptionRaw || "", descriptionShop: "", descriptionFb: "", descriptionIg: "", usp: "",
         attributes: m.attributes || {}, tags: m.tags || "", location: m.location || "", packageNo: m.packageNo || "",
         photoPrompt: m.photoPrompt || "", detailPhotos: [],
-        rawPhotos: [], packshotId: "", driveFolderId: "", voiceNoteId: "", transcription: "",
+        rawPhotos: [], packshotId: "", driveFolderId: "", voiceNoteId: "", transcription: String(m.transcription || "").trim(),
         status: "zarejestrowany", needsReview: false, reviewFields: [], aiError: "",
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
       };
@@ -375,7 +375,7 @@ var AKCJE = {
       zmien_("PRODUKTY", p.id, { variants: zWar });
       p.variants = zWar;
     }
-    var doAI = !!(glos || zdjecia.length || p.name || p.descriptionRaw);
+    var doAI = !!(glos || zdjecia.length || p.name || p.descriptionRaw || p.transcription);
     var braki = brakujacePola_(p);
     zmien_("PRODUKTY", p.id, {
       rawPhotos: zdjecia, voiceNoteId: glos, driveFolderId: folder.getId(),
@@ -446,6 +446,39 @@ var AKCJE = {
     }
     loguj_(u, "zmieniono produkt", "PRODUKTY", p.id, Object.keys(zm).join(", "));
     return { ok: true, stillMissing: braki };
+  },
+
+  /**
+   * Usunięcie produktu: wiersz z PRODUKTY, folder na Dysku do kosza (30 dni na przywrócenie), anulowane oczekujące
+   * etykiety, kod GS1 wraca do puli. Symbol jest wolny, o ile nie ma go już w Subiekcie (ST_OFI) ani wydrukowanej etykiety.
+   */
+  "products.delete": function (d, u) {
+    wymagajAdmina_(u);
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    try { AKCJE["products.cancelPrint"]({ id: p.id }, u); } catch (e) { /* magazyn niedostępny – nie blokuje */ }
+    var kosz = false;
+    try { if (p.driveFolderId) { DriveApp.getFolderById(p.driveFolderId).setTrashed(true); kosz = true; } } catch (e) { /* folder już usunięty */ }
+    zablokuj_(function () {
+      var sh = karta_("PRODUKTY");
+      var w = sh.getDataRange().getValues();
+      var k = w[0].indexOf("id");
+      for (var i = w.length - 1; i >= 1; i--) if (String(w[i][k]) === String(p.id)) { sh.deleteRow(i + 1); break; }
+      if (p.gtin) {
+        var g = karta_("KODY_GS1"), wg = g.getDataRange().getValues(), ng = wg[0];
+        for (var j = 1; j < wg.length; j++) {
+          if (String(wg[j][ng.indexOf("gtin")]) === String(p.gtin)) {
+            ["status", "productId", "productRowId", "assignedAt", "assignedBy"].forEach(function (c) {
+              g.getRange(j + 1, ng.indexOf(c) + 1).setValue(c === "status" ? "wolny" : "");
+            });
+          }
+        }
+      }
+    });
+    CacheService.getScriptCache().remove("zajeteMagazyn");
+    var blad = bladSymbolu_(p.productId);
+    loguj_(u, "usunięto produkt", "PRODUKTY", p.id, "Symbol " + p.productId + " · " + (p.name || "") + (blad ? " · Symbol nadal zajęty" : " · Symbol wolny"));
+    return { ok: true, symbol: p.productId, symbolFree: !blad, symbolNote: blad, folderTrashed: kosz };
   },
 
   "products.setStatus": function (d, u) {
@@ -2297,6 +2330,25 @@ function przetworzProdukt_(id, kto) {
     synchronizujPola_({ attributes: at }, zm);
   }
 
+  // Warianty z głosówki (np. 20 wzorów kuripe) – tylko gdy produkt nie ma jeszcze wariantów
+  if (Array.isArray(dane.variants) && dane.variants.length > 1 && !(p.variants || []).length) {
+    var war = dane.variants.map(function (v) {
+      var vals = {};
+      Object.keys(v.values || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
+      return { values: vals, photo: "", qty: Math.max(0, parseInt(v.qty, 10) || 1), price: "" };
+    }).filter(function (v) { return Object.keys(v.values).length; });
+    if (war.length) {
+      upewnijKolumne_("PRODUKTY", "variants");
+      zm.variants = war;
+      zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
+      var nazwy = [];
+      war.forEach(function (v) { Object.keys(v.values).forEach(function (k) { if (nazwy.indexOf(k) < 0) nazwy.push(k); }); });
+      upewnijKolumne_("PRODUKTY", "productData");
+      var pdS = p.productData && !Array.isArray(p.productData) ? p.productData : {};
+      zm.productData = Object.assign({}, pdS, { type: "variable", variantAttrs: nazwy });
+    }
+  }
+
   var nowy = Object.assign({}, p, zm);
   zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
   var braki = brakujacePola_(nowy);
@@ -2461,7 +2513,10 @@ function wyciagnijDane_(tekst, kategorie, sl) {
     (atrybuty ? "Atrybuty sklepu – używaj dokładnie wartości z listy, jeśli pasują:\n" + atrybuty + "\n" : "") +
     "Zwróć wyłącznie JSON z polami: name, category, origin, productDimensions, dimensions, weight, material, " +
     "purchaseCost, purchaseCurrency, suggestedPrice, quantity, descriptionRaw, usp, " +
-    "attributes (obiekt {nazwa atrybutu: wartość}, tylko te z tekstu).\n\n" +
+    "attributes (obiekt {nazwa atrybutu: wartość}, tylko te z tekstu), " +
+    "variants (tylko gdy w tekście jest kilka odmian tego samego produktu, np. różne wzory, odcienie, rozmiary: " +
+    "lista [{\"values\": {nazwa atrybutu: wartość}, \"qty\": liczba sztuk}]; atrybuty, którymi różnią się odmiany, NIE trafiają do attributes; " +
+    "\"po 2 sztuki każdego\" = qty 2 przy każdej odmianie).\n\n" +
     "Transkrypcja:\n\"\"\"\n" + tekst + "\n\"\"\"";
   return parsujJson_(llm_(prompt, 2000, modelEkstrakcji_()));
 }
