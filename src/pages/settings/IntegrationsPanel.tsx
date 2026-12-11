@@ -14,12 +14,21 @@ interface Service { id: string; name: string; what: string; fields: Field[]; lin
 
 const SERVICES: Service[] = [
   {
-    id: "anthropic", name: "Anthropic Claude – dane i opisy", what: "Wyciąga dane z głosówki, uzupełnia atrybuty i pisze opisy do sklepu, FB i IG.",
+    id: "anthropic", name: "Anthropic Claude – dane i opisy", what: "Rozkłada przepisaną głosówkę albo tekst na pola, uzupełnia atrybuty i pisze opisy do sklepu, FB i IG.",
     keyUrl: "https://console.anthropic.com/settings/keys",
     fields: [
       { key: "ANTHROPIC_KEY", label: "Klucz API (sk-ant-…)", secret: true },
       { key: "MODEL_EKSTRAKCJA", label: "Model do rozkładania tekstu/głosówki na pola", hint: "claude-haiku-5-5 (szybki i tani); trudniejsze opisy: claude-sonnet-5-5" },
       { key: "MODEL_TEKST", label: "Model do opisów WordPress, FB i IG", hint: "claude-sonnet-5-5 (lepszy język); taniej: claude-haiku-5-5" },
+    ],
+  },
+  {
+    id: "gemini", name: "Google Gemini – przepisywanie głosówek",
+    what: "Claude nie słucha nagrań, więc głosówkę zamienia na tekst Gemini, a Claude od razu rozkłada ten tekst na pola. Bez klucza zostaje pole tekstowe do dyktowania.",
+    keyUrl: "https://aistudio.google.com/apikey",
+    fields: [
+      { key: "GEMINI_KEY", label: "Klucz API (AIza…)", secret: true },
+      { key: "MODEL_GLOS", label: "Model do przepisywania", hint: "gemini-3.5-flash (domyślnie, szybki i tani)" },
     ],
   },
   {
