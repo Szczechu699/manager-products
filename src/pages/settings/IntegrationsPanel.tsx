@@ -28,6 +28,7 @@ const SERVICES: Service[] = [
     keyUrl: "https://app.photoroom.com/api-dashboard",
     fields: [
       { key: "PHOTOROOM_KEY", label: "Klucz API", secret: true, hint: "Do pracy klucz produkcyjny sk_pr_…; sandbox_… jest darmowy, ale daje znak wodny" },
+      { key: "PHOTOROOM_AUTO", label: "Packshot automatycznie po dodaniu", hint: "nie (domyślnie) = packshot tylko przyciskiem „packshot” przy zdjęciu; tak = aplikacja robi go sama z pierwszego zdjęcia" },
       { key: "PHOTOROOM_STYL", label: "Styl packshotu", hint: "lewitacja (domyślnie), auto = według kategorii (poniżej), albo na stałe: bialy, lezacy, stojacy, bez_cienia, ai" },
       { key: "PHOTOROOM_STYLE_KATEGORII", label: "Styl dla kategorii", multiline: true, hint: "Działa, gdy styl = auto. Jedna linia: początek ścieżki kategorii = styl. Wygrywa najdłuższy pasujący; * = wszystko inne." },
       { key: "PHOTOROOM_ANALIZA", label: "Analiza zdjęcia przez Claude", hint: "tak (domyślnie) = usuwa dłoń i czyta wskazówkę do zdjęcia; nie = wyłączone. Wymaga klucza Anthropic." },
