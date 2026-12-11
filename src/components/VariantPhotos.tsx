@@ -43,7 +43,7 @@ export default function VariantPhotos({ variants, setVariants, photos, productId
           <div key={i} className="space-y-1">
             <button type="button" onClick={() => setPick(pick === i ? null : i)}
               className={`w-full aspect-square rounded-md bg-stone-100 overflow-hidden flex items-center justify-center ${pick === i ? "ring-2 ring-stone-900" : ""}`}>
-              {v.photo ? <img src={src(v.photo)} alt="" className="w-full h-full object-cover" /> : <ImageOff className="w-5 h-5 text-stone-400" />}
+              {v.photo ? <img src={src(v.photo)} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" /> : <ImageOff className="w-5 h-5 text-stone-400" />}
             </button>
             <p className="text-[11px] leading-tight truncate" title={label(v)}>{label(v)}</p>
             {productId && v.photo && !v.photo.startsWith("#") && (
@@ -64,7 +64,7 @@ export default function VariantPhotos({ variants, setVariants, photos, productId
             {photos.map((p) => (
               <button key={p.key} type="button" onClick={() => { set(pick, p.key); setPick(null); }}
                 className={`shrink-0 w-16 h-16 rounded-md overflow-hidden ${variants[pick].photo === p.key ? "ring-2 ring-emerald-500" : ""}`}>
-                <img src={p.src} alt="" className="w-full h-full object-cover" />
+                <img src={p.src} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
               </button>
             ))}
           </div>

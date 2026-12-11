@@ -52,7 +52,7 @@ export default function PhotosAndSymbol({ id }: { id: number }) {
           return (
             <div key={fid} className={`shrink-0 relative ${photoEdit.isPending && photoEdit.variables?.fileId === fid ? "opacity-40" : ""}`}>
               <a href={driveLink(fid)} target="_blank" rel="noreferrer">
-                <img src={driveThumb(fid, 300)} alt="" className="w-24 h-24 object-cover rounded-lg bg-stone-200" />
+                <img src={driveThumb(fid, 300)} alt="" loading="lazy" decoding="async" className="w-24 h-24 object-cover rounded-lg bg-stone-200" />
               </a>
               <div className="absolute top-1 right-1 flex gap-0.5">
                 {i > 0 && <button type="button" title="Ustaw jako główne" onClick={() => edit(fid, "main")} className={btn}><Star className="w-3.5 h-3.5" /></button>}
