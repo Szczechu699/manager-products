@@ -1,5 +1,5 @@
 // Eksport CSV w formacie sklepu oneriver.pl (kolumny jak w eksporcie WooCommerce po polsku),
-// do importu w WooCommerce → Produkty → Import. Produkty trafiają jako szkice (Opublikowano = 0).
+// do importu w WooCommerce → Produkty → Import. Produkty trafiają jako szkice (Opublikowano = -1, szkic).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { countryCode, productType } from "@/lib/productData";
 
@@ -50,13 +50,21 @@ const shopUrl = (p: any, id: string, label = "") => {
   return wooImageUrl(web || id, `${name}${sym}${label ? "-" + label : ""}`, web ? "webp" : "jpg");
 };
 
+/**
+ * Zdjęcia rodzica: produkt z wariantami NIE dostaje zdjęć wariantów do galerii –
+ * każde z nich jest tylko przy swoim wariancie i pokazuje się po wyborze w sklepie.
+ * Gdy poza zdjęciami wariantów nic nie ma, rodzic bierze pierwsze z nich jako główne.
+ */
 export function productImages(p: any): string[] {
   let n = 0;
   const url = (id: string) => shopUrl(p, id, String(++n).padStart(2, "0"));
+  const variantPhotos = new Set<string>(
+    productType(p) === "variable" ? (p.variants || []).map((v: any) => v?.photo).filter(Boolean).map(String) : [],
+  );
+  let own = [p.packshotId, ...(p.detailPhotos || []), ...(p.rawPhotos || [])].filter(Boolean).map(String).filter((id) => !variantPhotos.has(id));
+  if (!own.length && variantPhotos.size) own = [[...variantPhotos][0]];
   return [
-    ...(p.packshotId ? [url(p.packshotId)] : []),
-    ...(p.detailPhotos || []).map(url),
-    ...(p.rawPhotos || []).map(url),
+    ...own.map(url),
     ...(p.imageUrls || []),
   ];
 }
@@ -116,7 +124,7 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
     const qty = isVariable ? variants.reduce((a, v) => a + (Number(v.qty) || 0), 0) : Number(p.quantity) || 1;
     const soldInd = pd.soldIndividually !== undefined ? (pd.soldIndividually ? "1" : "0") : qty === 1 && !isVariable ? "1" : "0";
     rows.push([
-      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "0", "0", "visible",
+      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "-1", "0", "visible", // -1 = szkic
       p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", type === "grouped" || !manage ? "" : String(qty),
       soldInd, p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
       type === "grouped" ? "" : p.suggestedPrice || "", p.category || "", p.tags || "", productImages(p).join(", "),
