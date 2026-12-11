@@ -4,7 +4,8 @@
 import { countryCode, productType } from "@/lib/productData";
 
 const HEADERS = [
-  "Rodzaj", "SKU", "GTIN, UPC, EAN lub ISBN", "Nazwa", "Opublikowano", "Wyróżniony produkt?",
+  // „Type” i GTIN po angielsku: polskie nagłówki tych dwóch kolumn importer nie zawsze rozpoznaje
+  "Type", "SKU", "GTIN, UPC, EAN, or ISBN", "Nazwa", "Opublikowano", "Wyróżniony produkt?",
   "Widoczność w katalogu", "Krótki opis", "Opis", "Status podatku", "W magazynie?", "Stan magazynowy",
   "Sprzedawany pojedynczo?", "Waga (kg)", "Długość (cm)", "Szerokość (cm)", "Wysokość (cm)",
   "Włącz opinie klientów?", "Cena", "Kategorie", "Znaczniki", "Obrazki", "Kraj pochodzenia", "Nadrzędny",
@@ -121,7 +122,10 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
       ]);
     });
   });
-  return [[...HEADERS, ...attrHeaders], ...rows].map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const q = (c: unknown) => `"${String(c ?? "").replace(/"/g, '""')}"`;
+  // Nagłówki bez cudzysłowów (chyba że mają przecinek): po znaku BOM importer czytał pierwszy nagłówek razem z cudzysłowem
+  const head = [...HEADERS, ...attrHeaders].map((h) => (/[",]/.test(h) ? q(h) : h)).join(",");
+  return [head, ...rows.map((r) => r.map(q).join(","))].join("\n");
 }
 
 export function downloadText(text: string, filename: string, type = "text/csv") {
