@@ -350,7 +350,7 @@ export default function Register() {
         <OutboxBadge />
       </header>
 
-      <main className="max-w-lg lg:max-w-4xl mx-auto p-4 space-y-6">
+      <main className="max-w-lg lg:max-w-6xl mx-auto p-4 space-y-6">
         {/* Zdjęcia */}
         <section>
           <Label className="text-sm font-medium text-stone-700 mb-3 block">

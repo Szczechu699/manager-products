@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.18.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.19.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -1660,6 +1660,23 @@ var AKCJE = {
   },
 
   /** Przypisanie jednego atrybutu do kategorii z formularza produktu („przypisz do tej kategorii”). d = { category, name } */
+  /**
+   * Nowy atrybut globalny prosto z formularza produktu (zgł. 34) – może każdy, ale tylko NOWY (istniejących nie zmienia).
+   * d = { name, type: lista|wiele|tekst|liczba, values: [..], category } → atrybut sklepu przypisany do kategorii.
+   */
+  "dict.addAttribute": function (d, u) {
+    var nazwa = String(d.name || "").trim();
+    if (!nazwa) throw new Error("Podaj nazwę atrybutu");
+    if (czytaj_("ATRYBUTY").some(function (r) { return String(r.nazwa).toLowerCase() === nazwa.toLowerCase(); }))
+      throw new Error("Atrybut „" + nazwa + "” już jest – wybierz go z listy „Dodaj atrybut globalny”");
+    var wart = (d.values || []).map(function (v) { return { wartosc: String(v || "").trim(), aktywna: true }; }).filter(function (v) { return v.wartosc; });
+    var kat = String(d.category || "").trim();
+    AKCJE["dict.save"]({ name: nazwa, kind: "atrybut", type: d.type, categories: kat ? [kat] : [], active: true, items: wart },
+      { nazwa: u.nazwa, rola: "admin" });
+    loguj_(u, "nowy atrybut z produktu", "ATRYBUTY", "", nazwa + (kat ? " → " + kat : ""));
+    return { ok: true, name: nazwa };
+  },
+
   "dict.assignCategory": function (d, u) {
     var kat = String(d.category || "").trim(), nazwa = String(d.name || "").trim();
     if (!kat || !nazwa) throw new Error("Wybierz kategorię i atrybut");
