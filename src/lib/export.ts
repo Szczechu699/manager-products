@@ -169,7 +169,9 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
     const qty = isVariable ? variants.reduce((a, v) => a + (Number(v.qty) || 0), 0) : Number(p.quantity) || 1;
     const soldInd = pd.soldIndividually !== undefined ? (pd.soldIndividually ? "1" : "0") : qty === 1 && !isVariable ? "1" : "0";
     rows.push([
-      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "-1", "0", "visible", // -1 = szkic
+      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId,
+      p.gtin || "", // GTIN tylko z GS1; EAN wewnętrzny 1234567… zostaje w magazynie i Subiekcie (to nie jest legalny GTIN)
+      p.name || p.productId, "-1", "0", "visible", // -1 = szkic
       p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", type === "grouped" || !manage ? "" : String(qty),
       soldInd, p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
       type === "grouped" ? "" : p.suggestedPrice || "", categoryCell(p.category), p.tags || "", productImages(p).join(", "),
