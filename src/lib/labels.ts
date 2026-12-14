@@ -49,3 +49,14 @@ export function buildLabel(szablon: string, kod: string, opcje: LabelRow[]): Lab
   const k = t.codeChoice ? (kod === "ean13" && t.id !== "srednia-49x30" ? "datamatrix" : kod) : "ean13";
   return { szablon, kod: k, rzedy };
 }
+
+/** Widok „5 pól” (szablon mini-pion-pola): etykieta 32 × 20 dzielona na 5 pól, w każdym SKU + jedna rzecz. Ilość = liczba pól. */
+export const FIELD_THINGS: { id: string; name: string }[] = [
+  { id: "cena", name: "Cena" },
+  { id: "lokalizacja", name: "Lokalizacja (nr opakowania)" },
+  { id: "nazwa", name: "Nazwa produktu" },
+  { id: "wariant", name: "Wariant" },
+  { id: "tekst", name: "Własny tekst" },
+  { id: "kod", name: "Mały DataMatrix z SKU" },
+  { id: "brak", name: "Samo SKU" },
+];
