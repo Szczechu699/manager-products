@@ -12,6 +12,30 @@ import { isValidEan } from "@/lib/ean";
 const K = { id: "Identyfikator", type: "Rodzaj", sku: "SKU", gtin: "GTIN, UPC, EAN lub ISBN", name: "Nazwa",
   pub: "Opublikowano", stock: "Stan magazynowy", price: "Cena", cats: "Kategorie", imgs: "Obrazki", parent: "Nadrzędny" };
 
+/** Wiersz wariantu należy do rodzica: „Nadrzędny” = „id:123” albo SKU rodzica. */
+const parentKey = (r: Record<string, string>) => String(r[K.parent] || "").trim();
+const isVariation = (r: Record<string, string>) => r[K.type] === "variation" || (!!parentKey(r) && !r[K.sku]);
+const attrsOf = (r: Record<string, string>) => Object.fromEntries(
+  Array.from({ length: 20 }, (_, i) => [r[`Nazwa atrybutu ${i + 1}`], r[`Wartości atrybutu ${i + 1}`]])
+    .filter(([n, v]) => n && v)
+    .map(([n, v]) => [String(n).trim(), String(v).split(",").map((x) => x.trim()).join(", ")]),
+);
+
+/** Warianty bez SKU dopinane do produktu nadrzędnego (jak w aplikacji: SKU i EAN tylko na rodzicu). */
+function variantsByParent(rows: Record<string, string>[]) {
+  const parents = rows.filter((r) => r[K.type] === "variable");
+  const keyOf = new Map<string, Record<string, string>>();
+  parents.forEach((p) => { keyOf.set(`id:${p[K.id]}`, p); if (p[K.sku]) keyOf.set(p[K.sku], p); });
+  const out = new Map<Record<string, string>, Record<string, string>[]>();
+  const orphans: Record<string, string>[] = [];
+  rows.filter(isVariation).forEach((v) => {
+    const p = keyOf.get(parentKey(v));
+    if (!p) { orphans.push(v); return; }
+    out.set(p, [...(out.get(p) || []), v]);
+  });
+  return { parents, out, orphans };
+}
+
 export default function ImportWoo() {
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [entity, setEntity] = useState("OFI");
@@ -27,14 +51,18 @@ export default function ImportWoo() {
   const report = useMemo(() => {
     if (!rows.length) return null;
     const mp = new Map((products || []).map((p: any) => [String(p.productId), p]));
-    const units = rows.filter((r) => r[K.type] !== "variable"); // produkt nadrzędny z wariantami nie jest sztuką
+    // Produkt z wariantami = jeden produkt (SKU rodzica), warianty bez SKU dopinane do niego
+    const vb = variantsByParent(rows);
+    const units = rows.filter((r) => !isVariation(r));
     const bySku = new Map<string, number>();
     units.forEach((r) => r[K.sku] && bySku.set(r[K.sku], (bySku.get(r[K.sku]) || 0) + 1));
     const num = (s: string) => /^\d+$/.test(s) && +s <= 10999;
     const nameDiff = units.filter((r) => mp.has(r[K.sku]) && (mp.get(r[K.sku]) as any).name && (mp.get(r[K.sku]) as any).name !== r[K.name]);
     return {
       units: units.length,
-      variableParents: rows.length - units.length,
+      variableParents: vb.parents.length,
+      variants: [...vb.out.values()].reduce((a, v) => a + v.length, 0),
+      orphans: vb.orphans,
       noSku: units.filter((r) => !r[K.sku]),
       nonNumeric: units.filter((r) => r[K.sku] && !num(r[K.sku])),
       dupSku: [...bySku].filter(([, n]) => n > 1).map(([s]) => s),
@@ -48,7 +76,12 @@ export default function ImportWoo() {
   }, [rows, products]);
 
   const run = () => {
-    const payload = rows.filter((r) => r[K.type] !== "variable" && r[K.sku]).map((r) => {
+    const vb = variantsByParent(rows);
+    const payload = rows.filter((r) => !isVariation(r) && r[K.sku]).map((r) => {
+      const vs = (vb.out.get(r) || []).map((v) => ({
+        values: Object.fromEntries(Object.entries(attrsOf(v)).map(([k, x]) => [k, String(x).split(",")[0].trim()])),
+        qty: Math.max(0, parseInt(v[K.stock], 10) || 0), price: String(v[K.price] || "").replace(",", "."), photo: "", wooId: v[K.id],
+      })).filter((v) => Object.keys(v.values).length);
       const cats = r[K.cats].split(",").map((c) => c.trim()).filter((c) => c && c !== "INCO");
       return {
         wooId: r[K.id], sku: r[K.sku], gtin: r[K.gtin], name: r[K.name], price: r[K.price].replace(",", "."),
@@ -56,11 +89,9 @@ export default function ImportWoo() {
         category: cats.sort((a, b) => b.split(">").length - a.split(">").length)[0] || "",
         images: r[K.imgs].split(",").map((u) => u.trim()).filter(Boolean),
         tags: r["Znaczniki"] || "", origin: r["Kraj pochodzenia"] || "", weight: r["Waga (kg)"] && r["Waga (kg)"] !== "0" ? r["Waga (kg)"] : "",
-        attributes: Object.fromEntries(
-          Array.from({ length: 20 }, (_, i) => [r[`Nazwa atrybutu ${i + 1}`], r[`Wartości atrybutu ${i + 1}`]])
-            .filter(([n, v]) => n && v)
-            .map(([n, v]) => [String(n).trim(), String(v).split(",").map((x) => x.trim()).join(", ")]),
-        ),
+        attributes: attrsOf(r),
+        variants: vs,
+        variantAttrs: [...new Set(vs.flatMap((v) => Object.keys(v.values)))],
       };
     });
     imp.mutate({ rows: payload, entity });
@@ -90,7 +121,8 @@ export default function ImportWoo() {
         {report && (
           <Card className="bg-white"><CardContent className="p-4 space-y-2 text-sm">
             <p className="font-medium">Raport</p>
-            <p>Sztuk (produkty proste i warianty): <b>{report.units}</b> · produktów nadrzędnych z wariantami (pomijam): {report.variableParents}</p>
+            <p>Produktów: <b>{report.units}</b> · w tym z wariantami: {report.variableParents} (z {report.variants} wariantami bez SKU – dopinam je do produktu nadrzędnego)</p>
+            <List title="Warianty bez produktu nadrzędnego w pliku (pominięte)" items={report.orphans} render={(r) => `${r[K.id]} · ${r[K.name]}`} />
             <p>Już w Manager Products (po SKU): <b>{report.inMp}</b> · nowe do dodania: <b>{report.newToMp}</b></p>
             <p>Z kodem GS1 (nie 1234567…): <b>{report.gs1}</b></p>
             <List title="Bez SKU (pominięte)" items={report.noSku} render={(r) => `${r[K.id]} · ${r[K.name]}`} />

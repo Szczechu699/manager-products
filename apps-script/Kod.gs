@@ -1008,13 +1008,20 @@ var AKCJE = {
           if (!(ist.imageUrls || []).length && (r.images || []).length) zm.imageUrls = r.images;
           if (!ist.tags && r.tags) zm.tags = r.tags;
           if (r.attributes && Object.keys(r.attributes).length) zm.attributes = Object.assign({}, r.attributes, ist.attributes || {});
+          if ((r.variants || []).length && !(ist.variants || []).length) {
+            zm.variants = r.variants;
+            zm.productData = Object.assign({}, ist.productData || {}, { type: "variable", variantAttrs: r.variantAttrs || [] });
+          }
           paczka[ist.id] = zm;
           zmiany++;
           return;
         }
         var p = {
           id: nastId++, shipmentId: "", productId: sku, ean: ean, gtin: gtin, entity: d.entity || "OFI",
-          name: r.name || "", category: r.category || "", suggestedPrice: num_(r.price), quantity: parseInt(r.stock, 10) || 1,
+          name: r.name || "", category: r.category || "", suggestedPrice: num_(r.price),
+          // Produkt z wariantami: liczba sztuk = suma wariantów (warianty bez SKU, SKU i EAN na rodzicu)
+          quantity: (r.variants || []).length ? r.variants.reduce(function (a, v) { return a + (parseInt(v.qty, 10) || 0); }, 0) : parseInt(r.stock, 10) || 1,
+          variants: r.variants || [], productData: (r.variants || []).length ? { type: "variable", variantAttrs: r.variantAttrs || [] } : {},
           status: r.status === "1" ? "opublikowany" : "gotowy", needsReview: false, reviewFields: [],
           rawPhotos: [], imageUrls: r.images || [], wooId: String(r.wooId || ""), source: "woo",
           tags: r.tags || "", weight: r.weight || "", attributes: r.attributes || {}, origin: r.origin || "",
