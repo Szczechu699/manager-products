@@ -115,7 +115,7 @@ export default function ImportInco() {
             {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />} Wczytaj z Subiekta INCO
           </Button>
           {data && <span className="ml-3 text-stone-500">{rows.length} pozycji{data.last ? ` · stany pobrane ${new Date(data.last).toLocaleString("pl-PL")}` : ""}</span>}
-          {error && <p className="text-red-600">{String(error.message)}{/Nieznana akcja|unknown/i.test(String(error.message)) ? " – wdróż nową wersję skryptu (Kod.gs 0.17.0)." : ""}</p>}
+          {error && <p className="text-red-600">{String(error.message)}{/Nieznana akcja|unknown/i.test(String(error.message)) ? " – wdróż nową wersję skryptu (Kod.gs 0.18.0)." : ""}</p>}
         </CardContent></Card>
 
         {groups.length > 0 && (

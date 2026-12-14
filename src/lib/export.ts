@@ -16,6 +16,7 @@ const HEADERS = [
 
 export interface Variant {
   values: Record<string, string>; photo?: string; qty?: number; price?: string | number; salePrice?: string | number;
+  sku?: string; ean?: string; gtin?: string; // od 14.12 wariant ma własny Symbol (SKU) i EAN wewnętrzny, GS1 opcjonalnie
   productDimensions?: string; // wymiary wariantu do opisu (np. dł. 220 cm) – opis wariantu w sklepie
   weight?: string | number; dimensions?: string; // do wysyłki – puste = jak rodzic
 }
@@ -130,13 +131,14 @@ export const UPDATE_GROUPS: { key: string; label: string; match: (h: string) => 
 /**
  * CSV do aktualizacji produktów, które już są w sklepie: SKU + tylko wybrane kolumny.
  * Bez stanów, statusu publikacji, typu i EAN (stany prowadzi Subiekt/OmniSync). Warianty bez SKU importer
- * dopasowuje tylko po ID, więc wiersze wariantów są pomijane – zmienia się produkt nadrzędny.
+ * dopasowuje tylko po ID, więc takie wiersze są pomijane; warianty z własnym SKU idą razem z rodzicem.
  */
 export function buildWooUpdateCsv(products: any[], skip: Set<string>, groups: Set<string>) {
   const { head, rows } = wooTable(products, skip);
-  const sku = head.indexOf("SKU"), type = head.indexOf("Type");
+  const sku = head.indexOf("SKU");
   const keep = head.map((h, i) => i === sku || UPDATE_GROUPS.some((g) => groups.has(g.key) && g.match(h)) ? i : -1).filter((i) => i >= 0);
-  const out = rows.filter((r) => r[type] !== "variation" && String(r[sku] || "").trim()).map((r) => keep.map((i) => r[i]));
+  // Warianty z własnym SKU też się aktualizują (importer dopasuje je po SKU); bez SKU – pomijane
+  const out = rows.filter((r) => String(r[sku] || "").trim()).map((r) => keep.map((i) => r[i]));
   return { csv: toCsv(keep.map((i) => head[i]), out), count: out.length, skipped: products.length - out.length };
 }
 
@@ -178,7 +180,8 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
       pd.customsCountry || countryCode(p.origin), // Kraj pochodzenia (dane celne) – kod kraju
       "", ...extra(type === "grouped" ? "" : pd.salePrice || "", pd.saleFrom || "", pd.saleTo || ""), ...attrCells,
     ]);
-    // Warianty: bez własnego SKU i EAN (WooCommerce pokaże SKU rodzica), powiązanie przez „Nadrzędny” = Symbol.
+    // Warianty: od 14.12 własny Symbol (SKU) i EAN wewnętrzny – osobne towary w Subiekcie, OmniSync łączy je po SKU.
+    // Powiązanie z rodzicem przez „Nadrzędny” = Symbol rodzica.
     // Każdy wariant ma własny stan – sklep sam go zmniejsza po zamówieniu i ukrywa wyczerpany wariant.
     // Rodzic dostaje sumę sztuk – tę liczbę aktualizuje OmniSync z Subiekta (kontrola całości koloru).
     variants.forEach((v) => {
@@ -189,7 +192,7 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
         cells.push(n ? n : "", n ? v.values[n] || "" : "", "", n ? "1" : "", "");
       }
       rows.push([
-        "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
+        "variation", v.sku || "", v.gtin || v.ean || "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
         "", v.productDimensions ? `Wymiary: ${v.productDimensions}` : "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
         "", String(v.weight || ""), vd?.[1] || "", vd?.[2] || "", vd?.[3] || "", "",
         String(v.price || p.suggestedPrice || ""), "", "", v.photo ? shopUrl(p, v.photo, Object.values(v.values || {}).join("-")) : "", "",

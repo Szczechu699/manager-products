@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.17.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.18.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -381,7 +381,7 @@ var AKCJE = {
         status: "zarejestrowany", needsReview: false, reviewFields: [], aiError: "",
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
       };
-      var war = oczyscWarianty_(m.variants);
+      var war = nadajWariantom_(oczyscWarianty_(m.variants), []);
       if (war.length) { rekord.variants = war; rekord.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1; upewnijKolumne_("PRODUKTY", "variants"); }
       if (m.productData) { rekord.productData = oczyscDaneProduktu_(m.productData); upewnijKolumne_("PRODUKTY", "productData"); }
       synchronizujPola_(rekord, rekord);
@@ -596,11 +596,11 @@ var AKCJE = {
     if (d.purchaseCost !== undefined) zm.purchaseCost = num_(d.purchaseCost);
     if (d.suggestedPrice !== undefined) zm.suggestedPrice = num_(d.suggestedPrice);
     if (d.quantity !== undefined) zm.quantity = parseInt(d.quantity, 10) || 1;
-    // Warianty (produkt zmienny w WooCommerce): jeden Symbol/EAN na produkt, warianty bez własnego SKU.
+    // Warianty (produkt zmienny w WooCommerce): każdy wariant ma własny Symbol (SKU) i EAN wewnętrzny – nadawane tutaj.
     // [{ values: { "Wzór": "...", "Odcień bambusa": "...", ... }, photo: "<id pliku>", qty: 1, price: "" }]
     if (Array.isArray(d.variants)) {
       upewnijKolumne_("PRODUKTY", "variants");
-      var war = oczyscWarianty_(d.variants);
+      var war = zablokuj_(function () { return nadajWariantom_(oczyscWarianty_(d.variants), p.variants || []); });
       zm.variants = war;
       if (war.length) zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
     }
@@ -2271,13 +2271,44 @@ function czytaj_(nazwa) {
   return out;
 }
 
-/** Warianty: [{ values: {atrybut: wartość}, photo, qty, price, salePrice }] – bez SKU/EAN (zasada Subiektu). */
+/** Warianty: [{ values: {atrybut: wartość}, sku, ean, gtin, photo, qty, price, salePrice, wymiary, waga }]. */
+/**
+ * Wariant bez SKU dostaje kolejny wolny Symbol z puli i EAN wewnętrzny (jak produkt). SKU już nadane zostają –
+ * także gdy formularz ich nie odesłał (dopasowanie po wartościach atrybutów). Wołać pod blokadą.
+ */
+function nadajWariantom_(war, stare) {
+  var klucz = function (v) { return JSON.stringify(Object.keys(v.values || {}).sort().map(function (k) { return [k, v.values[k]]; })); };
+  var poKluczu = {};
+  (stare || []).forEach(function (v) { if (v && v.sku) poKluczu[klucz(v)] = v; });
+  var zajete = {}, z = null, ostatni = 0;
+  war.forEach(function (v) { if (v.sku) zajete[v.sku] = 1; });
+  war.forEach(function (v) {
+    if (!v.sku) {
+      var st = poKluczu[klucz(v)];
+      if (st && !zajete[st.sku]) { v.sku = st.sku; v.ean = v.ean || st.ean || ""; if (st.gtin && !v.gtin) v.gtin = st.gtin; }
+    }
+    if (!v.sku) {
+      z = z || zajeteSymbole_(); // raz na cały zapis, nie na każdy wariant
+      var nr = nastepnyWolny_(z);
+      z.zajete[nr] = true;
+      ostatni = nr;
+      v.sku = String(nr);
+      v.ean = v.ean || eanZNumeru_(nr);
+    }
+    zajete[v.sku] = 1;
+  });
+  if (ostatni) PropertiesService.getScriptProperties().setProperty("OSTATNI_SYMBOL", String(ostatni));
+  return war;
+}
+
 function oczyscWarianty_(lista) {
   if (!Array.isArray(lista)) return [];
   return lista.map(function (v) {
     var vals = {};
     Object.keys((v && v.values) || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
     var o = { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price), salePrice: num_(v.salePrice) };
+    // SKU i EAN wariantu (decyzja 14.12: każdy wariant to osobny towar w Subiekcie – Symbol z puli + EAN wewnętrzny)
+    ["sku", "ean", "gtin"].forEach(function (k) { var x = String((v && v[k]) || "").replace(/^'/, "").trim(); if (x) o[k] = x; });
     // Wymiary i waga wariantu (zgłoszenie 29) – tylko gdy wpisane
     ["productDimensions", "dimensions"].forEach(function (k) { var x = String((v && v[k]) || "").trim(); if (x) o[k] = x; });
     if (v && v.weight !== undefined && String(v.weight).trim() !== "") o.weight = num_(v.weight);
@@ -2429,6 +2460,11 @@ function zajeteSymbole_() {
   czytaj_("PRODUKTY").forEach(function (p) {
     if (/^\d{1,5}$/.test(String(p.productId))) dodaj(p.productId);
     var nk = numerZEan_(p.ean); if (nk) dodaj(nk);
+    // Warianty mają własne Symbole i EAN (od 14.12)
+    (Array.isArray(p.variants) ? p.variants : []).forEach(function (v) {
+      if (v && /^\d{1,5}$/.test(String(v.sku || ""))) dodaj(v.sku);
+      var nv = v && numerZEan_(v.ean); if (nv) dodaj(nv);
+    });
   });
   zajeteWMagazynie_().forEach(dodaj);
   var max = parseInt(wlasciwosc_("OSTATNI_SYMBOL") || "0", 10);
@@ -2502,7 +2538,13 @@ function propozycjaKodow_(ids) {
   var wszystkie = czytaj_("PRODUKTY");
   var z = zajeteSymbole_();
   var wlasne = {}; // numer → produkt, który już go ma jako Symbol
-  wszystkie.forEach(function (p) { if (/^\d{1,5}$/.test(String(p.productId))) wlasne[+p.productId] = p; });
+  wszystkie.forEach(function (p) {
+    if (/^\d{1,5}$/.test(String(p.productId))) wlasne[+p.productId] = p;
+    // Symbole wariantów (od 0.17.0) też są zajęte
+    (Array.isArray(p.variants) ? p.variants : []).forEach(function (v) {
+      if (v && /^\d{1,5}$/.test(String(v.sku || ""))) wlasne[+v.sku] = wlasne[+v.sku] || p;
+    });
+  });
   var doZmiany = wszystkie.filter(function (p) {
     if (wybrane && !wybrane[p.id]) return false;
     if (!wybrane && !(p.source === "inco" || (p.productData && p.productData.inco))) return false;
@@ -2831,6 +2873,7 @@ function przetworzProdukt_(id, kto) {
     }).filter(function (v) { return Object.keys(v.values).length; });
     if (war.length) {
       upewnijKolumne_("PRODUKTY", "variants");
+      war = zablokuj_(function () { return nadajWariantom_(war, []); }); // Symbol i EAN dla każdego wariantu
       zm.variants = war;
       zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
       var nazwy = [];
