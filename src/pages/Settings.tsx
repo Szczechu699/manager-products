@@ -55,7 +55,7 @@ export default function Settings() {
       {/* Szare X = klucz jeszcze nie dodany we Właściwościach skryptu */}
       {connected && (
         <div className="bg-white border-b border-stone-200 sticky top-0 z-10">
-          <div className="max-w-3xl mx-auto flex gap-1 overflow-x-auto px-2">
+          <div className="max-w-3xl lg:max-w-none lg:px-5 mx-auto flex gap-1 overflow-x-auto px-2">
             {TABS.filter((t) => !t.admin || admin).map((t) => (
               <button key={t.id} onClick={() => setParams({ t: t.id }, { replace: true })}
                 className={`px-3 py-3 text-sm whitespace-nowrap border-b-2 ${tab === t.id ? "border-stone-900 font-medium" : "border-transparent text-stone-500"}`}>
@@ -65,13 +65,13 @@ export default function Settings() {
           </div>
         </div>
       )}
-      {connected && tab === "kategorie" && <main className="max-w-3xl mx-auto p-4"><CategoriesEditor admin={admin} /></main>}
-      {connected && tab === "slowniki" && <main className="max-w-3xl mx-auto p-4"><DictionariesEditor admin={admin} /></main>}
-      {connected && tab === "wycena" && <main className="max-w-3xl mx-auto p-4"><PricingPanel admin={admin} /></main>}
-      {connected && tab === "integracje" && admin && <main className="max-w-3xl mx-auto p-4"><IntegrationsPanel /></main>}
-      {connected && tab === "marka" && <main className="max-w-3xl mx-auto p-4"><BrandPanel admin={admin} /></main>}
+      {connected && tab === "kategorie" && <main className="max-w-3xl lg:max-w-5xl lg:mx-0 mx-auto p-4"><CategoriesEditor admin={admin} /></main>}
+      {connected && tab === "slowniki" && <main className="max-w-3xl lg:max-w-none mx-auto p-4"><DictionariesEditor admin={admin} /></main>}
+      {connected && tab === "wycena" && <main className="max-w-3xl lg:max-w-5xl lg:mx-0 mx-auto p-4"><PricingPanel admin={admin} /></main>}
+      {connected && tab === "integracje" && admin && <main className="max-w-3xl lg:max-w-5xl lg:mx-0 mx-auto p-4"><IntegrationsPanel /></main>}
+      {connected && tab === "marka" && <main className="max-w-3xl lg:max-w-5xl lg:mx-0 mx-auto p-4"><BrandPanel admin={admin} /></main>}
       {(!connected || tab === "polaczenie") && (
-      <main className="max-w-lg mx-auto p-4 space-y-4">
+      <main className="max-w-lg lg:max-w-3xl lg:mx-0 mx-auto p-4 space-y-4">
         <Card className="bg-white">
           <CardContent className="p-4 space-y-4">
             <div>

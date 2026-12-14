@@ -12,6 +12,8 @@ import ProductEditDialog from "@/components/ProductEditDialog";
 import SymbolPicker from "@/components/SymbolPicker";
 import { eanSvg } from "@/lib/ean";
 import { PHOTO_STYLES } from "@/lib/photoroom";
+import { isVariableParent } from "@/lib/productData";
+import VariantsGallery from "@/components/VariantsGallery";
 
 const statusLabels: Record<string, string> = {
   zarejestrowany: "Zarejestrowany",
@@ -54,6 +56,7 @@ export default function ProductView() {
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"shop" | "fb" | "ig">("shop");
+  const varParent = isVariableParent(product);
 
   if (!product) {
     return (
@@ -217,13 +220,20 @@ export default function ProductView() {
         {/* Kody */}
         <Card className="bg-white border-stone-200">
           <CardContent className="p-4 flex flex-wrap items-center gap-6 text-sm">
-            <div>
+            {!varParent && <div>
               <span className="text-stone-500">Symbol (SKU)</span>
               <p className="font-mono text-lg font-semibold flex items-center gap-2">{product.productId}
                 <button onClick={() => setSymbolOpen(true)} className="text-xs font-sans font-normal underline text-stone-500">zmień</button>
               </p>
               <SymbolPicker product={product} open={symbolOpen} onClose={() => setSymbolOpen(false)} onSaved={() => refetch()} />
-            </div>
+            </div>}
+            {varParent && (
+              <p className="text-sm text-sky-900 bg-sky-50 rounded-md px-3 py-2 flex-1 min-w-[220px]">
+                Produkt z wariantami ({product.variants.length}) – bez SKU i EAN, jak w WordPressie (znacznik w aplikacji: {product.productId}).
+                SKU, EAN, GS1 i etykiety mają poszczególne warianty – lista niżej.
+              </p>
+            )}
+            {!varParent && <>
             <div>
               <span className="text-stone-500">EAN wewnętrzny (etykieta)</span>
               <div dangerouslySetInnerHTML={{ __html: eanSvg(product.ean) }} />
@@ -262,6 +272,7 @@ export default function ProductView() {
                 </button>
               )}
             </div>
+            </>}
             {product.driveFolderId && (
               <a className="underline text-stone-600" href={driveLink(product.driveFolderId, true)} target="_blank" rel="noreferrer">Folder na Dysku</a>
             )}
@@ -271,6 +282,7 @@ export default function ProductView() {
         </aside>
 
         <div className="space-y-4 lg:col-start-1 lg:row-start-1">
+        {varParent && <VariantsGallery product={product} />}
         {/* Dane podstawowe */}
         <Card className="bg-white border-stone-200">
           <CardHeader>
