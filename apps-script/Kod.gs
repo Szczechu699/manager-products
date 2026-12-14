@@ -2612,6 +2612,8 @@ function propozycjaKodow_(ids) {
   var doZmiany = wszystkie.filter(function (p) {
     if (wybrane && !wybrane[p.id]) return false;
     if (!wybrane && !(p.source === "inco" || (p.productData && p.productData.inco))) return false;
+    // Rodzic z wariantami nie ma Symbolu ani EAN (kody mają warianty) – nie ujednolicamy go
+    if (czyZnacznikRodzica_(p.productId) || rodzicZWariantami_(p)) return false;
     return !/^\d{1,5}$/.test(String(p.productId)) || +p.productId < 1 || +p.productId > SYMBOL_MAX;
   });
   return doZmiany.map(function (p) {
