@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2 } from "lucide-react";
+import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw, Send, Copy } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,11 @@ import { trpc } from "@/providers/trpc";
 import { driveLink, driveThumb } from "@/lib/api";
 import { splitMulti } from "@/lib/dictionaries";
 import { internalNames } from "@/lib/dictionaries";
-import { exportWooWithWebp } from "@/lib/exportWoo";
+import { exportWooWithWebp, exportWooUpdate } from "@/lib/exportWoo";
+import { UPDATE_GROUPS } from "@/lib/export";
+import { fillLink } from "@/lib/fillLink";
+import { api } from "@/lib/api";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PRODUCT_STATUSES } from "@contracts/index";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -62,6 +66,7 @@ export default function Catalog() {
   const entity = params.get("podmiot") || "";
   const cat = params.get("kat") || "";
   const flag = params.get("flaga") || "";
+  const where = params.get("gdzie") || "";
   const loc = params.get("lok") || "";
   const sort = params.get("sort") || "nowe";
   const color = params.get("kolor") || "";
@@ -148,15 +153,21 @@ export default function Catalog() {
         if (flag === "bezKategorii" && p.category) return false;
         if (flag === "woo" && p.source !== "woo") return false;
         if (flag === "rejestracja" && p.source === "woo") return false;
+        if (where === "eksport" && !p.exportedAt) return false;
+        if (where === "bezEksportu" && p.exportedAt) return false;
+        if (where === "sklep" && !p.woo) return false;
+        if (where === "sgtInco" && !p.inco) return false;
+        if (where === "sgtOfi" && !p.ofi) return false;
+        if (where === "bezSgt" && (p.inco || p.ofi)) return false;
         if (words.length) {
           const hay = [p.productId, p.name, p.ean, p.gtin, p.category, p.tags, p.origin, p.material, p.shipment?.name, p.location, p.packageNo,
-            ...Object.values(p.attributes || {}), ...(p.variants || []).flatMap((v: any) => Object.values(v.values || {}))].join(" ").toLowerCase();
+            ...Object.values(p.attributes || {}), ...(p.variants || []).flatMap((v: any) => [...Object.values(v.values || {}), v.sku, v.ean, v.gtin])].join(" ").toLowerCase();
           if (!words.every((w) => hay.includes(w))) return false;
         }
         return true;
       })
       .sort(SORTS[sort]?.fn || SORTS.nowe.fn);
-  }, [products, q, status, entity, cat, flag, sort, loc, color, pattern]);
+  }, [products, q, status, entity, cat, flag, where, sort, loc, color, pattern]);
 
   /** Kafelki siatki zdjęć: produkt = jego główne zdjęcie; produkt z wariantami = osobny kafelek na każde zdjęcie wariantu. */
   const tiles = useMemo(() => {
@@ -196,8 +207,45 @@ export default function Catalog() {
     return n;
   }, [products]);
 
-  const anyFilter = q || status || entity || cat || flag || loc || color || pattern;
+  const anyFilter = q || status || entity || cat || flag || where || loc || color || pattern;
   const sel = "h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
+
+  // Link dla innej osoby do uzupełnienia danych (zgłoszenie 28)
+  const [fillOpen, setFillOpen] = useState(false);
+  const [fillFields, setFillFields] = useState<Set<string>>(new Set(["origin", "material", "productDimensions"]));
+  const [fillTitle, setFillTitle] = useState("Uzupełnij dane produktów");
+  const [fillNote, setFillNote] = useState("");
+  const [fillUrl, setFillUrl] = useState("");
+  const [fillErr, setFillErr] = useState("");
+  const [fillBusy, setFillBusy] = useState(false);
+  const FILL_FIELDS: [string, string][] = [
+    ["name", "Nazwa"], ["origin", "Pochodzenie"], ["material", "Materiał"], ["productDimensions", "Wymiary produktu"],
+    ["dimensions", "Wymiary do wysyłki"], ["weight", "Waga"], ["purchaseCost", "Koszt zakupu"], ["suggestedPrice", "Cena"],
+    ["descriptionRaw", "Opis / uwagi"], ["usp", "Wyróżniki"], ["location", "Lokalizacja"], ["packageNo", "Nr opakowania"],
+  ];
+  const fillAttrs: string[] = (settings?.dictionaries || []).filter((d: any) => d.kind !== "slownik").map((d: any) => d.name);
+  const createFill = async () => {
+    const items = picked.size ? list.filter((p: any) => picked.has(p.id)) : list;
+    setFillBusy(true); setFillErr("");
+    try {
+      const r: any = await api("fill.create", { title: fillTitle, note: fillNote, ids: items.map((p: any) => p.id), fields: [...fillFields] });
+      setFillUrl(fillLink(r.code));
+    } catch (e) { setFillErr((e as Error).message); } finally { setFillBusy(false); }
+  };
+  const toggleFill = (k: string) => setFillFields((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+
+  const [updOpen, setUpdOpen] = useState(false);
+  const [updGroups, setUpdGroups] = useState<Set<string>>(new Set(["opisy", "atrybuty", "zdjecia"]));
+  const runUpdate = async () => {
+    const items = picked.size ? list.filter((p: any) => picked.has(p.id)) : list;
+    setExporting(true);
+    try {
+      await exportWooUpdate(items, internalNames(settings?.dictionaries), updGroups, `woocommerce-aktualizacja_${new Date().toISOString().slice(0, 10)}.csv`);
+      setUpdOpen(false);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const runExport = async (items: any[]) => {
     setExporting(true);
@@ -211,6 +259,72 @@ export default function Catalog() {
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
+      <Dialog open={fillOpen} onOpenChange={(o) => { setFillOpen(o); if (!o) setFillUrl(""); }}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Wyślij do uzupełnienia</DialogTitle></DialogHeader>
+          {fillUrl ? (
+            <div className="space-y-3 text-sm">
+              <p>Link gotowy. Wyślij go osobie, która ma uzupełnić dane – nie potrzebuje konta ani tokenu. Odpowiedzi zatwierdzasz w „Uzupełnienia z linków”.</p>
+              <div className="flex gap-2">
+                <input readOnly className="flex-1 h-9 rounded-md border border-stone-200 px-2 text-xs" value={fillUrl} onFocus={(e) => e.target.select()} />
+                <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(fillUrl)}><Copy className="w-4 h-4 mr-1" />Kopiuj</Button>
+              </div>
+              <Link to="/uzupelnienia" className="text-[#2271b1] underline">Przejdź do zatwierdzania</Link>
+            </div>
+          ) : (
+            <div className="space-y-3 text-sm">
+              <p className="text-stone-600">{picked.size ? `Zaznaczone produkty: ${picked.size}.` : `Produkty z listy: ${list.length} (np. filtr „Z brakami”).`} Druga osoba zobaczy tylko te produkty i wybrane pola.</p>
+              <div>
+                <span className="text-xs text-stone-500">Tytuł</span>
+                <input className="mt-1 w-full h-9 rounded-md border border-stone-200 px-2" value={fillTitle} onChange={(e) => setFillTitle(e.target.value)} />
+              </div>
+              <div>
+                <span className="text-xs text-stone-500">Pola</span>
+                <div className="grid grid-cols-2 gap-1 mt-1">
+                  {FILL_FIELDS.map(([k, l]) => (
+                    <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={fillFields.has(k)} onChange={() => toggleFill(k)} />{l}</label>
+                  ))}
+                </div>
+                {fillAttrs.length > 0 && <p className="text-xs text-stone-500 mt-2">Atrybuty</p>}
+                <div className="grid grid-cols-2 gap-1 mt-1">
+                  {fillAttrs.map((n) => (
+                    <label key={n} className="flex items-center gap-2"><input type="checkbox" checked={fillFields.has(`attr:${n}`)} onChange={() => toggleFill(`attr:${n}`)} />{n}</label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <span className="text-xs text-stone-500">Wiadomość dla tej osoby (opcjonalnie)</span>
+                <textarea className="mt-1 w-full rounded-md border border-stone-200 p-2" rows={2} value={fillNote} onChange={(e) => setFillNote(e.target.value)} />
+              </div>
+              {fillErr && <p className="text-red-600">{fillErr}</p>}
+              <Button className="w-full" disabled={fillBusy || !fillFields.size || !list.length} onClick={createFill}>
+                <Send className="w-4 h-4 mr-1" /> Utwórz link (ważny 30 dni)
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={updOpen} onOpenChange={setUpdOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Aktualizacja produktów w sklepie</DialogTitle></DialogHeader>
+          <p className="text-sm text-stone-600">
+            {picked.size ? `Zaznaczone produkty: ${picked.size}.` : `Produkty z listy: ${list.length}.`} Plik CSV ma SKU (Symbol) i tylko wybrane kolumny.
+            Stany, status publikacji i EAN zostają bez zmian. Warianty z własnym SKU aktualizują się razem z produktem, bez SKU są pomijane.
+          </p>
+          <div className="space-y-1.5">
+            {UPDATE_GROUPS.map((g) => (
+              <label key={g.key} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={updGroups.has(g.key)} onChange={() => setUpdGroups((s) => { const n = new Set(s); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })} />
+                {g.label}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-stone-500">W WordPressie: Produkty → Import → wybierz plik → zaznacz „Aktualizuj istniejące produkty”. Najpierw sprawdź na jednym produkcie.</p>
+          <Button disabled={exporting || !updGroups.size} onClick={runUpdate}>
+            <Download className="w-4 h-4 mr-1" /> Pobierz CSV do aktualizacji
+          </Button>
+        </DialogContent>
+      </Dialog>
       <PageHeader
         title="Katalog produktów"
         right={
@@ -222,6 +336,14 @@ export default function Catalog() {
               title={picked.size ? "Eksport tylko zaznaczonych produktów" : "Eksport wszystkich produktów z listy"}
               disabled={exporting || !list.length} onClick={() => runExport(picked.size ? list.filter((p: any) => picked.has(p.id)) : list)}>
               <Download className="w-4 h-4 mr-1" /> CSV{picked.size ? ` (${picked.size})` : ""}
+            </Button>
+            <Button size="sm" variant="secondary" title="CSV do aktualizacji produktów, które już są w sklepie (po SKU)"
+              disabled={exporting || !list.length} onClick={() => setUpdOpen(true)}>
+              <RefreshCw className="w-4 h-4 mr-1" />Aktualizuj<span className="hidden sm:inline">&nbsp;w sklepie</span>{picked.size ? ` (${picked.size})` : ""}
+            </Button>
+            <Button size="sm" variant="secondary" title="Link dla innej osoby do uzupełnienia danych (zaznaczone albo cała lista)"
+              disabled={!list.length} onClick={() => setFillOpen(true)}>
+              <Send className="w-4 h-4 sm:mr-1" /><span className="hidden sm:inline">Do uzupełnienia</span>
             </Button>
           </div>
         }
@@ -261,6 +383,15 @@ export default function Catalog() {
             <option value="">OFI i INCO</option>
             <option>OFI</option>
             <option>INCO</option>
+          </select>
+          <select className={sel} value={where} onChange={(e) => setParam("gdzie", e.target.value)} title="Gdzie produkt już jest">
+            <option value="">WP i Subiekt – wszystkie</option>
+            <option value="eksport">Wyeksportowane do WP (CSV)</option>
+            <option value="bezEksportu">Jeszcze nie eksportowane</option>
+            <option value="sklep">Są w sklepie WP</option>
+            <option value="sgtOfi">Są w Subiekcie OFI</option>
+            <option value="sgtInco">Są w Subiekcie INCO</option>
+            <option value="bezSgt">Nie ma w Subiekcie</option>
           </select>
           <select className={sel} value={loc} onChange={(e) => setParam("lok", e.target.value)}>
             <option value="">Każda lokalizacja</option>
@@ -371,6 +502,7 @@ export default function Catalog() {
                     <td className="p-2 font-mono font-semibold whitespace-nowrap">
                       <Link to={`/produkt/${p.id}`} className="hover:underline">{p.productId}</Link>
                       <div className="text-[10px] font-normal text-stone-400">{p.entity}</div>
+                      <WhereBadges p={p} />
                     </td>
                     <td className="p-2 max-w-xs">
                       <Link to={`/produkt/${p.id}`} className="font-semibold text-[#2271b1] hover:text-[#135e96]">{p.name || <span className="text-stone-400">bez nazwy</span>}</Link>
@@ -426,7 +558,9 @@ export default function Catalog() {
                     <span className="font-mono text-sm font-semibold">{p.productId}</span>
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${STATUS_COLOR[p.status] || ""}`}>{STATUS_LABEL[p.status] || p.status}</span>
                     {p.gtin && <span className="text-[10px] text-emerald-700">GS1</span>}
+                    <span className="text-[10px] text-stone-400">{p.entity}</span>
                   </div>
+                  <WhereBadges p={p} />
                   <div className="font-medium text-stone-900 leading-snug line-clamp-2">{p.name || "bez nazwy"}</div>
                   <div className="text-xs text-stone-500 truncate">{catParts(p.category).slice(-2).join(" › ") || "bez kategorii"}</div>
                   <div className="text-xs text-stone-700">
@@ -454,6 +588,22 @@ export default function Catalog() {
       </Link>
       {viewer && <PhotoViewer photos={productPhotos(viewer)} title={`${viewer.productId} · ${viewer.name || ""}`} onClose={() => setViewer(null)} />}
       <ProductEditDialog product={editing} onClose={() => setEditing(null)} onSaved={() => refetch()} />
+    </div>
+  );
+}
+
+/** Gdzie produkt już jest: eksport CSV do WP, sklep (stany WP), Subiekt OFI (ST_OFI) i INCO (ST_INCO z Magazynu). */
+function WhereBadges({ p }: { p: any }) {
+  const b = (on: boolean, label: string, title: string, cls: string) =>
+    on ? <span title={title} className={`px-1 rounded text-[9px] font-sans font-medium ${cls}`}>{label}</span> : null;
+  const any = p.exportedAt || p.woo || p.ofi || p.inco;
+  if (!any) return null;
+  return (
+    <div className="flex flex-wrap gap-0.5 mt-0.5">
+      {b(!!p.exportedAt && !p.woo, "CSV", `Wyeksportowany do WP ${String(p.exportedAt || "").slice(0, 10)}`, "bg-sky-100 text-sky-800")}
+      {b(!!p.woo, "WP", "Jest w sklepie WordPress (stany ze sklepu)", "bg-sky-100 text-sky-800")}
+      {b(!!p.ofi, "SGT OFI", "Jest w Subiekcie OFI (karta ST_OFI w Magazynie)", "bg-emerald-100 text-emerald-800")}
+      {b(!!p.inco, "SGT INCO", "Jest w Subiekcie INCO (karta ST_INCO w Magazynie)", "bg-amber-100 text-amber-800")}
     </div>
   );
 }

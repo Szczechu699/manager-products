@@ -14,7 +14,12 @@ const HEADERS = [
   "Shipping class", "Upsells", "Cross-sells", "Grouped products", "Commodity code (HS code)", "Customs description",
 ];
 
-export interface Variant { values: Record<string, string>; photo?: string; qty?: number; price?: string | number; salePrice?: string | number }
+export interface Variant {
+  values: Record<string, string>; photo?: string; qty?: number; price?: string | number; salePrice?: string | number;
+  sku?: string; ean?: string; gtin?: string; // od 14.12 wariant ma własny Symbol (SKU) i EAN wewnętrzny, GS1 opcjonalnie
+  productDimensions?: string; // wymiary wariantu do opisu (np. dł. 220 cm) – opis wariantu w sklepie
+  weight?: string | number; dimensions?: string; // do wysyłki – puste = jak rodzic
+}
 
 /** Nazwy atrybutów, z których klient wybiera wariant (kolejność z pierwszego wariantu). */
 export function variantAttrNames(variants: Variant[] | undefined): string[] {
@@ -102,6 +107,42 @@ const variantLabel = (v: Variant, names: string[]) => names.map((n) => v.values[
 
 /** skip = nazwy atrybutów wewnętrznych (internalNames z dictionaries.ts), które nie idą do sklepu. */
 export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
+  const { head, rows } = wooTable(products, skip);
+  return toCsv(head, rows);
+}
+
+const q = (c: unknown) => `"${String(c ?? "").replace(/"/g, '""')}"`;
+// Nagłówki bez cudzysłowów (chyba że mają przecinek): po znaku BOM importer czytał pierwszy nagłówek razem z cudzysłowem
+const toCsv = (head: string[], rows: string[][]) =>
+  [head.map((h) => (/[",]/.test(h) ? q(h) : h)).join(","), ...rows.map((r) => r.map(q).join(","))].join("\n");
+
+/** Grupy kolumn do aktualizacji istniejących produktów (importer WooCommerce: „Aktualizuj istniejące produkty”, dopasowanie po SKU). */
+export const UPDATE_GROUPS: { key: string; label: string; match: (h: string) => boolean }[] = [
+  { key: "nazwa", label: "Nazwa", match: (h) => h === "Nazwa" },
+  { key: "opisy", label: "Opisy (krótki i pełny)", match: (h) => h === "Krótki opis" || h === "Opis" },
+  { key: "atrybuty", label: "Atrybuty", match: (h) => /^(Nazwa atrybutu|Wartości atrybutu|Atrybut \d|Attribute \d)/.test(h) },
+  { key: "zdjecia", label: "Zdjęcia", match: (h) => h === "Obrazki" },
+  { key: "ceny", label: "Ceny i promocje", match: (h) => ["Cena", "Sale price", "Date sale price starts", "Date sale price ends"].includes(h) },
+  { key: "kategorie", label: "Kategorie i znaczniki", match: (h) => h === "Kategorie" || h === "Znaczniki" },
+  { key: "wysylka", label: "Waga, wymiary, klasa wysyłkowa", match: (h) => ["Waga (kg)", "Długość (cm)", "Szerokość (cm)", "Wysokość (cm)", "Shipping class"].includes(h) },
+  { key: "celne", label: "Dane celne", match: (h) => ["Kraj pochodzenia", "Commodity code (HS code)", "Customs description"].includes(h) },
+];
+
+/**
+ * CSV do aktualizacji produktów, które już są w sklepie: SKU + tylko wybrane kolumny.
+ * Bez stanów, statusu publikacji, typu i EAN (stany prowadzi Subiekt/OmniSync). Warianty bez SKU importer
+ * dopasowuje tylko po ID, więc takie wiersze są pomijane; warianty z własnym SKU idą razem z rodzicem.
+ */
+export function buildWooUpdateCsv(products: any[], skip: Set<string>, groups: Set<string>) {
+  const { head, rows } = wooTable(products, skip);
+  const sku = head.indexOf("SKU");
+  const keep = head.map((h, i) => i === sku || UPDATE_GROUPS.some((g) => groups.has(g.key) && g.match(h)) ? i : -1).filter((i) => i >= 0);
+  // Warianty z własnym SKU też się aktualizują (importer dopasuje je po SKU); bez SKU – pomijane
+  const out = rows.filter((r) => String(r[sku] || "").trim()).map((r) => keep.map((i) => r[i]));
+  return { csv: toCsv(keep.map((i) => head[i]), out), count: out.length, skipped: products.length - out.length };
+}
+
+function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: string[][] } {
   const nAttr = Math.max(0, ...products.map((p) => exportAttrs(p, skip).pairs.length));
   const attrHeaders: string[] = [];
   for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`, `Attribute ${i} default`);
@@ -130,35 +171,36 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
     const qty = isVariable ? variants.reduce((a, v) => a + (Number(v.qty) || 0), 0) : Number(p.quantity) || 1;
     const soldInd = pd.soldIndividually !== undefined ? (pd.soldIndividually ? "1" : "0") : qty === 1 && !isVariable ? "1" : "0";
     rows.push([
-      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId, p.gtin || p.ean || "", p.name || p.productId, "-1", "0", "visible", // -1 = szkic
+      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId,
+      p.gtin || p.ean || "", // GS1, a gdy go nie ma – EAN wewnętrzny (Sellassist/OmniSync mogą po nim łączyć; do Google nie wysyłać jako GTIN – ustawienie feedu)
+      p.name || p.productId, "-1", "0", "visible", // -1 = szkic
       p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", type === "grouped" || !manage ? "" : String(qty),
       soldInd, p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
       type === "grouped" ? "" : p.suggestedPrice || "", categoryCell(p.category), p.tags || "", productImages(p).join(", "),
       pd.customsCountry || countryCode(p.origin), // Kraj pochodzenia (dane celne) – kod kraju
       "", ...extra(type === "grouped" ? "" : pd.salePrice || "", pd.saleFrom || "", pd.saleTo || ""), ...attrCells,
     ]);
-    // Warianty: bez własnego SKU i EAN (WooCommerce pokaże SKU rodzica), powiązanie przez „Nadrzędny” = Symbol.
+    // Warianty: od 14.12 własny Symbol (SKU) i EAN wewnętrzny – osobne towary w Subiekcie, OmniSync łączy je po SKU.
+    // Powiązanie z rodzicem przez „Nadrzędny” = Symbol rodzica.
     // Każdy wariant ma własny stan – sklep sam go zmniejsza po zamówieniu i ukrywa wyczerpany wariant.
     // Rodzic dostaje sumę sztuk – tę liczbę aktualizuje OmniSync z Subiekta (kontrola całości koloru).
     variants.forEach((v) => {
+      const vd = String(v.dimensions || "").match(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/);
       const cells: string[] = [];
       for (let i = 0; i < nAttr; i++) {
         const n = variantNames[i];
         cells.push(n ? n : "", n ? v.values[n] || "" : "", "", n ? "1" : "", "");
       }
       rows.push([
-        "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
-        "", "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
-        "", "", "", "", "", "",
+        "variation", v.sku || "", v.gtin || v.ean || "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
+        "", v.productDimensions ? `Wymiary: ${v.productDimensions}` : "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
+        "", String(v.weight || ""), vd?.[1] || "", vd?.[2] || "", vd?.[3] || "", "",
         String(v.price || p.suggestedPrice || ""), "", "", v.photo ? shopUrl(p, v.photo, Object.values(v.values || {}).join("-")) : "", "",
         p.productId, String(v.salePrice || ""), "", "", "", "", "", "", "", "", "", "", ...cells,
       ]);
     });
   });
-  const q = (c: unknown) => `"${String(c ?? "").replace(/"/g, '""')}"`;
-  // Nagłówki bez cudzysłowów (chyba że mają przecinek): po znaku BOM importer czytał pierwszy nagłówek razem z cudzysłowem
-  const head = [...HEADERS, ...attrHeaders].map((h) => (/[",]/.test(h) ? q(h) : h)).join(",");
-  return [head, ...rows.map((r) => r.map(q).join(","))].join("\n");
+  return { head: [...HEADERS, ...attrHeaders], rows };
 }
 
 export function downloadText(text: string, filename: string, type = "text/csv") {

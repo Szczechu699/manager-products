@@ -20,7 +20,19 @@ export default function PricingPanel({ admin }: { admin: boolean }) {
   const dicts: Dict[] = data?.dictionaries || [];
   const categories: string[] = data?.categories || [];
   const choice = dicts.filter((d) => d.kind !== "slownik" && (d.type === "lista" || d.type === "wiele"));
-  const numeric = dicts.filter((d) => d.kind !== "slownik" && d.type === "liczba");
+  // Mnożnik: atrybuty liczbowe i listy z samymi liczbami (np. Liczba rzędów 1–5)
+  const numeric = dicts.filter((d) => d.kind !== "slownik" && (d.type === "liczba" || ((d.type === "lista") && (d.values || []).length > 0 && (d.values || []).every((v) => /^\d+([.,]\d+)?$/.test(String(v).trim())))));
+  /** Lista do wyboru podzielona na atrybuty WooCommerce i wewnętrzne. */
+  const opts = (list: Dict[]) => (
+    <>
+      {[["Atrybuty WooCommerce", list.filter((d) => d.kind !== "wewnetrzny")], ["Atrybuty wewnętrzne", list.filter((d) => d.kind === "wewnetrzny")]].map(([label, ds]) =>
+        (ds as Dict[]).length ? (
+          <optgroup key={label as string} label={label as string}>
+            {(ds as Dict[]).map((d) => <option key={d.name}>{d.name}</option>)}
+          </optgroup>
+        ) : null)}
+    </>
+  );
   const values = (name: string) => dicts.find((d) => d.name === name)?.values || [];
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -32,7 +44,7 @@ export default function PricingPanel({ admin }: { admin: boolean }) {
     <div className="space-y-3">
       <p className="text-sm text-stone-600">
         Cena dla klienta = stawka za rząd (wg rodzaju i wielkości koralików) × liczba rzędów + stała dopłata, zaokrąglona w górę.
-        Wycena pokazuje się przy cenie w „Dodaj produkt” i w edycji produktu, z przyciskiem „Użyj”.
+        Parametry wybierasz spośród atrybutów WooCommerce i wewnętrznych (Ustawienia → Słowniki). Wycena pokazuje się przy cenie w „Dodaj produkt” i w edycji produktu, z przyciskiem „Użyj”.
       </p>
       {lists.map((l, i) => {
         const aVals = values(l.attrA);
@@ -74,7 +86,7 @@ export default function PricingPanel({ admin }: { admin: boolean }) {
                 <div>
                   <Label className="text-xs text-stone-500">Parametr 1</Label>
                   <select className={sl} value={l.attrA} disabled={!admin} onChange={(e) => upd(i, (x) => ({ ...x, attrA: e.target.value }))}>
-                    {choice.map((d) => <option key={d.name}>{d.name}</option>)}
+                    {opts(choice)}
                     {!choice.some((d) => d.name === l.attrA) && <option>{l.attrA}</option>}
                   </select>
                 </div>
@@ -82,14 +94,14 @@ export default function PricingPanel({ admin }: { admin: boolean }) {
                   <Label className="text-xs text-stone-500">Parametr 2</Label>
                   <select className={sl} value={l.attrB} disabled={!admin} onChange={(e) => upd(i, (x) => ({ ...x, attrB: e.target.value }))}>
                     <option value="">— brak —</option>
-                    {choice.map((d) => <option key={d.name}>{d.name}</option>)}
+                    {opts(choice)}
                   </select>
                 </div>
                 <div>
                   <Label className="text-xs text-stone-500">Mnożnik (liczba)</Label>
                   <select className={sl} value={l.rowsAttr} disabled={!admin} onChange={(e) => upd(i, (x) => ({ ...x, rowsAttr: e.target.value }))}>
                     <option value="">— brak (×1) —</option>
-                    {numeric.map((d) => <option key={d.name}>{d.name}</option>)}
+                    {opts(numeric)}
                   </select>
                 </div>
               </div>

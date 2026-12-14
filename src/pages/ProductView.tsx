@@ -98,7 +98,8 @@ export default function ProductView() {
           </button>
           <div className="flex-1 min-w-0">
             <h1 className="text-lg font-semibold truncate">{product.name || "Bez nazwy"}</h1>
-            <p className="text-xs text-stone-400 font-mono">Symbol {product.productId} · {product.entity}</p>
+            <p className="text-xs text-stone-400 font-mono">Symbol {product.productId} · {product.entity}
+              {product.exportedAt ? ` · CSV do WP ${String(product.exportedAt).slice(0, 10)}` : ""}{product.woo ? " · w sklepie WP" : ""}{product.ofi ? " · Subiekt OFI" : ""}{product.inco ? " · Subiekt INCO" : ""}</p>
           </div>
           <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
             <Pencil className="w-4 h-4 mr-1" /> Edytuj

@@ -25,7 +25,8 @@ export default function Scanner() {
   const find = (raw: string) => {
     const c = String(raw || "").trim().replace(/^#/, "");
     if (!c) return false;
-    const p = productsRef.current.find((x: any) => [x.ean, x.gtin, x.productId].some((v) => v && String(v) === c));
+    // Kod produktu albo jednego z jego wariantów (warianty mają własne SKU i EAN) – otwiera kartę produktu
+    const p = productsRef.current.find((x: any) => [x.ean, x.gtin, x.productId, ...(x.variants || []).flatMap((v: any) => [v.sku, v.ean, v.gtin])].some((v) => v && String(v) === c));
     if (p) { navigate(`/produkt/${p.id}`); return true; }
     setMsg(`Nie ma produktu z kodem ${c} w aplikacji.`);
     return false;

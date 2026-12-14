@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.14.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.17.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -97,7 +97,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions", "productData"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions", "productData", "exportedAt"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -106,10 +106,13 @@ var KARTY = {
   ATRYBUTY: ["nazwa", "rodzaj", "typ", "kategorie", "pole", "aktywna", "kolejnosc", "opis"],
   SLOWNIKI: ["slownik", "wartosc", "aktywna"],
   LOG: ["czas", "kto", "akcja", "karta", "id", "szczegoly"],
+  // Zgłoszenie 28: link dla innej osoby do uzupełnienia danych + odpowiedzi czekające na zatwierdzenie
+  UZUPELNIENIA: ["id", "kod", "tytul", "produkty", "pola", "notatka", "status", "wazneDo", "createdAt", "createdBy"],
+  UZUPELNIENIA_ODP: ["id", "uzupelnienieId", "produktId", "pole", "wartosc", "poprzednia", "autor", "status", "createdAt", "decyzjaKto", "decyzjaCzas"],
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true, productData: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true, productData: true, produkty: true, pola: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
@@ -147,6 +150,8 @@ function doPost(e) {
     return json_({ ok: false, blad: "Niepoprawny JSON" });
   }
   var u = uzytkownik_(zad.token);
+  // Link „do uzupełnienia” (zgłoszenie 28): bez tokenu użytkownika, dostęp tylko przez kod linku
+  if (!u && AKCJE_PUBLICZNE[zad.akcja]) u = { nazwa: "gość", rola: "gosc" };
   if (!u) return json_({ ok: false, blad: "Brak dostępu – sprawdź token w Ustawieniach aplikacji" });
   var akcja = AKCJE[zad.akcja];
   if (!akcja) return json_({ ok: false, blad: "Nieznana akcja: " + zad.akcja });
@@ -160,10 +165,12 @@ function doPost(e) {
   }
 }
 
+var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1 };
+
 // Akcje, które niczego nie zmieniają – po pozostałych kasujemy pamięć podręczną ustawień
 var AKCJE_TYLKO_ODCZYT = {
   ping: 1, "shipments.list": 1, "shipments.get": 1, "products.list": 1, "products.get": 1, "products.syncPhotos": 1,
-  "products.stats": 1, "settings.get": 1, "dict.get": 1, "reports.list": 1, "codes.state": 1, "codes.check": 1,
+  "products.stats": 1, "settings.get": 1, "fill.get": 1, "fill.list": 1, "dict.get": 1, "reports.list": 1, "codes.state": 1, "codes.check": 1,
   "symbols.free": 1, "woo.stockState": 1, "integrations.state": 1, "photos.source": 1,
 };
 
@@ -278,7 +285,7 @@ var AKCJE = {
 
   // ─── Produkty ───
   "products.list": function (d) {
-    var st = stanyWoo_(), si = stanyInco_();
+    var st = stanyWoo_(), si = stanyInco_(), so = symboleOfi_();
     var dostawy = {};
     czytaj_("DOSTAWY").forEach(function (s) { dostawy[s.id] = s; });
     return czytaj_("PRODUKTY")
@@ -289,7 +296,7 @@ var AKCJE = {
         if (d.missingField && (p.reviewFields || []).indexOf(d.missingField) < 0) return false;
         return true;
       })
-      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || null; return p; })
+      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || null; p.ofi = !!so[String(p.productId)]; return p; })
       .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
   },
 
@@ -317,6 +324,7 @@ var AKCJE = {
     if (!p) throw new Error("Produkt nie istnieje");
     p.woo = stanyWoo_()[String(p.productId)] || null;
     p.inco = stanyInco_()[String(p.productId)] || null;
+    p.ofi = !!symboleOfi_()[String(p.productId)];
     // Sprawdzanie folderu na Dysku trwa kilka sekund – aplikacja 0.14+ robi to osobno (products.syncPhotos) w tle.
     if (!d.skipSync) { try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ } }
     p.shipment = znajdz_("DOSTAWY", p.shipmentId);
@@ -372,7 +380,7 @@ var AKCJE = {
         status: "zarejestrowany", needsReview: false, reviewFields: [], aiError: "",
         createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
       };
-      var war = oczyscWarianty_(m.variants);
+      var war = nadajWariantom_(oczyscWarianty_(m.variants), []);
       if (war.length) { rekord.variants = war; rekord.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1; upewnijKolumne_("PRODUKTY", "variants"); }
       if (m.productData) { rekord.productData = oczyscDaneProduktu_(m.productData); upewnijKolumne_("PRODUKTY", "productData"); }
       synchronizujPola_(rekord, rekord);
@@ -416,6 +424,147 @@ var AKCJE = {
     return przetworzProdukt_(d.productId, u.nazwa);
   },
 
+
+  // ─── Uzupełnianie danych przez inną osobę (zgłoszenie 28) ───
+  /** d = { title, ids: [id produktu], fields: ["origin", "attr:Materiał", ...], note, days } → { id, code } */
+  "fill.create": function (d, u) {
+    wymagajAdmina_(u);
+    var ids = (d.ids || []).map(Number).filter(Boolean);
+    var pola = (d.fields || []).filter(function (f) { return POLA_UZUPELNIEN[f] || /^attr:/.test(f); });
+    if (!ids.length) throw new Error("Wybierz produkty");
+    if (!pola.length) throw new Error("Wybierz pola do uzupełnienia");
+    kartaUzupelnien_();
+    var o = {
+      id: nastepneId_("UZUPELNIENIA"), kod: "u" + Utilities.getUuid().replace(/-/g, ""), // litera na początku – arkusz nie zrobi z kodu liczby tytul: String(d.title || "Uzupełnij dane produktów"),
+      produkty: ids, pola: pola, notatka: String(d.note || ""), status: "otwarte",
+      wazneDo: new Date(Date.now() + (parseInt(d.days, 10) || 30) * 864e5).toISOString(), createdAt: new Date().toISOString(), createdBy: u.nazwa,
+    };
+    dopisz_("UZUPELNIENIA", o);
+    loguj_(u, "link do uzupełnienia", "UZUPELNIENIA", o.id, ids.length + " produktów, pola: " + pola.join(", "));
+    return { id: o.id, code: o.kod };
+  },
+
+  /** Lista linków z odpowiedziami (dla zatwierdzania). */
+  "fill.list": function (d, u) {
+    kartaUzupelnien_();
+    var odp = czytaj_("UZUPELNIENIA_ODP");
+    var prod = {};
+    czytaj_("PRODUKTY").forEach(function (p) { prod[p.id] = p; });
+    return czytaj_("UZUPELNIENIA").reverse().map(function (z) {
+      return Object.assign({}, z, {
+        answers: odp.filter(function (a) { return a.uzupelnienieId === z.id; }).map(function (a) {
+          var p = prod[a.produktId] || {};
+          return Object.assign({}, a, { produktSymbol: p.productId || "", produktNazwa: p.name || "", obecna: wartoscPola_(p, a.pole) });
+        }),
+      });
+    });
+  },
+
+  /** Zatwierdzenie albo odrzucenie odpowiedzi: d = { ids: [id odpowiedzi], approve: true|false } */
+  "fill.decide": function (d, u) {
+    wymagajAdmina_(u);
+    var ids = (d.ids || []).map(Number);
+    var teraz = new Date().toISOString(), n = 0;
+    czytaj_("UZUPELNIENIA_ODP").forEach(function (a) {
+      if (ids.indexOf(a.id) < 0 || a.status !== "czeka") return;
+      if (d.approve) {
+        var p = znajdz_("PRODUKTY", a.produktId);
+        if (!p) return;
+        var zm = {};
+        if (/^attr:/.test(a.pole)) {
+          var at = Object.assign({}, p.attributes || {});
+          at[a.pole.slice(5)] = String(a.wartosc);
+          zm.attributes = at;
+          synchronizujPola_({ attributes: at }, zm);
+        } else if (POLA_UZUPELNIEN[a.pole]) {
+          zm[a.pole] = POLA_UZUPELNIEN[a.pole].liczba ? num_(a.wartosc) : String(a.wartosc);
+          if (a.pole === "productDimensions") upewnijKolumne_("PRODUKTY", "productDimensions");
+        }
+        zm.updatedAt = teraz;
+        zmien_("PRODUKTY", p.id, zm);
+      }
+      zmien_("UZUPELNIENIA_ODP", a.id, { status: d.approve ? "zatwierdzone" : "odrzucone", decyzjaKto: u.nazwa, decyzjaCzas: teraz });
+      n++;
+    });
+    loguj_(u, d.approve ? "zatwierdzono uzupełnienia" : "odrzucono uzupełnienia", "UZUPELNIENIA_ODP", "", n + " odpowiedzi");
+    return { updated: n };
+  },
+
+  /** Zamknięcie linku (nikt już nic nie wyśle). */
+  "fill.close": function (d, u) {
+    wymagajAdmina_(u);
+    zmien_("UZUPELNIENIA", d.id, { status: "zamkniete" });
+    return { ok: true };
+  },
+
+  /** Publiczne: formularz dla osoby z linkiem – tylko wybrane produkty i pola. */
+  "fill.get": function (d) {
+    var z = uzupelnienieZKodu_(d.code);
+    var sl = {};
+    slowniki_().forEach(function (s) { sl[s.name] = s; });
+    var prod = {};
+    czytaj_("PRODUKTY").forEach(function (p) { prod[p.id] = p; });
+    return {
+      title: z.tytul, note: z.notatka, until: z.wazneDo,
+      fields: z.pola.map(function (f) {
+        var a = /^attr:/.test(f) ? sl[f.slice(5)] : null;
+        return { key: f, label: a ? a.name : POLA_UZUPELNIEN[f].nazwa, type: a ? a.type : POLA_UZUPELNIEN[f].liczba ? "liczba" : (POLA_UZUPELNIEN[f].dlugie ? "dlugi" : "tekst"),
+          values: a ? a.items.filter(function (i) { return i.aktywna; }).map(function (i) { return i.wartosc; }) : [] };
+      }),
+      products: z.produkty.map(function (id) { return prod[id]; }).filter(Boolean).map(function (p) {
+        var v = {};
+        z.pola.forEach(function (f) { v[f] = wartoscPola_(p, f); });
+        return { id: p.id, symbol: p.productId, name: p.name || "", category: p.category || "",
+          photo: p.packshotId || (p.rawPhotos || [])[0] || "", imageUrl: (p.imageUrls || [])[0] || "", values: v };
+      }),
+    };
+  },
+
+  /** Publiczne: odpowiedzi czekają na zatwierdzenie (nic nie zmienia się w produktach od razu). d = { code, author, answers: [{ productId, field, value }] } */
+  "fill.submit": function (d) {
+    var z = uzupelnienieZKodu_(d.code);
+    var autor = String(d.author || "").trim().slice(0, 60);
+    if (!autor) throw new Error("Wpisz swoje imię");
+    var prod = {};
+    czytaj_("PRODUKTY").forEach(function (p) { prod[p.id] = p; });
+    var teraz = new Date().toISOString(), id = nastepneId_("UZUPELNIENIA_ODP");
+    var nowe = (d.answers || []).slice(0, 2000).filter(function (a) {
+      return z.produkty.indexOf(Number(a.productId)) >= 0 && z.pola.indexOf(a.field) >= 0 && String(a.value || "").trim() !== "";
+    }).map(function (a) {
+      var p = prod[Number(a.productId)] || {};
+      return { id: id++, uzupelnienieId: z.id, produktId: Number(a.productId), pole: a.field, wartosc: String(a.value).trim().slice(0, 5000),
+        poprzednia: wartoscPola_(p, a.field), autor: autor, status: "czeka", createdAt: teraz };
+    }).filter(function (a) { return String(a.wartosc) !== String(a.poprzednia); });
+    if (nowe.length) dopiszWiele_("UZUPELNIENIA_ODP", nowe);
+    loguj_({ nazwa: autor + " (link)" }, "uzupełnienie z linku", "UZUPELNIENIA", z.id, nowe.length + " odpowiedzi");
+    return { saved: nowe.length };
+  },
+
+  /** Po pobraniu CSV do WooCommerce: znacznik eksportu i podmiot OFI (eksport do WP = produkt OFI – zasada Dariusza). */
+  "products.markExported": function (d, u) {
+    var ids = (d.ids || []).map(String);
+    if (!ids.length) return { updated: 0 };
+    upewnijKolumne_("PRODUKTY", "exportedAt");
+    var teraz = new Date().toISOString();
+    // Jedno czytanie i jeden zapis dwóch kolumn – szybko także przy setkach produktów
+    var sh = karta_("PRODUKTY");
+    var w = sh.getDataRange().getValues();
+    var nag = w[0], kId = nag.indexOf("id"), kE = nag.indexOf("exportedAt"), kP = nag.indexOf("entity");
+    var n = 0, kolE = [], kolP = [];
+    for (var i = 1; i < w.length; i++) {
+      var trafiony = ids.indexOf(String(w[i][kId])) >= 0;
+      if (trafiony) n++;
+      kolE.push([trafiony ? teraz : w[i][kE]]);
+      kolP.push([trafiony ? "OFI" : w[i][kP]]);
+    }
+    if (n) {
+      sh.getRange(2, kE + 1, kolE.length, 1).setNumberFormat("@").setValues(kolE);
+      sh.getRange(2, kP + 1, kolP.length, 1).setValues(kolP);
+    }
+    loguj_(u, "eksport CSV do WooCommerce", "PRODUKTY", "", n + " produktów → OFI");
+    return { updated: n, at: teraz };
+  },
+
   "products.update": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
@@ -425,6 +574,10 @@ var AKCJE = {
     if (d.productDimensions !== undefined) upewnijKolumne_("PRODUKTY", "productDimensions");
     var zm = {};
     if (d.clearAiError) zm.aiError = "";
+    if (d.entity !== undefined && d.entity !== null && d.entity !== "") {
+      if (d.entity !== "OFI" && d.entity !== "INCO") throw new Error("Podmiot to OFI albo INCO");
+      if (d.entity !== p.entity) zm.entity = d.entity;
+    }
     // EAN wpisany ręcznie (Dane produktu → Magazyn); pusty = EAN wewnętrzny z Symbolu
     if (d.ean !== undefined && d.ean !== null && String(d.ean).trim() !== String(p.ean || "")) {
       var nowyEan = String(d.ean).trim() || eanZNumeru_(parseInt(p.productId, 10));
@@ -442,11 +595,11 @@ var AKCJE = {
     if (d.purchaseCost !== undefined) zm.purchaseCost = num_(d.purchaseCost);
     if (d.suggestedPrice !== undefined) zm.suggestedPrice = num_(d.suggestedPrice);
     if (d.quantity !== undefined) zm.quantity = parseInt(d.quantity, 10) || 1;
-    // Warianty (produkt zmienny w WooCommerce): jeden Symbol/EAN na produkt, warianty bez własnego SKU.
+    // Warianty (produkt zmienny w WooCommerce): każdy wariant ma własny Symbol (SKU) i EAN wewnętrzny – nadawane tutaj.
     // [{ values: { "Wzór": "...", "Odcień bambusa": "...", ... }, photo: "<id pliku>", qty: 1, price: "" }]
     if (Array.isArray(d.variants)) {
       upewnijKolumne_("PRODUKTY", "variants");
-      var war = oczyscWarianty_(d.variants);
+      var war = zablokuj_(function () { return nadajWariantom_(oczyscWarianty_(d.variants), p.variants || []); });
       zm.variants = war;
       if (war.length) zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
     }
@@ -873,7 +1026,7 @@ var AKCJE = {
     var zrzut = "";
     if (d.screenshot) {
       var folder = podfolder_(folderGlowny_(), "Zgłoszenia");
-      zrzut = zapiszPlik_(folder, "zgloszenie_" + Date.now() + ".png", d.screenshot).getId();
+      zrzut = zapiszPlik_(folder, "zgloszenie_" + Date.now() + (String(d.screenshot.contentType || "").indexOf("jpeg") >= 0 ? ".jpg" : ".png"), d.screenshot).getId();
     }
     return zablokuj_(function () {
       var teraz = new Date().toISOString();
@@ -978,13 +1131,20 @@ var AKCJE = {
           if (!(ist.imageUrls || []).length && (r.images || []).length) zm.imageUrls = r.images;
           if (!ist.tags && r.tags) zm.tags = r.tags;
           if (r.attributes && Object.keys(r.attributes).length) zm.attributes = Object.assign({}, r.attributes, ist.attributes || {});
+          if ((r.variants || []).length && !(ist.variants || []).length) {
+            zm.variants = r.variants;
+            zm.productData = Object.assign({}, ist.productData || {}, { type: "variable", variantAttrs: r.variantAttrs || [] });
+          }
           paczka[ist.id] = zm;
           zmiany++;
           return;
         }
         var p = {
           id: nastId++, shipmentId: "", productId: sku, ean: ean, gtin: gtin, entity: d.entity || "OFI",
-          name: r.name || "", category: r.category || "", suggestedPrice: num_(r.price), quantity: parseInt(r.stock, 10) || 1,
+          name: r.name || "", category: r.category || "", suggestedPrice: num_(r.price),
+          // Produkt z wariantami: liczba sztuk = suma wariantów (warianty bez SKU, SKU i EAN na rodzicu)
+          quantity: (r.variants || []).length ? r.variants.reduce(function (a, v) { return a + (parseInt(v.qty, 10) || 0); }, 0) : parseInt(r.stock, 10) || 1,
+          variants: r.variants || [], productData: (r.variants || []).length ? { type: "variable", variantAttrs: r.variantAttrs || [] } : {},
           status: r.status === "1" ? "opublikowany" : "gotowy", needsReview: false, reviewFields: [],
           rawPhotos: [], imageUrls: r.images || [], wooId: String(r.wooId || ""), source: "woo",
           tags: r.tags || "", weight: r.weight || "", attributes: r.attributes || {}, origin: r.origin || "",
@@ -1616,6 +1776,7 @@ function pobierzStany() {
   var w = {};
   if (wlasciwosc_("WOO_STANY_KEY")) { try { w.woo = pobierzStanyWoo(); } catch (e) { w.wooError = e.message; } }
   try { w.inco = pobierzStanyInco_(); } catch (e) { w.incoError = e.message; }
+  CacheService.getScriptCache().remove("symboleOfi"); // przy następnym otwarciu listy świeże „jest w Subiekcie OFI”
   if (w.wooError && !w.inco) throw new Error(w.wooError);
   return w;
 }
@@ -1663,6 +1824,35 @@ function stanyInco_() {
   });
   var json = JSON.stringify(m);
   if (json.length < 95000) c.put("stanyInco", json, 600);
+  return m;
+}
+
+/**
+ * { Symbol: true } – produkty, które są w Subiekcie OFI (karta ST_OFI arkusza Magazyn, sama kolumna Symbol).
+ * Pamięć podręczna 30 min; błąd odczytu nie blokuje listy produktów.
+ */
+function symboleOfi_() {
+  var c = CacheService.getScriptCache();
+  var z = c.get("symboleOfi");
+  if (z) try { return JSON.parse(z); } catch (e) { /* od nowa */ }
+  var m = {};
+  try {
+    var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+    var sh = id && SpreadsheetApp.openById(id).getSheetByName("ST_OFI");
+    if (sh) {
+      var w = sh.getDataRange().getValues();
+      var nagW = -1, kol = 0;
+      for (var r = 0; r < Math.min(w.length, 15) && nagW < 0; r++) {
+        for (var j = 0; j < w[r].length; j++) if (/^symbol$/i.test(String(w[r][j]).trim())) { nagW = r; kol = j; }
+      }
+      for (var i = nagW + 1; nagW >= 0 && i < w.length; i++) {
+        var sym = String(w[i][kol]).trim();
+        if (sym) m[/^\d+$/.test(sym) ? String(parseInt(sym, 10)) : sym] = 1;
+      }
+    }
+  } catch (e) { return m; }
+  var json = JSON.stringify(m);
+  if (json.length < 95000) c.put("symboleOfi", json, 1800);
   return m;
 }
 
@@ -1958,13 +2148,48 @@ function czytaj_(nazwa) {
   return out;
 }
 
-/** Warianty: [{ values: {atrybut: wartość}, photo, qty, price, salePrice }] – bez SKU/EAN (zasada Subiektu). */
+/** Warianty: [{ values: {atrybut: wartość}, sku, ean, gtin, photo, qty, price, salePrice, wymiary, waga }]. */
+/**
+ * Wariant bez SKU dostaje kolejny wolny Symbol z puli i EAN wewnętrzny (jak produkt). SKU już nadane zostają –
+ * także gdy formularz ich nie odesłał (dopasowanie po wartościach atrybutów). Wołać pod blokadą.
+ */
+function nadajWariantom_(war, stare) {
+  var klucz = function (v) { return JSON.stringify(Object.keys(v.values || {}).sort().map(function (k) { return [k, v.values[k]]; })); };
+  var poKluczu = {};
+  (stare || []).forEach(function (v) { if (v && v.sku) poKluczu[klucz(v)] = v; });
+  var zajete = {}, z = null, ostatni = 0;
+  war.forEach(function (v) { if (v.sku) zajete[v.sku] = 1; });
+  war.forEach(function (v) {
+    if (!v.sku) {
+      var st = poKluczu[klucz(v)];
+      if (st && !zajete[st.sku]) { v.sku = st.sku; v.ean = v.ean || st.ean || ""; if (st.gtin && !v.gtin) v.gtin = st.gtin; }
+    }
+    if (!v.sku) {
+      z = z || zajeteSymbole_(); // raz na cały zapis, nie na każdy wariant
+      var nr = nastepnyWolny_(z);
+      z.zajete[nr] = true;
+      ostatni = nr;
+      v.sku = String(nr);
+      v.ean = v.ean || eanZNumeru_(nr);
+    }
+    zajete[v.sku] = 1;
+  });
+  if (ostatni) PropertiesService.getScriptProperties().setProperty("OSTATNI_SYMBOL", String(ostatni));
+  return war;
+}
+
 function oczyscWarianty_(lista) {
   if (!Array.isArray(lista)) return [];
   return lista.map(function (v) {
     var vals = {};
     Object.keys((v && v.values) || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
-    return { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price), salePrice: num_(v.salePrice) };
+    var o = { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price), salePrice: num_(v.salePrice) };
+    // SKU i EAN wariantu (decyzja 14.12: każdy wariant to osobny towar w Subiekcie – Symbol z puli + EAN wewnętrzny)
+    ["sku", "ean", "gtin"].forEach(function (k) { var x = String((v && v[k]) || "").replace(/^'/, "").trim(); if (x) o[k] = x; });
+    // Wymiary i waga wariantu (zgłoszenie 29) – tylko gdy wpisane
+    ["productDimensions", "dimensions"].forEach(function (k) { var x = String((v && v[k]) || "").trim(); if (x) o[k] = x; });
+    if (v && v.weight !== undefined && String(v.weight).trim() !== "") o.weight = num_(v.weight);
+    return o;
   }).filter(function (v) { return Object.keys(v.values).length; });
 }
 
@@ -2112,6 +2337,11 @@ function zajeteSymbole_() {
   czytaj_("PRODUKTY").forEach(function (p) {
     if (/^\d{1,5}$/.test(String(p.productId))) dodaj(p.productId);
     var nk = numerZEan_(p.ean); if (nk) dodaj(nk);
+    // Warianty mają własne Symbole i EAN (od 14.12)
+    (Array.isArray(p.variants) ? p.variants : []).forEach(function (v) {
+      if (v && /^\d{1,5}$/.test(String(v.sku || ""))) dodaj(v.sku);
+      var nv = v && numerZEan_(v.ean); if (nv) dodaj(nv);
+    });
   });
   zajeteWMagazynie_().forEach(dodaj);
   var max = parseInt(wlasciwosc_("OSTATNI_SYMBOL") || "0", 10);
@@ -2444,6 +2674,7 @@ function przetworzProdukt_(id, kto) {
     }).filter(function (v) { return Object.keys(v.values).length; });
     if (war.length) {
       upewnijKolumne_("PRODUKTY", "variants");
+      war = zablokuj_(function () { return nadajWariantom_(war, []); }); // Symbol i EAN dla każdego wariantu
       zm.variants = war;
       zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
       var nazwy = [];
@@ -2634,15 +2865,29 @@ function generujOpisy_(p, ust) {
     (ust.zakazaneSlowa ? "Nie używaj słów: " + ust.zakazaneSlowa + "\n" : "") +
     "Opis ręczny od właściciela jest najważniejszym źródłem – zachowaj jego fakty i sens. Nie wymyślaj faktów, których nie ma w danych.\n\nDane:\n" +
     JSON.stringify({ nazwa: p.name, kategoria: p.category, pochodzenie: p.origin, materiał: p.material,
-      wymiary: p.productDimensions || "", waga: p.weight, opisRęczny: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {} }) +
+      wymiary: p.productDimensions || "", waga: p.weight, opisRęczny: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {},
+      warianty: wariantyDoOpisu_(p.variants) }) +
     "\n\nZwróć wyłącznie JSON: {" +
     "\"customs\": dane celne do wysyłki poza UE: {\"hsCode\": kod taryfy celnej HS/CN, 6–8 cyfr, najlepiej pasujący do produktu, " +
     "\"country\": dwuliterowy kod ISO kraju pochodzenia (z pola pochodzenie lub atrybutów, pusty gdy nieznany), " +
     "\"description\": krótki opis celny po angielsku, 3–8 słów, np. \"handmade glass bead bracelet\"}, " +
-    "\"shop\": opis do sklepu 120–200 słów w HTML (akapity <p>, opcjonalnie lista <ul><li> z cechami: materiał, wymiary, pochodzenie), pod SEO, " +
+    "\"shop\": opis do sklepu 120–200 słów w HTML (akapity <p>, potem lista <ul><li> z cechami: materiał, wymiary, pochodzenie, rodzaj itp.; " +
+    "nazwa cechy pogrubiona, np. <li><strong>Materiał:</strong> bawełna</li>; gdy warianty mają różne wymiary – podaj je przy każdym wariancie, np. <li><strong>Wymiary:</strong> czarne 200 cm, szare 220 cm</li>), pod SEO, " +
     "\"short\": krótki opis do WooCommerce, 1–2 zdania, bez HTML, " +
     "\"fb\": post na Facebook 50–80 słów z wezwaniem do działania, \"ig\": post na Instagram 30–50 słów z hashtagami}.";
   return parsujJson_(llm_(prompt, 3000));
+}
+
+/** Warianty w skrócie do opisu AI: wartości + wymiary wariantu (np. ponczo 200 / 220 cm). */
+function wariantyDoOpisu_(v) {
+  var lista = v;
+  if (typeof lista === "string") { try { lista = JSON.parse(lista || "[]"); } catch (e) { lista = []; } }
+  if (!Array.isArray(lista) || !lista.length) return undefined;
+  return lista.slice(0, 40).map(function (w) {
+    var o = { wartości: (w && w.values) || {} };
+    if (w && w.productDimensions) o.wymiary = w.productDimensions;
+    return o;
+  });
 }
 
 function modelTekstu_() { return wlasciwosc_("MODEL_TEKST") || "claude-sonnet-5-5"; }
@@ -2875,6 +3120,43 @@ function zapiszDetal_(p, blob, folder, aktualizuj) {
 }
 
 /** Dopisuje brakującą kolumnę w karcie (żeby nowe pola działały bez ponownego `instaluj`). */
+
+// Pola produktu, które można zlecić do uzupełnienia (oprócz atrybutów: "attr:<nazwa>")
+var POLA_UZUPELNIEN = {
+  name: { nazwa: "Nazwa" }, origin: { nazwa: "Pochodzenie" }, material: { nazwa: "Materiał" },
+  productDimensions: { nazwa: "Wymiary produktu" }, dimensions: { nazwa: "Wymiary do wysyłki (dł. x szer. x wys. cm)" },
+  weight: { nazwa: "Waga (kg)", liczba: true }, purchaseCost: { nazwa: "Koszt zakupu (zł)", liczba: true },
+  suggestedPrice: { nazwa: "Cena (zł)", liczba: true }, descriptionRaw: { nazwa: "Opis / uwagi", dlugie: true },
+  usp: { nazwa: "Wyróżniki", dlugie: true }, location: { nazwa: "Lokalizacja" }, packageNo: { nazwa: "Nr opakowania" },
+};
+
+function wartoscPola_(p, pole) {
+  if (!p) return "";
+  if (/^attr:/.test(pole)) return String(((p.attributes || {})[pole.slice(5)]) || "");
+  var v = p[pole];
+  return v === undefined || v === null ? "" : String(v);
+}
+
+function kartaUzupelnien_() {
+  ["UZUPELNIENIA", "UZUPELNIENIA_ODP"].forEach(function (n) {
+    if (arkusz_().getSheetByName(n)) return;
+    var sh = arkusz_().insertSheet(n);
+    sh.getRange(1, 1, 1, KARTY[n].length).setValues([KARTY[n]]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+  });
+}
+
+function uzupelnienieZKodu_(kod) {
+  kod = String(kod || "").trim();
+  if (!/^u[0-9a-f]{32}$/.test(kod)) throw new Error("Nieprawidłowy link");
+  kartaUzupelnien_();
+  var z = czytaj_("UZUPELNIENIA").filter(function (x) { return x.kod === kod; })[0];
+  if (!z) throw new Error("Link nie istnieje");
+  if (z.status !== "otwarte") throw new Error("Ten link jest już zamknięty");
+  if (z.wazneDo && new Date(z.wazneDo) < new Date()) throw new Error("Ten link wygasł");
+  return z;
+}
+
 function upewnijKolumne_(nazwa, kol) {
   var sh = karta_(nazwa);
   var nag = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];

@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react"
-import { Routes, Route, Navigate } from "react-router"
+import { Routes, Route, Navigate, useLocation } from "react-router"
 import Home from "./pages/Home"
 import ReportButton from "./components/ReportButton"
 import AdminLayout from "./components/AdminLayout"
@@ -19,6 +19,7 @@ const EKRANY = {
   Codes: () => import("./pages/Codes"),
   ImportWoo: () => import("./pages/ImportWoo"),
   Catalog: () => import("./pages/Catalog"),
+  Fills: () => import("./pages/Fills"),
 }
 const Register = lazy(EKRANY.Register)
 const Scanner = lazy(EKRANY.Scanner)
@@ -31,6 +32,9 @@ const Reports = lazy(EKRANY.Reports)
 const Codes = lazy(EKRANY.Codes)
 const ImportWoo = lazy(EKRANY.ImportWoo)
 const Catalog = lazy(EKRANY.Catalog)
+const Fills = lazy(EKRANY.Fills)
+// Formularz dla osoby z linkiem – osobno, bez menu aplikacji i bez ustawień
+const Fill = lazy(() => import("./pages/Fill"))
 if (typeof window !== "undefined") window.setTimeout(() => Object.values(EKRANY).forEach((f) => void f().catch(() => {})), 4000)
 
 // Sprawdzane przy każdym wejściu, a nie raz przy starcie (po zapisaniu Ustawień od razu działa)
@@ -43,6 +47,14 @@ function Reports_() {
 }
 
 export default function App() {
+  const loc = useLocation()
+  if (loc.pathname.startsWith("/uzupelnij/")) {
+    return (
+      <Suspense fallback={<div className="p-8 text-center text-sm text-stone-400">Ładowanie…</div>}>
+        <Routes><Route path="/uzupelnij/:code" element={<Fill />} /></Routes>
+      </Suspense>
+    )
+  }
   return (
     <AdminLayout>
       <Toaster position="top-center" richColors />
@@ -59,6 +71,7 @@ export default function App() {
         <Route path="/kody" element={<Codes />} />
         <Route path="/skaner" element={<Scanner />} />
         <Route path="/import" element={<ImportWoo />} />
+        <Route path="/uzupelnienia" element={<Fills />} />
         <Route path="/zgloszenia" element={<Reports />} />
         <Route path="/ustawienia" element={<Settings />} />
       </Routes>
