@@ -17,6 +17,8 @@ import OutboxBadge from "@/components/OutboxBadge";
 import CategoryPicker from "@/components/CategoryPicker";
 import ProductDataPanel, { type BasicFields } from "@/components/ProductDataPanel";
 import VariantPhotos from "@/components/VariantPhotos";
+import { toast } from "sonner";
+import CopyFromProduct from "@/components/CopyFromProduct";
 import InternalData from "@/components/InternalData";
 import type { Variant } from "@/lib/export";
 import type { ProductData } from "@/lib/productData";
@@ -446,6 +448,12 @@ export default function Register() {
 
             <CategoryPicker paths={categories} value={form.category} onChange={(v) => setForm((p) => ({ ...p, category: v }))} />
 
+            <CopyFromProduct only={["descriptionRaw", "productDimensions", "dimensions", "weight", "suggestedPrice", "purchaseCost", "attributes", "category", "tags"]}
+              onApply={(d) => {
+                setForm((p) => ({ ...p, ...d.fields }));
+                if (d.attributes) setAttrs((a) => ({ ...a, ...d.attributes }));
+                toast.success(`Przepisano z ${d.from.productId} – sprawdź i popraw, co trzeba.`);
+              }} />
           </div>
 
           {/* Dane wewnętrzne; miejsce zostaje na kolejne produkty, dopóki go nie zmienisz */}

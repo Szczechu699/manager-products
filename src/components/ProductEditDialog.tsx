@@ -18,6 +18,7 @@ import { api, driveThumb } from "@/lib/api";
 import { blobToBase64 } from "@/lib/image";
 import { useRecorder } from "@/lib/useRecorder";
 import { usePhotoNames } from "@/lib/photoNames";
+import CopyFromProduct from "@/components/CopyFromProduct";
 import { dictByField, productAttributes, type Dict } from "@/lib/dictionaries";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -201,6 +202,12 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             <Label>Nazwa</Label>
             <Input className={`mt-1 ${hl("name")}`} value={f.name} onChange={set("name")} />
           </div>
+          <CopyFromProduct excludeId={product?.id}
+            onApply={(d) => {
+              setF((p) => ({ ...p, ...d.fields, ...(d.attributes && d.from.origin ? { origin: String(d.from.origin) } : {}) }));
+              if (d.attributes) setAttrs((a) => ({ ...a, ...d.attributes }));
+              setChanged(new Set([...Object.keys(d.fields), ...(d.attributes ? Object.keys(d.attributes) : [])]));
+            }} />
           <div className={`rounded-md ${hl("category")}`}>
             <CategoryPicker paths={settings?.categories || []} value={f.category} onChange={(v) => setF((p) => ({ ...p, category: v }))} />
           </div>
