@@ -109,7 +109,7 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
           <Plus className="w-4 h-4 mr-1" /> Dodaj ręcznie
         </Button>
       </div>
-      <p className="text-[11px] text-stone-500 -mt-1">{value.length} wariantów. Usuń kombinacje, których fizycznie nie ma, i wpisz liczbę sztuk. Cenę, wymiary i wagę wariantu ustawisz po rozwinięciu (strzałka).</p>
+      <p className="text-[11px] text-stone-500 -mt-1">{value.length} wariantów. Usuń kombinacje, których fizycznie nie ma, i wpisz liczbę sztuk. Każdy wariant dostaje przy zapisie własny Symbol (SKU) i EAN wewnętrzny. Cenę, wymiary i wagę wariantu ustawisz po rozwinięciu (strzałka).</p>
 
       <div className="space-y-1.5">
         {value.map((v, i) => (
@@ -130,6 +130,9 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
                 <input className={cell} inputMode="numeric" placeholder="szt." title="Sztuk"
                   value={String(v.qty ?? "")} onChange={(e) => setRow(i, { qty: parseInt(e.target.value) || 0 })} />
               </div>
+              <span className="text-[10px] text-stone-500 font-mono text-right leading-tight w-16 shrink-0" title={v.ean ? `EAN ${v.ean}${v.gtin ? ` · GS1 ${v.gtin}` : ""}` : "Symbol i EAN nadadzą się przy zapisie"}>
+                {v.sku ? <>SKU {v.sku}{v.gtin && <span className="block text-emerald-700">GS1</span>}</> : "SKU przy zapisie"}
+              </span>
               {defKey && defKey === key(v.values) && <span className="text-[10px] text-emerald-700">domyślny</span>}
               <button type="button" onClick={() => setOpen(open === i ? null : i)} className="text-stone-600 text-xs flex items-center" title="Edytuj">
                 {open === i ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -156,6 +159,9 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
                   <Label className="text-[11px] text-stone-500">Waga (kg) – puste = jak produkt</Label>
                   <input className={`${cell} mt-0.5`} inputMode="decimal" value={String(v.weight ?? "")} onChange={(e) => setRow(i, { weight: e.target.value })} />
                 </div>
+                {v.sku && (
+                  <div className="col-span-2 text-[11px] text-stone-600 font-mono">SKU {v.sku} · EAN {v.ean || "—"}{v.gtin ? ` · GS1 ${v.gtin}` : ""}</div>
+                )}
                 <div className="col-span-2">
                   <Label className="text-[11px] text-stone-500">Wymiary do wysyłki (dł. x szer. x wys. cm) – puste = jak produkt</Label>
                   <input className={`${cell} mt-0.5`} placeholder="np. 30 x 25 x 5" value={String(v.dimensions ?? "")} onChange={(e) => setRow(i, { dimensions: e.target.value })} />

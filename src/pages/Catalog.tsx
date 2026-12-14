@@ -161,7 +161,7 @@ export default function Catalog() {
         if (where === "bezSgt" && (p.inco || p.ofi)) return false;
         if (words.length) {
           const hay = [p.productId, p.name, p.ean, p.gtin, p.category, p.tags, p.origin, p.material, p.shipment?.name, p.location, p.packageNo,
-            ...Object.values(p.attributes || {}), ...(p.variants || []).flatMap((v: any) => Object.values(v.values || {}))].join(" ").toLowerCase();
+            ...Object.values(p.attributes || {}), ...(p.variants || []).flatMap((v: any) => [...Object.values(v.values || {}), v.sku, v.ean, v.gtin])].join(" ").toLowerCase();
           if (!words.every((w) => hay.includes(w))) return false;
         }
         return true;
@@ -309,7 +309,7 @@ export default function Catalog() {
           <DialogHeader><DialogTitle>Aktualizacja produktów w sklepie</DialogTitle></DialogHeader>
           <p className="text-sm text-stone-600">
             {picked.size ? `Zaznaczone produkty: ${picked.size}.` : `Produkty z listy: ${list.length}.`} Plik CSV ma SKU (Symbol) i tylko wybrane kolumny.
-            Stany, status publikacji i EAN zostają bez zmian. Warianty bez SKU są pomijane – zmienia się produkt nadrzędny.
+            Stany, status publikacji i EAN zostają bez zmian. Warianty z własnym SKU aktualizują się razem z produktem, bez SKU są pomijane.
           </p>
           <div className="space-y-1.5">
             {UPDATE_GROUPS.map((g) => (

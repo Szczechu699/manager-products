@@ -81,6 +81,7 @@ export default function ImportWoo() {
       const vs = (vb.out.get(r) || []).map((v) => ({
         values: Object.fromEntries(Object.entries(attrsOf(v)).map(([k, x]) => [k, String(x).split(",")[0].trim()])),
         qty: Math.max(0, parseInt(v[K.stock], 10) || 0), price: String(v[K.price] || "").replace(",", "."), photo: "", wooId: v[K.id],
+        sku: v[K.sku] || "", ean: /^1234567\d{6}$/.test(v[K.gtin] || "") ? v[K.gtin] : "", gtin: v[K.gtin] && !/^1234567/.test(v[K.gtin]) ? v[K.gtin] : "",
       })).filter((v) => Object.keys(v.values).length);
       const cats = r[K.cats].split(",").map((c) => c.trim()).filter((c) => c && c !== "INCO");
       return {
