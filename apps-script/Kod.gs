@@ -128,7 +128,7 @@ var DOMYSLNE_KATEGORIE = ["Biżuteria", "Biżuteria > Bransoletki", "Biżuteria 
 var DRUK_KARTA = "DRUK_KOLEJKA";
 var DRUK_KOLUMNY = ["ID", "Data", "Kto", "Symbol", "Nazwa", "Kod", "Ilosc", "Zrodlo", "Status", "Wydrukowano", "Etykieta"];
 // Szablony etykiet znane generatorowi OFI (prompt: etykiety/prompt-generator-etykiet.md). „produkt” = dotychczasowa EAN-13 32×20.
-var ETYKIETY_SZABLONY = ["produkt", "mini-poziom", "mini-pion-5", "flaga-12"];
+var ETYKIETY_SZABLONY = ["produkt", "mini-poziom", "mini-pion-5", "srednia-49x30"]; // rolki: 32×20, 49×30 (99×149 – kartony, bez szablonu)
 var ETYKIETY_TYPY = ["sku", "kod", "cena", "lokalizacja", "nazwa", "wariant", "tekst", "pusty"];
 
 // ─── Kody (wzór zgodny z _GENERATOR_ETYKIET_OFI.html) ───────────────────────
