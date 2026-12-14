@@ -20,7 +20,7 @@ function opisEtykiety(label: string): string {
 }
 
 /** „Do kolejki etykiet”: widok 5 pól albo 5 rzędów, produkt lub wariant. Zlecenie trafia do DRUK_KOLEJKA (generator OFI). */
-export default function LabelPrintPanel({ product, onDone }: { product: any; onDone: () => void }) {
+export default function LabelPrintPanel({ product, variableParent = false, onDone }: { product: any; variableParent?: boolean; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const printMutation = trpc.products.printLabel.useMutation();
   const cancelOne = trpc.labels.cancel.useMutation();
@@ -33,7 +33,8 @@ export default function LabelPrintPanel({ product, onDone }: { product: any; onD
   const [rzecz, setRzecz] = useState<{ typ: string; t?: string }>(() => { try { return JSON.parse(localStorage.getItem(PREF_POLA) || "") || { typ: "cena" }; } catch { return { typ: "cena" }; } });
   const [qty, setQty] = useState("");
   const variants: Variant[] = (Array.isArray(product.variants) ? product.variants : []).filter((v: Variant) => v.sku);
-  const [target, setTarget] = useState("");
+  // Produkt z wariantami nie ma własnego SKU/EAN (PR 27) – etykiety tylko dla wariantów
+  const [target, setTarget] = useState(variableParent ? "*" : "");
   const tpl = LABEL_TEMPLATES.find((t) => t.id === szablon) || LABEL_TEMPLATES[0];
   const sel = "h-8 border border-stone-200 rounded px-2 bg-white text-sm max-w-full";
   const tab = (on: boolean) => `px-3 h-8 text-sm rounded ${on ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-700"}`;
@@ -105,7 +106,7 @@ export default function LabelPrintPanel({ product, onDone }: { product: any; onD
         {variants.length > 0 && (
           <label className="text-xs text-stone-500">Dla
             <select className={sel + " block"} value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value="">Produkt główny ({product.productId})</option>
+              {!variableParent && <option value="">Produkt główny ({product.productId})</option>}
               <option value="*">Wszystkie warianty (tyle, ile każdy ma sztuk)</option>
               {variants.map((v) => <option key={v.sku} value={v.sku}>{v.sku} – {vName(v)}</option>)}
             </select>

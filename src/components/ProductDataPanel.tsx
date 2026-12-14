@@ -72,20 +72,20 @@ export default function ProductDataPanel({
   ];
   const visible = tabs.filter((t) => t.show);
   const cur = visible.some((t) => t.id === tab) ? tab : visible[0].id;
-  const row = "grid sm:grid-cols-[150px_1fr] gap-1 sm:gap-3 sm:items-center";
-  const lbl = "text-xs text-stone-600";
+  const row = "grid sm:grid-cols-[150px_1fr] lg:grid-cols-[210px_1fr] gap-1 sm:gap-3 sm:items-center";
+  const lbl = "text-xs lg:text-sm text-stone-600";
   const sel = "w-full h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
   return (
     <div className="rounded-lg border border-stone-200 bg-white overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-stone-200 bg-stone-50">
-        <span className="text-sm font-semibold">Dane produktu —</span>
+        <span className="text-sm lg:text-base font-semibold">Dane produktu —</span>
         <select className="h-9 rounded-md border border-stone-300 bg-white px-2 text-sm font-medium" value={type} onChange={(e) => changeType(e.target.value as ProductType)}>
           {(Object.keys(TYPE_LABELS) as ProductType[]).map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
         </select>
       </div>
       <div className="flex flex-col sm:flex-row">
-        <nav className="flex flex-wrap sm:flex-col sm:flex-nowrap sm:w-44 shrink-0 border-b sm:border-b-0 sm:border-r border-stone-200 bg-stone-50">
+        <nav className="flex flex-wrap sm:flex-col sm:flex-nowrap sm:w-44 lg:w-56 shrink-0 border-b sm:border-b-0 sm:border-r border-stone-200 bg-stone-50">
           {visible.map((t) => (
             <button key={t.id} type="button" onClick={() => setTab(t.id)}
               className={`flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm whitespace-nowrap text-left border-b-2 sm:border-b-0 sm:border-l-2 ${cur === t.id ? "border-stone-900 bg-white font-medium" : "border-transparent text-sky-800"}`}>
@@ -94,7 +94,7 @@ export default function ProductDataPanel({
             </button>
           ))}
         </nav>
-        <div className="flex-1 p-3 space-y-3 min-w-0">
+        <div className="flex-1 p-3 lg:p-5 space-y-3 lg:space-y-4 min-w-0">
           {cur === "ogolne" && (
             <>
               <div className={row}>
@@ -117,25 +117,25 @@ export default function ProductDataPanel({
                 <PriceHint settings={settings} category={category} attrs={attrs} cost={fields.purchaseCost} price={fields.suggestedPrice}
                   onUse={(v) => setField("suggestedPrice", v)} />
               </div>
-              <p className="text-[11px] text-stone-500">Koszt zakupu jest w „Dane wewnętrzne” – nie idzie do sklepu.</p>
+              <p className="text-[11px] lg:text-xs text-stone-500">Koszt zakupu jest w „Dane wewnętrzne” – nie idzie do sklepu.</p>
             </>
           )}
 
           {cur === "magazyn" && (
             <>
-              {codes ? <CodesFields codes={codes} rowId={rowId} row={row} lbl={lbl} /> : (
+              {isVar ? null : codes ? <CodesFields codes={codes} rowId={rowId} row={row} lbl={lbl} /> : (
                 <>
                   <div className={row}>
                     <Label className={lbl}>SKU (Symbol)</Label>
                     <Input value={symbol || ""} disabled placeholder="nadawany przy zapisie" />
                   </div>
-                  <div className={row}>
+                  {!isVar && <div className={row}>
                     <Label className={lbl}>EAN</Label>
                     <Input value={ean || ""} disabled placeholder="nadawany przy zapisie" />
-                  </div>
+                  </div>}
                 </>
               )}
-              {isVar && <p className="text-[11px] text-stone-500 sm:pl-[162px] -mt-2">Warianty nie mają własnego SKU ani EAN (zasada Subiektu).</p>}
+              {isVar && <p className="text-[11px] lg:text-xs text-sky-900 bg-sky-50 rounded-md px-2 py-1.5">Produkt z wariantami nie ma SKU ani EAN (jak w WordPressie). Każdy wariant dostaje własne SKU i EAN przy zapisie – widać je w zakładce Warianty.</p>}
               {type !== "grouped" && (
                 <>
                   <div className={row}>
@@ -149,7 +149,7 @@ export default function ProductDataPanel({
                     <Input className={hl("quantity")} inputMode="numeric" value={isVar ? String(vTotal) : fields.quantity} disabled={isVar}
                       title={isVar ? "Suma sztuk wariantów" : undefined} onChange={(e) => setField("quantity", e.target.value)} />
                   </div>
-                  {isVar && <p className="text-[11px] text-stone-500 sm:pl-[162px] -mt-2">Suma sztuk wariantów – zmieniasz je w zakładce Warianty.</p>}
+                  {isVar && <p className="text-[11px] lg:text-xs text-stone-500 sm:pl-[162px] -mt-2">Suma sztuk wariantów – zmieniasz je w zakładce Warianty.</p>}
                   {manage && (
                     <>
                       <div className={row}>
@@ -235,14 +235,14 @@ export default function ProductDataPanel({
                 <Label className={lbl}>Sprzedaż krzyżowa</Label>
                 <ProductPicker value={pd.crossSells || []} onChange={(v) => up({ crossSells: v })} exclude={symbol} />
               </div>
-              <p className="text-[11px] text-stone-500">Sprzedaż dodatkowa = droższe zamienniki na stronie produktu; krzyżowa = podpowiedzi w koszyku. W eksporcie po Symbolu (SKU).</p>
+              <p className="text-[11px] lg:text-xs text-stone-500">Sprzedaż dodatkowa = droższe zamienniki na stronie produktu; krzyżowa = podpowiedzi w koszyku. W eksporcie po Symbolu (SKU).</p>
             </>
           )}
 
           {cur === "atrybuty" && (
             <>
               {!category && <p className="text-xs text-stone-500">Wybierz kategorię, żeby zobaczyć jej atrybuty.</p>}
-              {category && <p className="text-[11px] text-stone-500">Widać atrybuty przypisane do tej kategorii. Inny wybierz z listy „Dodaj atrybut globalny” – możesz go od razu przypisać do kategorii, żeby następnym razem był na liście.</p>}
+              {category && <p className="text-[11px] lg:text-xs text-stone-500">Widać atrybuty przypisane do tej kategorii. Inny wybierz z listy „Dodaj atrybut globalny” – możesz go od razu przypisać do kategorii, żeby następnym razem był na liście.</p>}
               {isVar && <p className="text-xs text-stone-500">Zaznacz „do wariantów” przy atrybutach, z których klient wybiera (np. Wzór, Odcień), i ich wartości. Potem zakładka Warianty → Wygeneruj warianty.</p>}
               <AttributeFields dicts={dicts} category={category} value={attrs} onChange={setAttrs} highlight={highlight}
                 variantNames={isVar ? variantNames : undefined} onToggleVariant={isVar ? toggleVariant : undefined} />
@@ -265,7 +265,7 @@ export default function ProductDataPanel({
  * Symbol i EAN: generują się same (puste pole = automatycznie), ale można je wpisać ręcznie.
  * Po wpisaniu aplikacja sprawdza w skrypcie, czy Symbol jest wolny i czy EAN jest poprawny i nieużywany.
  */
-function CodesFields({ codes, rowId, row, lbl }: { codes: Codes; rowId?: number; row: string; lbl: string }) {
+function CodesFields({ codes, rowId, row, lbl, noEan }: { codes: Codes; rowId?: number; row: string; lbl: string; noEan?: boolean }) {
   const [next, setNext] = useState<number | null>(null);
   const [err, setErr] = useState<{ symbol?: string; ean?: string }>({});
   const [checking, setChecking] = useState(false);
@@ -302,19 +302,19 @@ function CodesFields({ codes, rowId, row, lbl }: { codes: Codes; rowId?: number;
             placeholder={autoSym} className={err.symbol ? "border-red-400" : ""} />
           {err.symbol ? <p className="text-[11px] text-red-600 mt-0.5">{err.symbol}</p>
             : changedSym && !checking ? <p className="text-[11px] text-emerald-700 mt-0.5">Symbol wolny{original?.symbol ? " – zmieni się przy zapisie (EAN wewnętrzny też)" : ""}.</p>
-            : !original?.symbol && <p className="text-[11px] text-stone-500 mt-0.5">Puste = nadany automatycznie przy zapisie. Możesz wpisać własny – sprawdzę, czy wolny.</p>}
+            : !original?.symbol && <p className="text-[11px] lg:text-xs text-stone-500 mt-0.5">Puste = nadany automatycznie przy zapisie. Możesz wpisać własny – sprawdzę, czy wolny.</p>}
         </div>
       </div>
-      <div className={row}>
+      {!noEan && <div className={row}>
         <Label className={lbl}>EAN</Label>
         <div>
           <Input inputMode="numeric" value={ean} onChange={(e) => codes.setEan(e.target.value.replace(/\D/g, ""))}
             placeholder="automatycznie z Symbolu (EAN wewnętrzny)" className={err.ean ? "border-red-400" : ""} />
           {err.ean ? <p className="text-[11px] text-red-600 mt-0.5">{err.ean}</p>
             : changedEan && !checking ? <p className="text-[11px] text-emerald-700 mt-0.5">EAN poprawny i wolny.</p>
-            : <p className="text-[11px] text-stone-500 mt-0.5">Puste = EAN wewnętrzny z Symbolu. Wpisz kod producenta albo GS1, jeśli produkt go ma.</p>}
+            : <p className="text-[11px] lg:text-xs text-stone-500 mt-0.5">Puste = EAN wewnętrzny z Symbolu. Wpisz kod producenta albo GS1, jeśli produkt go ma.</p>}
         </div>
-      </div>
+      </div>}
     </>
   );
 }

@@ -17,6 +17,8 @@ import { trpc } from "@/providers/trpc";
 import { api, driveThumb } from "@/lib/api";
 import { blobToBase64 } from "@/lib/image";
 import { useRecorder } from "@/lib/useRecorder";
+import { usePhotoNames } from "@/lib/photoNames";
+import CopyFromProduct from "@/components/CopyFromProduct";
 import { dictByField, productAttributes, type Dict } from "@/lib/dictionaries";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -55,6 +57,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
   const rec = useRecorder();
   const { data: settings } = trpc.settings.get.useQuery();
   const { data: full } = trpc.products.get.useQuery({ id: product?.id }, { enabled: !!product?.id });
+  const photoNames = usePhotoNames(product?.id);
   const photoIds: string[] = full ? [full.packshotId, ...(full.detailPhotos || []), ...(full.rawPhotos || [])].filter(Boolean) : [];
   const update = trpc.products.update.useMutation();
   const dicts: Dict[] = settings?.dictionaries || [];
@@ -138,7 +141,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
     const vs = pd.type === "variable" ? variants.filter((v) => Object.values(v.values || {}).some((x) => String(x).trim())) : [];
     const vTotal = vs.reduce((a, v) => a + (Number(v.qty) || 0), 0);
     // Ręczna zmiana Symbolu (sprawdzana w skrypcie); EAN wewnętrzny przelicza się sam, jeśli nie wpisano innego
-    const symChanged = symbol.trim() && symbol.trim() !== String(product.productId);
+    const symChanged = pd.type !== "variable" && symbol.trim() && symbol.trim() !== String(product.productId);
     if (symChanged) {
       try { await api("products.changeSymbol", { id: product.id, symbol: symbol.trim() }); }
       catch (e) { setAiMsg({ ok: false, text: (e as Error).message }); return; }
@@ -155,7 +158,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
 
   return (
     <Dialog open={!!product} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-none h-[100dvh] rounded-none p-3 sm:p-6 sm:h-auto sm:max-h-[92vh] sm:max-w-2xl sm:rounded-lg lg:max-w-6xl overflow-y-auto content-start">
+      <DialogContent className="max-w-none h-[100dvh] rounded-none p-3 sm:p-6 sm:h-auto sm:max-h-[92vh] sm:max-w-2xl sm:rounded-lg lg:max-w-[min(96vw,1700px)] lg:max-h-[96vh] lg:p-8 overflow-y-auto content-start">
         <DialogHeader>
           <DialogTitle>{title}{product?.productId ? ` · ${product.productId}` : ""}</DialogTitle>
         </DialogHeader>
@@ -165,7 +168,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             {product?.id && <PhotosAndSymbol id={product.id} />}
             {pd.type === "variable" && product?.id && (
               <VariantPhotos variants={variants} setVariants={setVariants} productId={product.id}
-                photos={photoIds.map((k) => ({ key: k, src: driveThumb(k, 200) }))} />
+                photos={photoIds.map((k) => ({ key: k, src: driveThumb(k, 200) }))} names={photoNames} />
             )}
           </div>
           {/* Telefon: jedna kolumna (dane → Dane produktu → opisy); komputer: dane | opisy, pod spodem Dane produktu na całą szerokość */}
@@ -199,6 +202,12 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             <Label>Nazwa</Label>
             <Input className={`mt-1 ${hl("name")}`} value={f.name} onChange={set("name")} />
           </div>
+          <CopyFromProduct excludeId={product?.id}
+            onApply={(d) => {
+              setF((p) => ({ ...p, ...d.fields, ...(d.attributes && d.from.origin ? { origin: String(d.from.origin) } : {}) }));
+              if (d.attributes) setAttrs((a) => ({ ...a, ...d.attributes }));
+              setChanged(new Set([...Object.keys(d.fields), ...(d.attributes ? Object.keys(d.attributes) : [])]));
+            }} />
           <div className={`rounded-md ${hl("category")}`}>
             <CategoryPicker paths={settings?.categories || []} value={f.category} onChange={(v) => setF((p) => ({ ...p, category: v }))} />
           </div>

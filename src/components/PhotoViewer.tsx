@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 import { driveLink, driveThumb } from "@/lib/api";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export interface Photo { src: string; full: string; href: string }
+export interface Photo { src: string; full: string; href: string; caption?: string }
 
 /** Wszystkie zdjęcia produktu: packshot, zbliżenia, zdjęcia z rejestracji, zdjęcia ze sklepu. */
 export function productPhotos(p: any): Photo[] {
@@ -33,7 +33,7 @@ export default function PhotoViewer({ photos, start = 0, title, onClose }: { pho
   return (
     <div className="fixed inset-0 z-50 bg-black/90 flex flex-col" onClick={onClose}>
       <div className="flex items-center justify-between p-3 text-white text-sm" onClick={(e) => e.stopPropagation()}>
-        <span className="truncate">{title} {n > 1 && <span className="opacity-60">· {i + 1}/{n}</span>}</span>
+        <span className="truncate">{p.caption || title} {n > 1 && <span className="opacity-60">· {i + 1}/{n}</span>}</span>
         <div className="flex items-center gap-3">
           <a href={p.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Otwórz <ExternalLink className="w-4 h-4" /></a>
           <button onClick={onClose}><X className="w-6 h-6" /></button>

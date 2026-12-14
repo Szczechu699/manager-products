@@ -119,7 +119,10 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-2">{tabBtn("slowniki", "Słowniki i atrybuty")}{tabBtn("mapa", "Atrybuty kategorii")}</div>
+      <div className="flex gap-2 lg:max-w-xl">{tabBtn("slowniki", "Słowniki i atrybuty")}{tabBtn("mapa", "Atrybuty kategorii")}</div>
+      {/* Komputer: lista po lewej, edycja wybranego po prawej (przyklejona) */}
+      <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-5 lg:items-start">
+      <div className="space-y-3">
       {admin && <WooSyncPanel />}
       <p className="text-sm text-stone-600">
         Atrybuty to te same pola co „Nazwa atrybutu / Wartości atrybutu” w WooCommerce – trafiają do eksportu CSV.
@@ -135,7 +138,7 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
             <div className="flex flex-wrap gap-1.5">
               {list.map((d: any) => (
                 <button key={d.name} onClick={() => pick(d.name)}
-                  className={`px-2.5 py-1 rounded-full text-xs border ${sel === d.name ? "bg-stone-900 text-white border-stone-900" : "bg-white border-stone-200"} ${d.active ? "" : "opacity-50"}`}>
+                  className={`px-2.5 py-1 rounded-full text-xs lg:text-[13px] border ${sel === d.name ? "bg-stone-900 text-white border-stone-900" : "bg-white border-stone-200"} ${d.active ? "" : "opacity-50"}`}>
                   {d.name} <span className="opacity-60">{d.type === "liczba" || d.type === "tekst" ? "" : d.items.length}</span>
                 </button>
               ))}
@@ -149,7 +152,10 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
           <Plus className="w-3 h-3 inline" /> Nowy atrybut lub słownik
         </button>
       )}
+      </div>
 
+      <div className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+      {!e && <p className="hidden lg:block text-sm text-stone-500 border border-dashed border-stone-300 rounded-lg p-6 text-center">Wybierz atrybut lub słownik z listy po lewej, żeby go edytować.</p>}
       {e && (
         <Card className="bg-white">
           <CardContent className="p-4 space-y-3">
@@ -256,6 +262,8 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
           </CardContent>
         </Card>
       )}
+      </div>
+      </div>
     </div>
   );
 }

@@ -58,3 +58,7 @@ export function splitDims(s: string | undefined): [string, string, string] {
 export function joinDims(d: [string, string, string]): string {
   return d.some((x) => String(x).trim()) ? `${d.map((x) => String(x).trim() || "0").join(" x ")} cm` : "";
 }
+
+/** Produkt nadrzędny z wariantami: Symbol tylko jako techniczne SKU w WP, bez EAN – kody i etykiety mają warianty (zgł. 30). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const isVariableParent = (p: any) => !!p && p.productData?.type === "variable" && Array.isArray(p.variants) && p.variants.length > 0;

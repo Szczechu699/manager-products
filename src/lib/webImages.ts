@@ -61,7 +61,7 @@ export async function prepareWebImages(products: any[], onProgress?: (done: numb
         if (img.contentType !== "image/webp") jpgFallback = true;
         const variant = (p.variants || []).find((v: any) => v?.photo === id);
         const suffix = variant ? Object.values(variant.values || {}).join("-") : String(all.indexOf(id) + 1).padStart(2, "0");
-        const r: any = await api("photos.saveWeb", { id: p.id, sourceId: id, ...img, name: `${slug(p.name || "produkt")}-${p.productId}-${slug(suffix)}` });
+        const r: any = await api("photos.saveWeb", { id: p.id, sourceId: id, ...img, name: variant?.sku ? `${variant.sku}-${slug(p.name || "produkt")}-${slug(suffix)}` : `${slug(p.name || "produkt")}-${p.productId}-${slug(suffix)}` });
         webImages = r.webImages || { ...webImages, [id]: r.fileId };
       } catch (e) {
         errors.push(`${p.productId}: ${(e as Error).message}`);
