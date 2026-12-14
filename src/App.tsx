@@ -18,6 +18,7 @@ const EKRANY = {
   Reports: () => import("./pages/Reports"),
   Codes: () => import("./pages/Codes"),
   ImportWoo: () => import("./pages/ImportWoo"),
+  ImportInco: () => import("./pages/ImportInco"),
   Catalog: () => import("./pages/Catalog"),
   Fills: () => import("./pages/Fills"),
 }
@@ -31,6 +32,7 @@ const Settings = lazy(EKRANY.Settings)
 const Reports = lazy(EKRANY.Reports)
 const Codes = lazy(EKRANY.Codes)
 const ImportWoo = lazy(EKRANY.ImportWoo)
+const ImportInco = lazy(EKRANY.ImportInco)
 const Catalog = lazy(EKRANY.Catalog)
 const Fills = lazy(EKRANY.Fills)
 // Formularz dla osoby z linkiem – osobno, bez menu aplikacji i bez ustawień
@@ -71,6 +73,7 @@ export default function App() {
         <Route path="/kody" element={<Codes />} />
         <Route path="/skaner" element={<Scanner />} />
         <Route path="/import" element={<ImportWoo />} />
+        <Route path="/import-inco" element={<ImportInco />} />
         <Route path="/uzupelnienia" element={<Fills />} />
         <Route path="/zgloszenia" element={<Reports />} />
         <Route path="/ustawienia" element={<Settings />} />

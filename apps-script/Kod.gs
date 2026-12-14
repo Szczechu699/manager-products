@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.16.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.17.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -171,7 +171,7 @@ var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1 };
 var AKCJE_TYLKO_ODCZYT = {
   ping: 1, "shipments.list": 1, "shipments.get": 1, "products.list": 1, "products.get": 1, "products.syncPhotos": 1,
   "products.stats": 1, "settings.get": 1, "fill.get": 1, "fill.list": 1, "dict.get": 1, "reports.list": 1, "codes.state": 1, "codes.check": 1,
-  "symbols.free": 1, "woo.stockState": 1, "integrations.state": 1, "photos.source": 1,
+  "symbols.free": 1, "woo.stockState": 1, "inco.read": 1, "inco.unifyPreview": 1, "inco.map": 1, "integrations.state": 1, "photos.source": 1,
 };
 
 function json_(o) {
@@ -296,7 +296,7 @@ var AKCJE = {
         if (d.missingField && (p.reviewFields || []).indexOf(d.missingField) < 0) return false;
         return true;
       })
-      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || null; p.ofi = !!so[String(p.productId)]; return p; })
+      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || si[symbolInco_(p)] || null; p.ofi = !!so[String(p.productId)]; return p; })
       .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
   },
 
@@ -323,7 +323,8 @@ var AKCJE = {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     p.woo = stanyWoo_()[String(p.productId)] || null;
-    p.inco = stanyInco_()[String(p.productId)] || null;
+    var si1 = stanyInco_();
+    p.inco = si1[String(p.productId)] || si1[symbolInco_(p)] || null;
     p.ofi = !!symboleOfi_()[String(p.productId)];
     // Sprawdzanie folderu na Dysku trwa kilka sekund – aplikacja 0.14+ robi to osobno (products.syncPhotos) w tle.
     if (!d.skipSync) { try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ } }
@@ -1159,6 +1160,128 @@ var AKCJE = {
       loguj_(u, "import WooCommerce", "PRODUKTY", "", nowe.length + " nowych, " + zmiany + " dopasowanych");
       return { added: nowe.length, matched: zmiany, skipped: pominiete };
     });
+  },
+
+  // ─── Import z Subiekta GT INCO (karta ST_INCO w arkuszu Magazyn) ───
+  /** Wszystkie pozycje z ST_INCO (eksport z Subiekta INCO) – aplikacja robi z nich raport przed importem. */
+  "inco.read": function () {
+    return { rows: wierszeStInco_(), last: PropertiesService.getScriptProperties().getProperty("INCO_STANY_OSTATNIO") || "" };
+  },
+
+  /**
+   * rows: [{symbol, ean, name, group, unit, type, price, priceNet, description, location, stock, category}]
+   * Dopasowanie: ten sam Symbol, ten sam stary Symbol INCO (po ujednoliceniu) albo ten sam EAN.
+   * Dopasowany produkt dostaje tylko brakujące pola i odnośnik do INCO; nowy trafia do PRODUKTY z kodami z Subiekta
+   * (np. N123) – nowe Symbole/EAN nadaje osobno „Ujednolić kody”. Nic nie jest zmieniane w Subiekcie ani w sklepie.
+   */
+  "products.importInco": function (d, u) {
+    wymagajAdmina_(u);
+    var rows = d.rows || [];
+    return zablokuj_(function () {
+      var wszystkie = czytaj_("PRODUKTY");
+      var poSym = {}, poEan = {};
+      wszystkie.forEach(function (p) {
+        if (p.productId) poSym[String(p.productId)] = p;
+        var st = symbolInco_(p); if (st) poSym[st] = poSym[st] || p;
+        if (p.ean) poEan[String(p.ean)] = p;
+        if (p.gtin) poEan[String(p.gtin)] = p;
+      });
+      var nowe = [], zmiany = 0, pominiete = 0, nastId = nastepneId_("PRODUKTY"), paczka = {};
+      var teraz = new Date().toISOString();
+      rows.forEach(function (r) {
+        var sym = String(r.symbol || "").trim();
+        if (!sym) { pominiete++; return; }
+        var kod = String(r.ean || "").trim();
+        var dobry = /^\d{13}$/.test(kod) && cyfraKontrolna_(kod.slice(0, 12)) === kod.slice(-1);
+        var ean = dobry && kod.indexOf(EAN_PREFIKS) === 0 ? kod : "";
+        var gtin = dobry && !ean ? kod : "";
+        var inco = { symbol: sym, ean: kod, group: r.group || "", unit: r.unit || "", type: r.type || "", importedAt: teraz };
+        var ist = poSym[sym] || (dobry && poEan[kod]);
+        if (ist) {
+          var pd = Object.assign({}, ist.productData || {});
+          pd.inco = Object.assign({}, pd.inco || {}, inco, { symbol: (pd.inco && pd.inco.symbol) || sym });
+          var zm = { productData: pd };
+          if (!ist.ean && ean && !poEan[ean]) zm.ean = ean;
+          if (!ist.gtin && gtin && !poEan[gtin]) zm.gtin = gtin;
+          if (!ist.name && r.name) zm.name = r.name;
+          if (!ist.category && r.category) zm.category = r.category;
+          if (!ist.suggestedPrice && num_(r.price)) zm.suggestedPrice = num_(r.price);
+          if (!ist.packageNo && r.location) zm.packageNo = r.location;
+          if (!ist.descriptionRaw && r.description) zm.descriptionRaw = r.description;
+          if (!ist.entity) zm.entity = "INCO";
+          paczka[ist.id] = zm;
+          zmiany++;
+          return;
+        }
+        var p = {
+          id: nastId++, shipmentId: "", productId: sym, ean: ean, gtin: gtin, entity: "INCO",
+          name: r.name || "", category: r.category || "", suggestedPrice: num_(r.price),
+          quantity: Math.max(0, parseInt(String(r.stock).replace(/\s/g, ""), 10) || 0),
+          descriptionRaw: r.description || "", packageNo: r.location || "",
+          variants: [], productData: { inco: inco },
+          status: "do_uzupelnienia", needsReview: false, reviewFields: [],
+          rawPhotos: [], imageUrls: [], source: "inco", attributes: {},
+          createdAt: teraz, updatedAt: teraz, createdBy: u.nazwa,
+        };
+        poSym[sym] = p;
+        if (ean) poEan[ean] = p;
+        if (gtin) poEan[gtin] = p;
+        nowe.push(p);
+      });
+      zmienWiele_("PRODUKTY", paczka);
+      if (nowe.length) dopiszWiele_("PRODUKTY", nowe);
+      CacheService.getScriptCache().remove("stanyInco");
+      loguj_(u, "import Subiekt INCO", "PRODUKTY", "", nowe.length + " nowych, " + zmiany + " dopasowanych");
+      return { added: nowe.length, matched: zmiany, skipped: pominiete };
+    });
+  },
+
+  /** Produkty z kodami spoza schematu (np. N123, inne EAN) i propozycja nowych Symboli/EAN. d = { ids? } */
+  "inco.unifyPreview": function (d) {
+    return { items: propozycjaKodow_(d.ids) };
+  },
+
+  /**
+   * Zapisuje nowe Symbole/EAN w aplikacji (stare zostają w productData.inco – mapa do zmiany w Subiekcie).
+   * d = { ids } – tylko wybrane produkty. Subiekt i sklep bez zmian.
+   */
+  "inco.unify": function (d, u) {
+    wymagajAdmina_(u);
+    if (!(d.ids || []).length) throw new Error("Nie wybrano produktów");
+    return zablokuj_(function () {
+      CacheService.getScriptCache().remove("zajeteMagazyn");
+      var lista = propozycjaKodow_(d.ids);
+      var teraz = new Date().toISOString(), paczka = {}, max = parseInt(wlasciwosc_("OSTATNI_SYMBOL") || "0", 10);
+      var wg = {};
+      czytaj_("PRODUKTY").forEach(function (p) { wg[p.id] = p; });
+      lista.forEach(function (x) {
+        var p = wg[x.id];
+        if (!p || x.error) return;
+        var pd = Object.assign({}, p.productData || {});
+        pd.inco = Object.assign({}, pd.inco || {});
+        if (!pd.inco.symbol) pd.inco.symbol = String(p.productId);
+        if (pd.inco.ean === undefined) pd.inco.ean = String(p.ean || p.gtin || "");
+        pd.inco.oldSymbol = String(p.productId);
+        pd.inco.oldEan = String(p.ean || "");
+        pd.inco.unifiedAt = teraz;
+        paczka[p.id] = { productId: String(x.newSymbol), ean: x.newEan, productData: pd, updatedAt: teraz };
+        if (x.newSymbol > max) max = x.newSymbol;
+      });
+      zmienWiele_("PRODUKTY", paczka);
+      PropertiesService.getScriptProperties().setProperty("OSTATNI_SYMBOL", String(max));
+      CacheService.getScriptCache().remove("zajeteMagazyn");
+      loguj_(u, "ujednolicono kody INCO", "PRODUKTY", "", Object.keys(paczka).length + " produktów");
+      return { changed: Object.keys(paczka).length, items: lista };
+    });
+  },
+
+  /** Mapa stary → nowy dla wszystkich ujednoliconych produktów (do zmiany kodów w Subiekcie INCO). */
+  "inco.map": function () {
+    return czytaj_("PRODUKTY").filter(function (p) { return p.productData && p.productData.inco && p.productData.inco.unifiedAt; })
+      .map(function (p) {
+        var i = p.productData.inco;
+        return { id: p.id, name: p.name, oldSymbol: i.symbol, oldEan: i.ean || "", newSymbol: String(p.productId), newEan: String(p.ean || ""), at: i.unifiedAt };
+      });
   },
 
   // ─── Ustawienia ───
@@ -2334,6 +2457,76 @@ function bladEan_(kod, p) {
   var nr = numerZEan_(t);
   if (nr && (!p || String(nr) !== String(p.productId)) && zajeteSymbole_().zajete[nr]) return "EAN wewnętrzny " + t + " należy do zajętego Symbolu " + nr;
   return "";
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Subiekt INCO: odczyt ST_INCO i ujednolicenie kodów
+// ═══════════════════════════════════════════════════════════════════════════
+/** Stary Symbol z Subiekta INCO (przed ujednoliceniem) – po nim szukamy stanów w ST_INCO. */
+function symbolInco_(p) {
+  return (p && p.productData && p.productData.inco && p.productData.inco.symbol) ? String(p.productData.inco.symbol) : "";
+}
+
+/** Wiersze karty ST_INCO (nagłówek „Symbol” w jednym z pierwszych wierszy). */
+function wierszeStInco_() {
+  var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+  if (!id) throw new Error("Brak arkusza Magazyn (MAGAZYN_ARKUSZ_ID)");
+  var sh = SpreadsheetApp.openById(id).getSheetByName("ST_INCO");
+  if (!sh) throw new Error("Brak karty ST_INCO w arkuszu Magazyn");
+  var w = sh.getDataRange().getDisplayValues();
+  var r = 0;
+  while (r < Math.min(w.length, 15) && String(w[r][0]).trim() !== "Symbol") r++;
+  if (r >= w.length || String(w[r][0]).trim() !== "Symbol") throw new Error("ST_INCO: nie znalazłem nagłówka Symbol");
+  var nag = w[r].map(function (x) { return String(x).trim(); });
+  var k = function (n) { return nag.indexOf(n); };
+  var K = { type: k("Rodzaj"), group: k("Grupa"), name: k("Nazwa"), unit: k("J.m."), net: k("Detaliczna_netto"), gross: k("Detaliczna_brutto"),
+    desc: k("Opis"), ean: k("Kod_kreskowy"), loc: k("Lokalizacja"), status: k("Status_Subiekt"), stock: k("Stan_Lacznie"), res: k("Rezerwacja_Lacznie") };
+  var v = function (x, i) { return i >= 0 ? String(x[i] == null ? "" : x[i]).trim() : ""; };
+  var liczba = function (t) { return String(t).replace(/\s/g, "").replace(",", "."); };
+  return w.slice(r + 1).filter(function (x) { return String(x[0]).trim(); }).map(function (x) {
+    return { symbol: String(x[0]).trim(), type: v(x, K.type), group: v(x, K.group), name: v(x, K.name), unit: v(x, K.unit),
+      priceNet: liczba(v(x, K.net)), price: liczba(v(x, K.gross)), description: v(x, K.desc), ean: v(x, K.ean),
+      location: v(x, K.loc), status: v(x, K.status), stock: liczba(v(x, K.stock)), reserved: liczba(v(x, K.res)) };
+  });
+}
+
+/**
+ * Propozycja kodów wg obecnego schematu dla produktów z INCO, których Symbol nie jest liczbą 1–10999:
+ * – Symbol z końcówką _nnnn i EAN wewnętrzny z tym samym numerem (np. AGUA-FLO_1272) → Symbol nnnn, EAN bez zmian;
+ * – poprawny EAN wewnętrzny 1234567… → Symbol = numer z EAN, EAN bez zmian;
+ * – pozostałe (N123, brak lub zły EAN) → następny wolny Symbol jak w generatorze + EAN 1234567+(89000+nr)+kontrolna.
+ * ids – tylko te produkty (domyślnie wszystkie do ujednolicenia).
+ */
+function propozycjaKodow_(ids) {
+  var wybrane = ids && ids.length ? ids.reduce(function (o, i) { o[i] = true; return o; }, {}) : null;
+  var wszystkie = czytaj_("PRODUKTY");
+  var z = zajeteSymbole_();
+  var wlasne = {}; // numer → produkt, który już go ma jako Symbol
+  wszystkie.forEach(function (p) { if (/^\d{1,5}$/.test(String(p.productId))) wlasne[+p.productId] = p; });
+  var doZmiany = wszystkie.filter(function (p) {
+    if (wybrane && !wybrane[p.id]) return false;
+    if (!wybrane && !(p.source === "inco" || (p.productData && p.productData.inco))) return false;
+    return !/^\d{1,5}$/.test(String(p.productId)) || +p.productId < 1 || +p.productId > SYMBOL_MAX;
+  });
+  return doZmiany.map(function (p) {
+    var o = { id: p.id, name: p.name, oldSymbol: String(p.productId), oldEan: String(p.ean || (p.productData && p.productData.inco && p.productData.inco.ean) || "") };
+    var nrE = numerZEan_(p.ean);
+    var m = String(p.productId).match(/_(\d{1,5})$/);
+    var nrS = m ? parseInt(m[1], 10) : null;
+    // Numer z EAN wewnętrznego (jest na etykiecie), a bez EAN – z końcówki Symbolu (_1272)
+    var nr = nrE || (nrS && nrS <= SYMBOL_MAX ? nrS : null);
+    if (nr && (!wlasne[nr] || wlasne[nr].id === p.id)) {
+      o.newSymbol = nr; o.newEan = nrE ? p.ean : eanZNumeru_(nr); o.rule = nrE ? "numer z EAN" : "numer z Symbolu";
+      if (nrE && nrS && nrS !== nrE) o.note = "końcówka Symbolu " + nrS + " ≠ numer w EAN " + nrE + " – biorę z EAN";
+    } else {
+      if (nr && wlasne[nr]) o.note = "Symbol " + nr + " ma już produkt „" + (wlasne[nr].name || wlasne[nr].id) + "” (może to ten sam towar w OFI) – nadaję nowy";
+      nr = nastepnyWolny_(z);
+      o.newSymbol = nr; o.newEan = eanZNumeru_(nr); o.rule = "nowy numer";
+    }
+    z.zajete[nr] = true;
+    wlasne[nr] = p;
+    return o;
+  });
 }
 
 function nastepnyWolny_(z) {

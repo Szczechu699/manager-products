@@ -51,7 +51,7 @@ export default function Codes() {
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
-      <PageHeader title="Kody GS1 i Symbole" right={<Link to="/import" className="text-sm underline text-stone-200">Import z WooCommerce</Link>} />
+      <PageHeader title="Kody GS1 i Symbole" right={<span className="flex gap-3"><Link to="/import" className="text-sm underline text-stone-200">Import z WooCommerce</Link><Link to="/import-inco" className="text-sm underline text-stone-200">Import z Subiekta INCO</Link></span>} />
       <main className="max-w-4xl lg:max-w-none mx-auto p-4 space-y-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
