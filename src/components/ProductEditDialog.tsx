@@ -141,7 +141,7 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
     const vs = pd.type === "variable" ? variants.filter((v) => Object.values(v.values || {}).some((x) => String(x).trim())) : [];
     const vTotal = vs.reduce((a, v) => a + (Number(v.qty) || 0), 0);
     // Ręczna zmiana Symbolu (sprawdzana w skrypcie); EAN wewnętrzny przelicza się sam, jeśli nie wpisano innego
-    const symChanged = symbol.trim() && symbol.trim() !== String(product.productId);
+    const symChanged = pd.type !== "variable" && symbol.trim() && symbol.trim() !== String(product.productId);
     if (symChanged) {
       try { await api("products.changeSymbol", { id: product.id, symbol: symbol.trim() }); }
       catch (e) { setAiMsg({ ok: false, text: (e as Error).message }); return; }

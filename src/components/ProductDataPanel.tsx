@@ -123,7 +123,7 @@ export default function ProductDataPanel({
 
           {cur === "magazyn" && (
             <>
-              {codes ? <CodesFields codes={codes} rowId={rowId} row={row} lbl={lbl} noEan={isVar} /> : (
+              {isVar ? null : codes ? <CodesFields codes={codes} rowId={rowId} row={row} lbl={lbl} /> : (
                 <>
                   <div className={row}>
                     <Label className={lbl}>SKU (Symbol)</Label>
@@ -135,7 +135,7 @@ export default function ProductDataPanel({
                   </div>}
                 </>
               )}
-              {isVar && <p className="text-[11px] lg:text-xs text-sky-900 bg-sky-50 rounded-md px-2 py-1.5">Produkt z wariantami: Symbol zostaje tylko jako SKU rodzica w WordPressie (łączy warianty), bez EAN. Każdy wariant dostaje własne SKU i EAN przy zapisie – widać je w zakładce Warianty.</p>}
+              {isVar && <p className="text-[11px] lg:text-xs text-sky-900 bg-sky-50 rounded-md px-2 py-1.5">Produkt z wariantami nie ma SKU ani EAN (jak w WordPressie). Każdy wariant dostaje własne SKU i EAN przy zapisie – widać je w zakładce Warianty.</p>}
               {type !== "grouped" && (
                 <>
                   <div className={row}>

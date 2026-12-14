@@ -63,7 +63,7 @@ export default function ImportWoo() {
       variableParents: vb.parents.length,
       variants: [...vb.out.values()].reduce((a, v) => a + v.length, 0),
       orphans: vb.orphans,
-      noSku: units.filter((r) => !r[K.sku]),
+      noSku: units.filter((r) => !r[K.sku] && r[K.type] !== "variable"),
       nonNumeric: units.filter((r) => r[K.sku] && !num(r[K.sku])),
       dupSku: [...bySku].filter(([, n]) => n > 1).map(([s]) => s),
       badEan: units.filter((r) => r[K.gtin] && !isValidEan(r[K.gtin])),
@@ -77,7 +77,8 @@ export default function ImportWoo() {
 
   const run = () => {
     const vb = variantsByParent(rows);
-    const payload = rows.filter((r) => !isVariation(r) && r[K.sku]).map((r) => {
+    // Rodzic z wariantami bez SKU (jak stare produkty w WP) też wchodzi – w aplikacji dostaje znacznik R<id>, bez SKU i EAN
+    const payload = rows.filter((r) => !isVariation(r) && (r[K.sku] || r[K.type] === "variable")).map((r) => {
       const vs = (vb.out.get(r) || []).map((v) => ({
         values: Object.fromEntries(Object.entries(attrsOf(v)).map(([k, x]) => [k, String(x).split(",")[0].trim()])),
         qty: Math.max(0, parseInt(v[K.stock], 10) || 0), price: String(v[K.price] || "").replace(",", "."), photo: "", wooId: v[K.id],

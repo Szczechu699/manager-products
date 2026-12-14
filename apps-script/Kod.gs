@@ -354,15 +354,18 @@ var AKCJE = {
     var m = d.manualData || {};
     var p = zablokuj_(function () {
       // Symbol i EAN: automatycznie albo ręcznie wpisane w „Dane produktu → Magazyn” (sprawdzane, czy wolne)
+      // zgł. 30 (decyzja 14.12): rodzic z wariantami nie dostaje Symbolu z puli ani EAN – jak stare produkty w WP
+      var jestRodzicem = !!(m.productData && m.productData.type === "variable" && oczyscWarianty_(m.variants).length);
       var nr;
-      if (String(m.productId || "").trim()) {
+      if (jestRodzicem) nr = null;
+      else if (String(m.productId || "").trim()) {
         CacheService.getScriptCache().remove("zajeteMagazyn");
         var bS = bladSymbolu_(m.productId, null);
         if (bS) throw new Error(bS);
         nr = parseInt(m.productId, 10);
       } else nr = nadajSymbol_();
-      var ean = eanZNumeru_(nr);
-      if (String(m.ean || "").trim()) {
+      var ean = nr ? eanZNumeru_(nr) : "";
+      if (!jestRodzicem && String(m.ean || "").trim()) {
         var bE = bladEan_(m.ean, null);
         if (bE) throw new Error(bE);
         ean = String(m.ean).trim();
@@ -384,7 +387,8 @@ var AKCJE = {
       var war = nadajWariantom_(oczyscWarianty_(m.variants), []);
       if (war.length) { rekord.variants = war; rekord.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1; upewnijKolumne_("PRODUKTY", "variants"); }
       if (m.productData) { rekord.productData = oczyscDaneProduktu_(m.productData); upewnijKolumne_("PRODUKTY", "productData"); }
-      if (rodzicZWariantami_(rekord)) rekord.ean = ""; // zgł. 30: rodzic tylko z Symbolem (SKU w WP), kody mają warianty
+      if (rodzicZWariantami_(rekord)) { rekord.ean = ""; rekord.productId = znacznikRodzica_(rekord.id); } // zgł. 30: bez SKU i EAN
+      else if (!rekord.productId || rekord.productId === "null") { rekord.productId = String(nadajSymbol_()); rekord.ean = eanZNumeru_(parseInt(rekord.productId, 10)); }
       synchronizujPola_(rekord, rekord);
       if (rekord.productDimensions) upewnijKolumne_("PRODUKTY", "productDimensions");
       dopisz_("PRODUKTY", rekord);
@@ -614,9 +618,15 @@ var AKCJE = {
       if (zm.productData.type !== "variable" && !Array.isArray(d.variants)) zm.variants = [];
     }
     var nowy = Object.assign({}, p, zm);
-    // zgł. 30: rodzic z wariantami nie ma EAN (Symbol zostaje jako SKU rodzica w WP); po powrocie do prostego EAN wraca z Symbolu
-    if (rodzicZWariantami_(nowy)) { if (p.ean || zm.ean) zm.ean = ""; }
-    else if (rodzicZWariantami_(p) && !nowy.ean && /^\d+$/.test(String(p.productId))) zm.ean = eanZNumeru_(parseInt(p.productId, 10));
+    // zgł. 30 (decyzja 14.12): rodzic z wariantami nie ma SKU (Symbolu) ani EAN – tylko znacznik R<id> w aplikacji.
+    // Symbol rodzica wraca do puli. Po powrocie do produktu prostego dostaje nowy Symbol i EAN.
+    if (rodzicZWariantami_(nowy)) {
+      if (p.ean || zm.ean) zm.ean = "";
+      if (String(p.productId) !== znacznikRodzica_(p.id)) zm.productId = znacznikRodzica_(p.id);
+    } else if (czyZnacznikRodzica_(p.productId)) {
+      zablokuj_(function () { zm.productId = String(nadajSymbol_()); });
+      zm.ean = eanZNumeru_(parseInt(zm.productId, 10));
+    }
     nowy = Object.assign({}, p, zm);
     zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
     var braki = brakujacePola_(nowy);
@@ -630,7 +640,7 @@ var AKCJE = {
     if (zm.variants && zm.variants.length) {
       try { nazwijZdjeciaWariantow_(Object.assign({}, p, zm)); } catch (e) { loguj_(u, "BLAD nazwy zdjęć wariantów", "PRODUKTY", p.id, String(e.message || e)); }
     }
-    if (p.driveFolderId && (nowy.category !== p.category || nowy.name !== p.name)) {
+    if (p.driveFolderId && (nowy.category !== p.category || nowy.name !== p.name || String(nowy.productId) !== String(p.productId))) {
       try { folderDlaProduktu_(Object.assign({}, p, zm)); } catch (e) { loguj_(u, "BLAD folder", "PRODUKTY", p.id, String(e.message || e)); }
     }
     loguj_(u, "zmieniono produkt", "PRODUKTY", p.id, Object.keys(zm).join(", "));
@@ -711,6 +721,7 @@ var AKCJE = {
     return zablokuj_(function () {
       var p = znajdz_("PRODUKTY", d.id);
       if (!p) throw new Error("Produkt nie istnieje");
+      if (rodzicZWariantami_(p)) throw new Error("Produkt z wariantami nie ma Symbolu – Symbole mają warianty");
       var nr = parseInt(d.symbol, 10);
       if (String(nr) === String(p.productId)) return p;
       CacheService.getScriptCache().remove("zajeteMagazyn");
@@ -1142,13 +1153,19 @@ var AKCJE = {
     wymagajAdmina_(u);
     var rows = d.rows || [];
     return zablokuj_(function () {
-      var po = {};
-      czytaj_("PRODUKTY").forEach(function (p) { if (p.productId) po[String(p.productId)] = p; });
+      var po = {}, poWoo = {};
+      czytaj_("PRODUKTY").forEach(function (p) {
+        if (p.productId) po[String(p.productId)] = p;
+        if (p.wooId) poWoo[String(p.wooId)] = p;
+      });
       var nowe = [], zmiany = 0, pominiete = 0, nastId = nastepneId_("PRODUKTY"), paczka = {};
       var teraz = new Date().toISOString();
       rows.forEach(function (r) {
         var sku = String(r.sku || "").trim();
-        if (!sku) { pominiete++; return; }
+        // Rodzic z wariantami bez SKU (zgł. 30) – dopasowanie po ID w WooCommerce, w aplikacji znacznik R<id>
+        var rodzicBezSku = !sku && r.type === "variable" && r.wooId;
+        if (!sku && !rodzicBezSku) { pominiete++; return; }
+        if (rodzicBezSku) sku = poWoo[String(r.wooId)] ? String(poWoo[String(r.wooId)].productId) : znacznikRodzica_(nastId);
         var ean = /^1234567\d{6}$/.test(r.gtin || "") ? r.gtin : "";
         var gtin = r.gtin && !ean ? r.gtin : "";
         var ist = po[sku];
@@ -2717,6 +2734,10 @@ var FOLDER_KATALOG = "Katalog produktów";
 var FOLDER_BEZ_KATEGORII = "_Bez kategorii";
 
 function bezpiecznaNazwa_(t) { return String(t || "").replace(/[\/\\]/g, "-").replace(/\s+/g, " ").trim().slice(0, 120); }
+
+/** Znacznik rodzica z wariantami zamiast Symbolu: „R” + id wiersza. Nie jest SKU, nie idzie do WP ani Subiektu. */
+function znacznikRodzica_(id) { return "R" + Number(id); }
+function czyZnacznikRodzica_(s) { return /^R\d+$/.test(String(s || "")); }
 
 /** Produkt nadrzędny z wariantami (typ variable i co najmniej jeden wariant). */
 function rodzicZWariantami_(p) {

@@ -5,7 +5,7 @@ import { countryCode, productType } from "@/lib/productData";
 
 const HEADERS = [
   // „Type” i GTIN po angielsku: polskie nagłówki tych dwóch kolumn importer nie zawsze rozpoznaje
-  "Type", "SKU", "GTIN, UPC, EAN, or ISBN", "Nazwa", "Opublikowano", "Wyróżniony produkt?",
+  "ID", "Type", "SKU", "GTIN, UPC, EAN, or ISBN", "Nazwa", "Opublikowano", "Wyróżniony produkt?",
   "Widoczność w katalogu", "Krótki opis", "Opis", "Status podatku", "W magazynie?", "Stan magazynowy",
   "Sprzedawany pojedynczo?", "Waga (kg)", "Długość (cm)", "Szerokość (cm)", "Wysokość (cm)",
   "Włącz opinie klientów?", "Cena", "Kategorie", "Znaczniki", "Obrazki", "Kraj pochodzenia", "Nadrzędny",
@@ -103,6 +103,11 @@ function exportAttrs(p: any, skip: Set<string>): { pairs: [string, string][]; va
   return { pairs: [...vPairs, ...rest], variantNames };
 }
 
+/** Znacznik rodzica z wariantami w aplikacji („R” + id) – to nie jest SKU. */
+export const isParentMarker = (s: unknown) => /^R\d+$/.test(String(s || ""));
+/** ID rodzica do CSV: prawdziwe ID z WooCommerce albo stały numer zastępczy (970000000 + id w aplikacji). */
+const parentWooId = (p: any) => (/^\d+$/.test(String(p.wooId || "")) ? Number(p.wooId) : 970000000 + Number(p.id));
+
 const variantLabel = (v: Variant, names: string[]) => names.map((n) => v.values[n]).filter(Boolean).join(", ");
 
 /** skip = nazwy atrybutów wewnętrznych (internalNames z dictionaries.ts), które nie idą do sklepu. */
@@ -135,10 +140,12 @@ export const UPDATE_GROUPS: { key: string; label: string; match: (h: string) => 
  */
 export function buildWooUpdateCsv(products: any[], skip: Set<string>, groups: Set<string>) {
   const { head, rows } = wooTable(products, skip);
-  const sku = head.indexOf("SKU");
-  const keep = head.map((h, i) => i === sku || UPDATE_GROUPS.some((g) => groups.has(g.key) && g.match(h)) ? i : -1).filter((i) => i >= 0);
+  const sku = head.indexOf("SKU"), idc = head.indexOf("ID");
+  // Rodzic bez SKU (zgł. 30) aktualizuje się po ID z WooCommerce – tylko gdy je znamy (import z WP), nie numer zastępczy
+  const realId = (r: string[]) => /^\d+$/.test(r[idc] || "") && Number(r[idc]) < 970000000;
+  const keep = head.map((h, i) => i === sku || i === idc || UPDATE_GROUPS.some((g) => groups.has(g.key) && g.match(h)) ? i : -1).filter((i) => i >= 0);
   // Warianty z własnym SKU też się aktualizują (importer dopasuje je po SKU); bez SKU – pomijane
-  const out = rows.filter((r) => String(r[sku] || "").trim()).map((r) => keep.map((i) => r[i]));
+  const out = rows.filter((r) => String(r[sku] || "").trim() || realId(r)).map((r) => keep.map((i) => (i === idc && !realId(r) ? "" : r[i])));
   return { csv: toCsv(keep.map((i) => head[i]), out), count: out.length, skipped: products.length - out.length };
 }
 
@@ -170,10 +177,16 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
     const dims = String(p.dimensions || "").match(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/);
     const qty = isVariable ? variants.reduce((a, v) => a + (Number(v.qty) || 0), 0) : Number(p.quantity) || 1;
     const soldInd = pd.soldIndividually !== undefined ? (pd.soldIndividually ? "1" : "0") : qty === 1 && !isVariable ? "1" : "0";
+    // Rodzic z wariantami (zgł. 30, decyzja 14.12): bez SKU i EAN, jak stare produkty w WP. Warianty łączą się z nim przez
+    // „Nadrzędny” = id:<ID>, a ID rodzica to jego ID w WooCommerce (po imporcie z WP) albo stały numer zastępczy –
+    // importer WooCommerce tworzy z niego nowy produkt i pamięta numer (_original_id), więc ponowny import nie dubluje.
+    const noSku = isVariable && isParentMarker(p.productId);
+    const parentRef = noSku ? `id:${parentWooId(p)}` : String(p.productId);
     rows.push([
-      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId,
-      p.productData?.type === "variable" && (p.variants || []).length ? "" : p.gtin || p.ean || "", // rodzic z wariantami bez kodu (zgł. 30); GS1, a gdy go nie ma – EAN wewnętrzny (Sellassist/OmniSync mogą po nim łączyć; do Google nie wysyłać jako GTIN – ustawienie feedu)
-      p.name || p.productId, "-1", "0", "visible", // -1 = szkic
+      noSku ? String(parentWooId(p)) : "",
+      type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", noSku ? "" : p.productId,
+      isVariable ? "" : p.gtin || p.ean || "", // rodzic z wariantami bez kodu (zgł. 30); GS1, a gdy go nie ma – EAN wewnętrzny (Sellassist/OmniSync mogą po nim łączyć; do Google nie wysyłać jako GTIN – ustawienie feedu)
+      p.name || "", "-1", "0", "visible", // -1 = szkic
       p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", type === "grouped" || !manage ? "" : String(qty),
       soldInd, p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
       type === "grouped" ? "" : p.suggestedPrice || "", categoryCell(p.category), p.tags || "", productImages(p).join(", "),
@@ -181,7 +194,7 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
       "", ...extra(type === "grouped" ? "" : pd.salePrice || "", pd.saleFrom || "", pd.saleTo || ""), ...attrCells,
     ]);
     // Warianty: od 14.12 własny Symbol (SKU) i EAN wewnętrzny – osobne towary w Subiekcie, OmniSync łączy je po SKU.
-    // Powiązanie z rodzicem przez „Nadrzędny” = Symbol rodzica.
+    // Powiązanie z rodzicem przez „Nadrzędny” = id:<ID rodzica> (rodzic bez SKU) albo SKU starego rodzica.
     // Każdy wariant ma własny stan – sklep sam go zmniejsza po zamówieniu i ukrywa wyczerpany wariant.
     // Rodzic dostaje sumę sztuk – tę liczbę aktualizuje OmniSync z Subiekta (kontrola całości koloru).
     variants.forEach((v) => {
@@ -192,11 +205,11 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
         cells.push(n ? n : "", n ? v.values[n] || "" : "", "", n ? "1" : "", "");
       }
       rows.push([
-        "variation", v.sku || "", v.gtin || v.ean || "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
+        "", "variation", v.sku || "", v.gtin || v.ean || "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
         "", v.productDimensions ? `Wymiary: ${v.productDimensions}` : "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
         "", String(v.weight || ""), vd?.[1] || "", vd?.[2] || "", vd?.[3] || "", "",
         String(v.price || p.suggestedPrice || ""), "", "", v.photo ? shopUrl(p, v.photo, Object.values(v.values || {}).join("-")) : "", "",
-        p.productId, String(v.salePrice || ""), "", "", "", "", "", "", "", "", "", "", ...cells,
+        parentRef, String(v.salePrice || ""), "", "", "", "", "", "", "", "", "", "", ...cells,
       ]);
     });
   });
