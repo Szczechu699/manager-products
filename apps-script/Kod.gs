@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.19.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.20.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -126,7 +126,12 @@ var DOMYSLNE_KATEGORIE = ["Biżuteria", "Biżuteria > Bransoletki", "Biżuteria 
 
 // Kolejka druku generatora etykiet OFI (karta w arkuszu magazynu, format KOD_GEN_API v2)
 var DRUK_KARTA = "DRUK_KOLEJKA";
-var DRUK_KOLUMNY = ["ID", "Data", "Kto", "Symbol", "Nazwa", "Kod", "Ilosc", "Zrodlo", "Status", "Wydrukowano"];
+var DRUK_KOLUMNY = ["ID", "Data", "Kto", "Symbol", "Nazwa", "Kod", "Ilosc", "Zrodlo", "Status", "Wydrukowano", "Etykieta"];
+// Szablony etykiet znane generatorowi OFI (prompt: etykiety/prompt-generator-etykiet.md). „produkt” = dotychczasowa EAN-13 32×20.
+var ETYKIETY_SZABLONY = ["produkt", "mini-poziom", "mini-pion-5", "srednia-49x30", "mini-pion-pola"]; // rolki: 32×20, 49×30 (99×149 – kartony, bez szablonu)
+var ETYKIETY_TYPY = ["sku", "kod", "cena", "lokalizacja", "nazwa", "wariant", "tekst", "pusty"];
+// Widok „5 pól” (mini-pion-pola): w każdym polu SKU + jedna rzecz; Ilosc = liczba pól
+var ETYKIETY_RZECZY = ["cena", "lokalizacja", "nazwa", "wariant", "tekst", "kod", "brak"];
 
 // ─── Kody (wzór zgodny z _GENERATOR_ETYKIET_OFI.html) ───────────────────────
 var EAN_PREFIKS = "1234567";
@@ -171,7 +176,7 @@ var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1 };
 var AKCJE_TYLKO_ODCZYT = {
   ping: 1, "shipments.list": 1, "shipments.get": 1, "products.list": 1, "products.get": 1, "products.syncPhotos": 1,
   "products.stats": 1, "settings.get": 1, "fill.get": 1, "fill.list": 1, "dict.get": 1, "reports.list": 1, "codes.state": 1, "codes.check": 1,
-  "symbols.free": 1, "woo.stockState": 1, "inco.read": 1, "inco.unifyPreview": 1, "inco.map": 1, "integrations.state": 1, "photos.source": 1, "photos.names": 1,
+  "symbols.free": 1, "labels.pending": 1, "woo.stockState": 1, "inco.read": 1, "inco.unifyPreview": 1, "inco.map": 1, "integrations.state": 1, "photos.source": 1, "photos.names": 1,
 };
 
 function json_(o) {
@@ -1092,15 +1097,35 @@ var AKCJE = {
   },
 
   // ─── Druk etykiet: zlecenie do kolejki generatora OFI ───
+  /**
+   * d: {id, qty, useGtin, variant: ""|sku wariantu|"*" (wszystkie warianty), label: {szablon, kod, rzedy:[{typ, t}]}}
+   * Etykieta trafia do kolumny „Etykieta” (JSON) – wartości (cena, lokalizacja, nazwa, wariant) liczy aplikacja,
+   * generator tylko je rysuje. Pusta kolumna = dotychczasowa etykieta EAN-13.
+   */
   "products.printLabel": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
     var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
     if (!id) throw new Error("Brak MAGAZYN_ARKUSZ_ID we Właściwościach skryptu");
-    var kod = d.useGtin && p.gtin ? p.gtin : p.ean;
-    if (!kod) throw new Error("Produkt nie ma kodu");
-    var ilosc = Math.max(1, Math.min(99, parseInt(d.qty, 10) || parseInt(p.quantity, 10) || 1));
-    var zlecenie = zablokuj_(function () {
+    var war = wariantyDoDruku_(p);
+    var cele = [];
+    if (d.variant === "*") {
+      war.forEach(function (v) { if (v.sku) cele.push({ v: v, q: Math.max(1, parseInt(v.qty, 10) || 1) }); });
+      if (!cele.length) throw new Error("Warianty nie mają jeszcze SKU – zapisz produkt, żeby je nadać");
+    } else if (d.variant) {
+      var v = war.filter(function (x) { return String(x.sku) === String(d.variant); })[0];
+      if (!v) throw new Error("Nie ma wariantu o SKU " + d.variant);
+      cele.push({ v: v, q: 0 });
+    } else cele.push({ v: null, q: 0 });
+    var iloscDomyslna = Math.max(1, Math.min(99, parseInt(d.qty, 10) || parseInt(p.quantity, 10) || 1));
+    var wiersze = cele.map(function (c) {
+      var v = c.v, kod = v ? (d.useGtin && v.gtin ? v.gtin : v.ean) : (d.useGtin && p.gtin ? p.gtin : p.ean);
+      if (!kod) throw new Error((v ? "Wariant " + v.sku : "Produkt") + " nie ma kodu");
+      var opisW = v ? Object.keys(v.values || {}).map(function (k) { return v.values[k]; }).join(" / ") : "";
+      return { sym: v ? v.sku : p.productId, nazwa: czystyTekstEtykiety_((p.name || "") + (opisW ? " – " + opisW : "")), kod: kod,
+        q: c.q && d.variant === "*" ? Math.min(99, c.q) : iloscDomyslna, et: etykietaJson_(d.label, p, v, opisW) };
+    });
+    var ids = zablokuj_(function () {
       var ss = SpreadsheetApp.openById(id);
       var sh = ss.getSheetByName(DRUK_KARTA);
       if (!sh) {
@@ -1109,21 +1134,34 @@ var AKCJE = {
         sh.setFrozenRows(1);
       }
       var nag = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (v) { return String(v).trim(); });
-      var zid = "MP-" + p.productId + "-" + Utilities.formatDate(new Date(), "Europe/Warsaw", "yyMMddHHmmss");
-      var w = { ID: zid, Data: new Date(), Kto: u.nazwa, Symbol: p.productId, Nazwa: p.name || "", Kod: "'" + kod,
-        Ilosc: ilosc, Zrodlo: "Manager Products", Status: "Oczekuje", Wydrukowano: "" };
-      sh.appendRow(nag.map(function (k) { return w[k] !== undefined ? w[k] : ""; }));
-      return zid;
+      if (nag.indexOf("Etykieta") < 0) { sh.getRange(1, nag.length + 1).setValue("Etykieta").setFontWeight("bold"); nag.push("Etykieta"); }
+      var dzien = Utilities.formatDate(new Date(), "Europe/Warsaw", "yyyyMMdd");
+      var ist = {}, kId = nag.indexOf("ID");
+      if (sh.getLastRow() > 1 && kId >= 0) sh.getRange(2, kId + 1, sh.getLastRow() - 1, 1).getValues().forEach(function (x) { ist[String(x[0])] = 1; });
+      var nr = 0;
+      return wiersze.map(function (r) {
+        var zid;
+        do { nr++; zid = "MP-" + dzien + "-" + ("000" + nr).slice(-4); } while (ist[zid]);
+        ist[zid] = 1;
+        var w = { ID: zid, Data: new Date(), Kto: u.nazwa, Symbol: r.sym, Nazwa: r.nazwa, Kod: "'" + r.kod,
+          Ilosc: r.q, Zrodlo: "Manager Products", Status: "Oczekuje", Wydrukowano: "", Etykieta: r.et };
+        sh.appendRow(nag.map(function (k) { return w[k] !== undefined ? w[k] : ""; }));
+        return zid;
+      });
     });
     zmien_("PRODUKTY", p.id, { printedAt: new Date().toISOString() });
-    loguj_(u, "zlecono druk etykiety", "PRODUKTY", p.id, kod + " × " + ilosc);
-    return { id: zlecenie, code: kod, qty: ilosc };
+    var suma = wiersze.reduce(function (a, r) { return a + r.q; }, 0);
+    loguj_(u, "zlecono druk etykiety", "PRODUKTY", p.id, wiersze.map(function (r) { return r.sym + "×" + r.q; }).join(", ") +
+      (d.label && d.label.szablon ? " · " + d.label.szablon : ""));
+    return { id: ids[0], ids: ids, code: wiersze[0].kod, qty: suma, count: wiersze.length };
   },
 
   /** Anuluje oczekujące zlecenia druku produktu (status „Anulowane” w DRUK_KOLEJKA) – generator ich nie pokaże. */
   "products.cancelPrint": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
+    var skuWar = {};
+    wariantyDoDruku_(p).forEach(function (v) { if (v.sku) skuWar[String(v.sku)] = true; });
     var ile = zablokuj_(function () {
       var sh = SpreadsheetApp.openById(wlasciwosc_("MAGAZYN_ARKUSZ_ID")).getSheetByName(DRUK_KARTA);
       if (!sh || sh.getLastRow() < 2) return 0;
@@ -1133,7 +1171,7 @@ var AKCJE = {
       var n = 0;
       for (var i = 1; i < w.length; i++) {
         var nasz = String(w[i][kId]).indexOf("MP-") === 0 &&
-          (String(w[i][kSym]).trim() === String(p.productId) || String(w[i][kKod]).replace(/^'/, "").trim() === String(p.ean) || (d.code && String(w[i][kKod]).replace(/^'/, "").trim() === String(d.code)));
+          (String(w[i][kSym]).trim() === String(p.productId) || skuWar[String(w[i][kSym]).trim()] || String(w[i][kKod]).replace(/^'/, "").trim() === String(p.ean) || (d.code && String(w[i][kKod]).replace(/^'/, "").trim() === String(d.code)));
         if (nasz && String(w[i][kSt]).trim() === "Oczekuje") { sh.getRange(i + 1, kSt + 1).setValue("Anulowane"); n++; }
       }
       return n;
@@ -1141,6 +1179,30 @@ var AKCJE = {
     CacheService.getScriptCache().remove("zajeteMagazyn");
     loguj_(u, "anulowano druk", "PRODUKTY", p.id, ile + " zleceń");
     return { cancelled: ile };
+  },
+
+  /** Oczekujące zlecenia etykiet produktu i jego wariantów (lista w oknie „Do kolejki etykiet”). */
+  "labels.pending": function (d) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    if (!wlasciwosc_("MAGAZYN_ARKUSZ_ID")) return { items: [] };
+    return { items: zleceniaProduktu_(p).wiersze.map(function (r) { delete r.row; return r; }) };
+  },
+
+  /** Usuwa (status „Anulowane”) jedno niewydrukowane zlecenie z MP; generator go nie pokaże. */
+  "labels.cancel": function (d, u) {
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p) throw new Error("Produkt nie istnieje");
+    var ok = zablokuj_(function () {
+      var z = zleceniaProduktu_(p), r = z.wiersze.filter(function (x) { return x.id === String(d.orderId); })[0];
+      if (!r) return false;
+      z.sh.getRange(r.row, z.nag.indexOf("Status") + 1).setValue("Anulowane");
+      return true;
+    });
+    if (!ok) throw new Error("Tego zlecenia nie ma już w kolejce (wydrukowane albo usunięte)");
+    CacheService.getScriptCache().remove("zajeteMagazyn");
+    loguj_(u, "usunięto zlecenie etykiety", "PRODUKTY", p.id, d.orderId);
+    return { ok: true };
   },
 
   // ─── Import i dopasowanie produktów z WooCommerce ───
@@ -2421,6 +2483,70 @@ function doKomorki_(k, v) {
   // Kody i symbole jako tekst, żeby arkusz nie zjadał zer i nie robił 1,23E+12
   if (k === "gtin" || k === "ean" || k === "productId") return v === "" ? "" : "'" + v;
   return v;
+}
+
+/** Warianty produktu (kolumna variants jako tablica albo tekst JSON). */
+function wariantyDoDruku_(p) {
+  var w = p.variants;
+  if (typeof w === "string") { try { w = JSON.parse(w || "[]"); } catch (e) { w = []; } }
+  return Array.isArray(w) ? w : [];
+}
+
+/** JSON kolumny „Etykieta” dla generatora; pusty tekst = dotychczasowa etykieta EAN-13 (szablon „produkt”). */
+function etykietaJson_(l, p, v, opisW) {
+  if (!l || !l.szablon || l.szablon === "produkt") return "";
+  if (ETYKIETY_SZABLONY.indexOf(l.szablon) < 0) throw new Error("Nieznany szablon etykiety: " + l.szablon);
+  var cena = num_(v && v.salePrice ? v.salePrice : v && v.price ? v.price : p.suggestedPrice);
+  var lok = czystyTekstEtykiety_(p.packageNo || p.location || "");
+  var cenaT = cena ? String(cena).replace(".", ",") + " zł" : "";
+  if (l.szablon === "mini-pion-pola") {
+    var r0 = l.rzecz || {}, typ0 = ETYKIETY_RZECZY.indexOf(r0.typ) >= 0 ? r0.typ : "brak", rz = { typ: typ0 };
+    if (typ0 === "cena") rz.t = cenaT;
+    else if (typ0 === "lokalizacja") rz.t = lok;
+    else if (typ0 === "nazwa") rz.t = czystyTekstEtykiety_(p.name);
+    else if (typ0 === "wariant") rz.t = czystyTekstEtykiety_(opisW);
+    else if (typ0 === "tekst") rz.t = czystyTekstEtykiety_(r0.t).slice(0, 40);
+    var op = { szablon: l.szablon, rzecz: rz };
+    if (opisW) op.wariant = czystyTekstEtykiety_(opisW);
+    return JSON.stringify(op);
+  }
+  var rzedy = (Array.isArray(l.rzedy) ? l.rzedy : []).slice(0, 8).map(function (r) {
+    var typ = ETYKIETY_TYPY.indexOf(r && r.typ) >= 0 ? r.typ : "pusty", o = { typ: typ };
+    if (typ === "cena") o.t = cenaT;
+    else if (typ === "lokalizacja") o.t = lok;
+    else if (typ === "nazwa") o.t = czystyTekstEtykiety_(p.name);
+    else if (typ === "wariant") o.t = czystyTekstEtykiety_(opisW);
+    else if (typ === "tekst") o.t = czystyTekstEtykiety_(r && r.t).slice(0, 40);
+    return o;
+  });
+  var kod = ["code128", "datamatrix", "ean13", "brak"].indexOf(l.kod) >= 0 ? l.kod : "code128";
+  var o = { szablon: l.szablon, kod: kod, rzedy: rzedy };
+  if (opisW) o.wariant = czystyTekstEtykiety_(opisW);
+  return JSON.stringify(o);
+}
+
+/** Tekst na etykietę: bez „|”, cudzysłowów i znaków sterujących (prośba Dariusza 14.12). */
+function czystyTekstEtykiety_(t) {
+  return String(t || "").replace(/[|"\u201C\u201D\u201E\r\n\t]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Zlecenia „Oczekuje” z DRUK_KOLEJKA dla produktu i jego wariantów. */
+function zleceniaProduktu_(p) {
+  var sh = SpreadsheetApp.openById(wlasciwosc_("MAGAZYN_ARKUSZ_ID")).getSheetByName(DRUK_KARTA);
+  if (!sh || sh.getLastRow() < 2) return { sh: sh, w: [], nag: [], wiersze: [] };
+  var w = sh.getDataRange().getValues();
+  var nag = w[0].map(function (v) { return String(v).trim(); });
+  var k = function (n) { return nag.indexOf(n); };
+  var sym = {}; sym[String(p.productId)] = 1;
+  wariantyDoDruku_(p).forEach(function (v) { if (v.sku) sym[String(v.sku)] = 1; });
+  var wiersze = [];
+  for (var i = 1; i < w.length; i++) {
+    if (String(w[i][k("Status")]).trim() !== "Oczekuje" || !sym[String(w[i][k("Symbol")]).trim()]) continue;
+    wiersze.push({ row: i + 1, id: String(w[i][k("ID")]), symbol: String(w[i][k("Symbol")]), name: String(w[i][k("Nazwa")] || ""),
+      qty: parseInt(w[i][k("Ilosc")], 10) || 1, label: k("Etykieta") >= 0 ? String(w[i][k("Etykieta")] || "") : "",
+      who: String(w[i][k("Kto")] || ""), date: w[i][k("Data")] instanceof Date ? w[i][k("Data")].toISOString() : String(w[i][k("Data")] || "") });
+  }
+  return { sh: sh, nag: nag, wiersze: wiersze };
 }
 
 function znajdz_(nazwa, id) {
