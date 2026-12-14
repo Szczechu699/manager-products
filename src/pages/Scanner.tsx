@@ -45,7 +45,7 @@ export default function Scanner() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
         setCamera("on");
-        const det = new Det({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "qr_code"] });
+        const det = new Det({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "qr_code", "data_matrix"] });
         const loop = async () => {
           if (stop || !videoRef.current) return;
           try {

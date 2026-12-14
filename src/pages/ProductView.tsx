@@ -10,6 +10,7 @@ import { resizeImage } from "@/lib/image";
 import { productAttributes } from "@/lib/dictionaries";
 import ProductEditDialog from "@/components/ProductEditDialog";
 import SymbolPicker from "@/components/SymbolPicker";
+import LabelPrintPanel from "@/components/LabelPrintPanel";
 import { eanSvg } from "@/lib/ean";
 import { PHOTO_STYLES } from "@/lib/photoroom";
 
@@ -29,9 +30,6 @@ export default function ProductView() {
   const processMutation = trpc.products.processAI.useMutation();
   const setStatusMutation = trpc.products.setStatus.useMutation();
   const gtinMutation = trpc.codes.assignGtin.useMutation();
-  const printMutation = trpc.products.printLabel.useMutation();
-  const cancelPrint = trpc.products.cancelPrint.useMutation();
-  const [printQty, setPrintQty] = useState("");
   const [editing, setEditing] = useState(false);
   const { data: settings } = trpc.settings.get.useQuery();
   const addPhotos = trpc.products.addPhotos.useMutation();
@@ -242,29 +240,10 @@ export default function ProductView() {
                 </div>
               )}
             </div>
-            <div className="flex items-end gap-2">
-              <div>
-                <span className="text-stone-500 text-xs">Sztuk</span>
-                <input className="block w-14 h-8 border border-stone-200 rounded px-2" inputMode="numeric"
-                  value={printQty} placeholder={String(product.quantity || 1)} onChange={(e) => setPrintQty(e.target.value.replace(/\D/g, ""))} />
-              </div>
-              <Button size="sm" disabled={printMutation.isPending}
-                onClick={() => printMutation.mutate({ id: product.id, qty: printQty || product.quantity || 1, useGtin: !!product.gtin })}>
-                {printMutation.isPending ? "Zlecam..." : "Drukuj etykietę"}
-              </Button>
-              {printMutation.data && <span className="text-xs text-emerald-700">W kolejce generatora ({printMutation.data.qty} szt.)</span>}
-              {printMutation.error && <span className="text-xs text-red-600">{String(printMutation.error.message)}</span>}
-              {product.printedAt && (
-                <button className="text-xs underline text-stone-500" disabled={cancelPrint.isPending}
-                  onClick={() => confirm("Anulować oczekujące zlecenia druku tego produktu? Generator ich nie pokaże.") &&
-                    cancelPrint.mutateAsync({ id: product.id }).then((r: any) => alert(r.cancelled ? `Anulowano zleceń: ${r.cancelled}` : "Brak oczekujących zleceń – wszystko wydrukowane albo już anulowane.")).catch((e: Error) => alert(e.message))}>
-                  {cancelPrint.isPending ? "anuluję…" : "anuluj zlecenie druku"}
-                </button>
-              )}
-            </div>
             {product.driveFolderId && (
               <a className="underline text-stone-600" href={driveLink(product.driveFolderId, true)} target="_blank" rel="noreferrer">Folder na Dysku</a>
             )}
+            <LabelPrintPanel product={product} onDone={() => refetch()} />
           </CardContent>
         </Card>
 
