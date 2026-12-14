@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2 } from "lucide-react";
+import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,9 @@ import { trpc } from "@/providers/trpc";
 import { driveLink, driveThumb } from "@/lib/api";
 import { splitMulti } from "@/lib/dictionaries";
 import { internalNames } from "@/lib/dictionaries";
-import { exportWooWithWebp } from "@/lib/exportWoo";
+import { exportWooWithWebp, exportWooUpdate } from "@/lib/exportWoo";
+import { UPDATE_GROUPS } from "@/lib/export";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PRODUCT_STATUSES } from "@contracts/index";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -206,6 +208,19 @@ export default function Catalog() {
   const anyFilter = q || status || entity || cat || flag || where || loc || color || pattern;
   const sel = "h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
+  const [updOpen, setUpdOpen] = useState(false);
+  const [updGroups, setUpdGroups] = useState<Set<string>>(new Set(["opisy", "atrybuty", "zdjecia"]));
+  const runUpdate = async () => {
+    const items = picked.size ? list.filter((p: any) => picked.has(p.id)) : list;
+    setExporting(true);
+    try {
+      await exportWooUpdate(items, internalNames(settings?.dictionaries), updGroups, `woocommerce-aktualizacja_${new Date().toISOString().slice(0, 10)}.csv`);
+      setUpdOpen(false);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const runExport = async (items: any[]) => {
     setExporting(true);
     try {
@@ -218,6 +233,27 @@ export default function Catalog() {
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
+      <Dialog open={updOpen} onOpenChange={setUpdOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Aktualizacja produktów w sklepie</DialogTitle></DialogHeader>
+          <p className="text-sm text-stone-600">
+            {picked.size ? `Zaznaczone produkty: ${picked.size}.` : `Produkty z listy: ${list.length}.`} Plik CSV ma SKU (Symbol) i tylko wybrane kolumny.
+            Stany, status publikacji i EAN zostają bez zmian. Warianty bez SKU są pomijane – zmienia się produkt nadrzędny.
+          </p>
+          <div className="space-y-1.5">
+            {UPDATE_GROUPS.map((g) => (
+              <label key={g.key} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={updGroups.has(g.key)} onChange={() => setUpdGroups((s) => { const n = new Set(s); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })} />
+                {g.label}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-stone-500">W WordPressie: Produkty → Import → wybierz plik → zaznacz „Aktualizuj istniejące produkty”. Najpierw sprawdź na jednym produkcie.</p>
+          <Button disabled={exporting || !updGroups.size} onClick={runUpdate}>
+            <Download className="w-4 h-4 mr-1" /> Pobierz CSV do aktualizacji
+          </Button>
+        </DialogContent>
+      </Dialog>
       <PageHeader
         title="Katalog produktów"
         right={
@@ -229,6 +265,10 @@ export default function Catalog() {
               title={picked.size ? "Eksport tylko zaznaczonych produktów" : "Eksport wszystkich produktów z listy"}
               disabled={exporting || !list.length} onClick={() => runExport(picked.size ? list.filter((p: any) => picked.has(p.id)) : list)}>
               <Download className="w-4 h-4 mr-1" /> CSV{picked.size ? ` (${picked.size})` : ""}
+            </Button>
+            <Button size="sm" variant="secondary" title="CSV do aktualizacji produktów, które już są w sklepie (po SKU)"
+              disabled={exporting || !list.length} onClick={() => setUpdOpen(true)}>
+              <RefreshCw className="w-4 h-4 mr-1" />Aktualizuj<span className="hidden sm:inline">&nbsp;w sklepie</span>{picked.size ? ` (${picked.size})` : ""}
             </Button>
           </div>
         }

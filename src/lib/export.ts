@@ -106,6 +106,41 @@ const variantLabel = (v: Variant, names: string[]) => names.map((n) => v.values[
 
 /** skip = nazwy atrybutów wewnętrznych (internalNames z dictionaries.ts), które nie idą do sklepu. */
 export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
+  const { head, rows } = wooTable(products, skip);
+  return toCsv(head, rows);
+}
+
+const q = (c: unknown) => `"${String(c ?? "").replace(/"/g, '""')}"`;
+// Nagłówki bez cudzysłowów (chyba że mają przecinek): po znaku BOM importer czytał pierwszy nagłówek razem z cudzysłowem
+const toCsv = (head: string[], rows: string[][]) =>
+  [head.map((h) => (/[",]/.test(h) ? q(h) : h)).join(","), ...rows.map((r) => r.map(q).join(","))].join("\n");
+
+/** Grupy kolumn do aktualizacji istniejących produktów (importer WooCommerce: „Aktualizuj istniejące produkty”, dopasowanie po SKU). */
+export const UPDATE_GROUPS: { key: string; label: string; match: (h: string) => boolean }[] = [
+  { key: "nazwa", label: "Nazwa", match: (h) => h === "Nazwa" },
+  { key: "opisy", label: "Opisy (krótki i pełny)", match: (h) => h === "Krótki opis" || h === "Opis" },
+  { key: "atrybuty", label: "Atrybuty", match: (h) => /^(Nazwa atrybutu|Wartości atrybutu|Atrybut \d|Attribute \d)/.test(h) },
+  { key: "zdjecia", label: "Zdjęcia", match: (h) => h === "Obrazki" },
+  { key: "ceny", label: "Ceny i promocje", match: (h) => ["Cena", "Sale price", "Date sale price starts", "Date sale price ends"].includes(h) },
+  { key: "kategorie", label: "Kategorie i znaczniki", match: (h) => h === "Kategorie" || h === "Znaczniki" },
+  { key: "wysylka", label: "Waga, wymiary, klasa wysyłkowa", match: (h) => ["Waga (kg)", "Długość (cm)", "Szerokość (cm)", "Wysokość (cm)", "Shipping class"].includes(h) },
+  { key: "celne", label: "Dane celne", match: (h) => ["Kraj pochodzenia", "Commodity code (HS code)", "Customs description"].includes(h) },
+];
+
+/**
+ * CSV do aktualizacji produktów, które już są w sklepie: SKU + tylko wybrane kolumny.
+ * Bez stanów, statusu publikacji, typu i EAN (stany prowadzi Subiekt/OmniSync). Warianty bez SKU importer
+ * dopasowuje tylko po ID, więc wiersze wariantów są pomijane – zmienia się produkt nadrzędny.
+ */
+export function buildWooUpdateCsv(products: any[], skip: Set<string>, groups: Set<string>) {
+  const { head, rows } = wooTable(products, skip);
+  const sku = head.indexOf("SKU"), type = head.indexOf("Type");
+  const keep = head.map((h, i) => i === sku || UPDATE_GROUPS.some((g) => groups.has(g.key) && g.match(h)) ? i : -1).filter((i) => i >= 0);
+  const out = rows.filter((r) => r[type] !== "variation" && String(r[sku] || "").trim()).map((r) => keep.map((i) => r[i]));
+  return { csv: toCsv(keep.map((i) => head[i]), out), count: out.length, skipped: products.length - out.length };
+}
+
+function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: string[][] } {
   const nAttr = Math.max(0, ...products.map((p) => exportAttrs(p, skip).pairs.length));
   const attrHeaders: string[] = [];
   for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`, `Attribute ${i} default`);
@@ -160,10 +195,7 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
       ]);
     });
   });
-  const q = (c: unknown) => `"${String(c ?? "").replace(/"/g, '""')}"`;
-  // Nagłówki bez cudzysłowów (chyba że mają przecinek): po znaku BOM importer czytał pierwszy nagłówek razem z cudzysłowem
-  const head = [...HEADERS, ...attrHeaders].map((h) => (/[",]/.test(h) ? q(h) : h)).join(",");
-  return [head, ...rows.map((r) => r.map(q).join(","))].join("\n");
+  return { head: [...HEADERS, ...attrHeaders], rows };
 }
 
 export function downloadText(text: string, filename: string, type = "text/csv") {
