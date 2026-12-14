@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { isVariableParent } from "@/lib/productData";
 import { Link, useSearchParams } from "react-router";
 import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw, Send, Copy } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -528,7 +529,8 @@ export default function Catalog() {
                       {p.inco && <div className="text-[11px] text-stone-500" title="Stan INCO z arkusza Magazyn">INCO: {p.inco.q ?? "—"}</div>}
                     </td>
                     <td className="p-2 text-xs font-mono text-stone-500">
-                      {p.ean && <div title="EAN wewnętrzny">{p.ean}</div>}
+                      {isVariableParent(p) ? <div className="text-sky-800 font-sans" title="Kody mają warianty">{p.variants.length} wariantów</div>
+                        : p.ean && <div title="EAN wewnętrzny">{p.ean}</div>}
                       {p.gtin && <div className="text-emerald-700" title="GS1">{p.gtin}</div>}
                     </td>
                     <td className="p-2 text-right whitespace-nowrap">
@@ -558,6 +560,7 @@ export default function Catalog() {
                     <span className="font-mono text-sm font-semibold">{p.productId}</span>
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${STATUS_COLOR[p.status] || ""}`}>{STATUS_LABEL[p.status] || p.status}</span>
                     {p.gtin && <span className="text-[10px] text-emerald-700">GS1</span>}
+                    {isVariableParent(p) && <span className="text-[10px] text-sky-800">{p.variants.length} wariantów</span>}
                     <span className="text-[10px] text-stone-400">{p.entity}</span>
                   </div>
                   <WhereBadges p={p} />

@@ -396,7 +396,7 @@ export default function Register() {
         </section>
 
         {pd.type === "variable" && variants.length > 0 && (
-          <VariantPhotos variants={variants} setVariants={setVariants} photos={photos.map((p, i) => ({ key: `#${i}`, src: photoSrc(p) }))} />
+          <VariantPhotos variants={variants} setVariants={setVariants} photos={photos.map((p, i) => ({ key: `#${i}`, src: photoSrc(p), name: p.name }))} />
         )}
 
         {/* Głosówka */}

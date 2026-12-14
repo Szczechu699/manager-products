@@ -171,7 +171,7 @@ var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1 };
 var AKCJE_TYLKO_ODCZYT = {
   ping: 1, "shipments.list": 1, "shipments.get": 1, "products.list": 1, "products.get": 1, "products.syncPhotos": 1,
   "products.stats": 1, "settings.get": 1, "fill.get": 1, "fill.list": 1, "dict.get": 1, "reports.list": 1, "codes.state": 1, "codes.check": 1,
-  "symbols.free": 1, "woo.stockState": 1, "inco.read": 1, "inco.unifyPreview": 1, "inco.map": 1, "integrations.state": 1, "photos.source": 1,
+  "symbols.free": 1, "woo.stockState": 1, "inco.read": 1, "inco.unifyPreview": 1, "inco.map": 1, "integrations.state": 1, "photos.source": 1, "photos.names": 1,
 };
 
 function json_(o) {
@@ -384,6 +384,7 @@ var AKCJE = {
       var war = nadajWariantom_(oczyscWarianty_(m.variants), []);
       if (war.length) { rekord.variants = war; rekord.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1; upewnijKolumne_("PRODUKTY", "variants"); }
       if (m.productData) { rekord.productData = oczyscDaneProduktu_(m.productData); upewnijKolumne_("PRODUKTY", "productData"); }
+      if (rodzicZWariantami_(rekord)) rekord.ean = ""; // zgł. 30: rodzic tylko z Symbolem (SKU w WP), kody mają warianty
       synchronizujPola_(rekord, rekord);
       if (rekord.productDimensions) upewnijKolumne_("PRODUKTY", "productDimensions");
       dopisz_("PRODUKTY", rekord);
@@ -613,6 +614,10 @@ var AKCJE = {
       if (zm.productData.type !== "variable" && !Array.isArray(d.variants)) zm.variants = [];
     }
     var nowy = Object.assign({}, p, zm);
+    // zgł. 30: rodzic z wariantami nie ma EAN (Symbol zostaje jako SKU rodzica w WP); po powrocie do prostego EAN wraca z Symbolu
+    if (rodzicZWariantami_(nowy)) { if (p.ean || zm.ean) zm.ean = ""; }
+    else if (rodzicZWariantami_(p) && !nowy.ean && /^\d+$/.test(String(p.productId))) zm.ean = eanZNumeru_(parseInt(p.productId, 10));
+    nowy = Object.assign({}, p, zm);
     zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
     var braki = brakujacePola_(nowy);
     zm.reviewFields = braki;
@@ -622,6 +627,9 @@ var AKCJE = {
     }
     zm.updatedAt = new Date().toISOString();
     zmien_("PRODUKTY", p.id, zm);
+    if (zm.variants && zm.variants.length) {
+      try { nazwijZdjeciaWariantow_(Object.assign({}, p, zm)); } catch (e) { loguj_(u, "BLAD nazwy zdjęć wariantów", "PRODUKTY", p.id, String(e.message || e)); }
+    }
     if (p.driveFolderId && (nowy.category !== p.category || nowy.name !== p.name)) {
       try { folderDlaProduktu_(Object.assign({}, p, zm)); } catch (e) { loguj_(u, "BLAD folder", "PRODUKTY", p.id, String(e.message || e)); }
     }
@@ -848,7 +856,9 @@ var AKCJE = {
     var analiza = analizaZdjecia_(blob, p, "");
     var wynik = packshot_(blob, p.category, d.style, analiza);
     var folder = p.driveFolderId ? DriveApp.getFolderById(p.driveFolderId) : folderDlaProduktu_(p);
-    var plik = folder.createFile(wynik.blob.setName(p.productId + "_WARIANT_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "yyMMdd-HHmmss") + wynik.rozszerzenie));
+    var wv = (p.variants || []).filter(function (v) { return v && v.photo === d.photoId; })[0];
+    var plik = folder.createFile(wynik.blob.setName(wv && wv.sku ? nazwaZdjeciaWariantu_(p, wv, wynik.rozszerzenie)
+      : p.productId + "_WARIANT_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "yyMMdd-HHmmss") + wynik.rozszerzenie));
     try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* */ }
     loguj_(u, "packshot wariantu " + wynik.styl, "PRODUKTY", p.id, d.photoId);
     return { fileId: plik.getId(), style: wynik.styl };
@@ -864,6 +874,25 @@ var AKCJE = {
     if (zdjeciaProduktu_(p).indexOf(String(d.fileId)) < 0) throw new Error("To zdjęcie nie należy do produktu");
     var blob = DriveApp.getFileById(d.fileId).getBlob();
     return { contentBase64: Utilities.base64Encode(blob.getBytes()), contentType: blob.getContentType() };
+  },
+
+  /** Nazwy plików zdjęć z folderu produktu: { id: { n: nazwa na Dysku, z: nazwa pliku źródłowego } }. Cache 5 min. d = { id } */
+  "photos.names": function (d) {
+    var c = CacheService.getScriptCache(), k = "nazwyZdjec_" + Number(d.id);
+    var z = c.get(k);
+    if (z) return JSON.parse(z);
+    var p = znajdz_("PRODUKTY", d.id);
+    if (!p || !p.driveFolderId) return {};
+    var out = {};
+    try {
+      var it = DriveApp.getFolderById(p.driveFolderId).getFiles();
+      while (it.hasNext()) { var f = it.next(); if (!f.isTrashed()) out[f.getId()] = { n: f.getName(), z: zrodloPliku_(f) }; }
+    } catch (e) { return {}; }
+    (p.variants || []).forEach(function (v) {
+      if (v && v.photo && !out[v.photo] && !/^#/.test(v.photo)) { try { var g = DriveApp.getFileById(v.photo); out[v.photo] = { n: g.getName(), z: zrodloPliku_(g) }; } catch (e) { /* */ } }
+    });
+    try { c.put(k, JSON.stringify(out), 300); } catch (e) { /* za duże */ }
+    return out;
   },
 
   "photos.saveWeb": function (d, u) {
@@ -1467,11 +1496,12 @@ var AKCJE = {
       var sh = karta_("SLOWNIKI");
       var w = sh.getDataRange().getValues();
       var nag = w[0];
-      var zostaja = w.slice(1).filter(function (r) { return r.join("") !== "" && r[0] !== nazwa && r[0] !== stara; });
+      // Wartości zamienione kiedyś przez arkusz na daty (np. „1.10” → 1 paź) wyrzucamy – wrócą jako tekst przy „Aktualizuj ze sklepu”.
+      var zostaja = w.slice(1).filter(function (r) { return r.join("") !== "" && r[0] !== nazwa && r[0] !== stara && !(r[1] instanceof Date); });
       var nowe = items.map(function (o) { return nag.map(function (k) { return k === "slownik" ? nazwa : k === "wartosc" ? o.wartosc : k === "aktywna" ? (o.aktywna ? "TAK" : "NIE") : ""; }); });
       var wszystkie = zostaja.concat(nowe);
       if (w.length > 1) sh.getRange(2, 1, w.length - 1, nag.length).clearContent();
-      if (wszystkie.length) sh.getRange(2, 1, wszystkie.length, nag.length).setValues(wszystkie);
+      if (wszystkie.length) sh.getRange(2, 1, wszystkie.length, nag.length).setNumberFormat("@").setValues(wszystkie.map(function (r) { return r.map(String); }));
 
       DEFS_CACHE_ = null;
       var n = przemianujWProduktach_(stara || nazwa, nazwa, def.pole, d.renames || []);
@@ -1843,7 +1873,7 @@ function zapewnijSlowniki_() {
     var w = [];
     DOMYSLNE_ATRYBUTY.forEach(function (a) { a[6].forEach(function (v) { w.push([a[0], v, "TAK"]); }); });
     var sl = ss.getSheetByName("SLOWNIKI");
-    if (sl.getLastRow() < 2 && w.length) sl.getRange(2, 1, w.length, 3).setValues(w);
+    if (sl.getLastRow() < 2 && w.length) sl.getRange(2, 1, w.length, 3).setNumberFormat("@").setValues(w);
     PropertiesService.getScriptProperties().setProperty("ATRYBUTY_DOPISANE", JSON.stringify(NOWE_ATRYBUTY));
   }
   dopiszNoweAtrybuty_(ss);
@@ -1863,7 +1893,7 @@ function dopiszNoweAtrybuty_(ss) {
   DOMYSLNE_ATRYBUTY.forEach(function (a) {
     if (brak.indexOf(a[0]) < 0 || istniejace.indexOf(a[0]) >= 0) return;
     def.appendRow([a[0], a[1], a[2], a[3], a[4], "TAK", ++n, a[5]]);
-    if (a[6].length) sl.getRange(sl.getLastRow() + 1, 1, a[6].length, 3).setValues(a[6].map(function (v) { return [a[0], v, "TAK"]; }));
+    if (a[6].length) sl.getRange(sl.getLastRow() + 1, 1, a[6].length, 3).setNumberFormat("@").setValues(a[6].map(function (v) { return [a[0], v, "TAK"]; }));
   });
   props.setProperty("ATRYBUTY_DOPISANE", JSON.stringify(dopisane.concat(brak)));
 }
@@ -1873,7 +1903,7 @@ function slowniki_() {
   zapewnijSlowniki_();
   var wart = {};
   czytaj_("SLOWNIKI").forEach(function (r) {
-    if (!r.slownik || !r.wartosc) return;
+    if (!r.slownik || !r.wartosc || /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(r.wartosc)) return; // data = wartość zepsuta przez arkusz
     (wart[r.slownik] = wart[r.slownik] || []).push({ wartosc: String(r.wartosc), aktywna: String(r.aktywna).toUpperCase() !== "NIE" });
   });
   return czytaj_("ATRYBUTY").filter(function (r) { return r.nazwa; }).map(function (r) {
@@ -2671,6 +2701,48 @@ var FOLDER_BEZ_KATEGORII = "_Bez kategorii";
 
 function bezpiecznaNazwa_(t) { return String(t || "").replace(/[\/\\]/g, "-").replace(/\s+/g, " ").trim().slice(0, 120); }
 
+/** Produkt nadrzędny z wariantami (typ variable i co najmniej jeden wariant). */
+function rodzicZWariantami_(p) {
+  return !!(p && p.productData && p.productData.type === "variable" && Array.isArray(p.variants) && p.variants.length);
+}
+
+/** Nazwa pliku zdjęcia wariantu na Dysku: „<SKU wariantu>_WARIANT <nazwa produktu> – <wartości>.jpg”. */
+function nazwaZdjeciaWariantu_(p, v, rozsz) {
+  var wart = Object.keys(v.values || {}).map(function (k) { return v.values[k]; }).filter(String).join(", ");
+  return bezpiecznaNazwa_(v.sku + "_WARIANT " + (p.name || "") + (wart ? " – " + wart : "")).slice(0, 150) + (rozsz || ".jpg");
+}
+
+/**
+ * Po zapisie wariantów: zdjęcie przypisane do JEDNEGO wariantu dostaje nazwę z SKU wariantu i nazwą produktu
+ * (łatwo znaleźć na Dysku). Nie rusza packshotu głównego ani zdjęcia użytego przez kilka wariantów.
+ */
+function nazwijZdjeciaWariantow_(p) {
+  var ile = {};
+  (p.variants || []).forEach(function (v) { if (v && v.photo) ile[v.photo] = (ile[v.photo] || 0) + 1; });
+  var zmienione = 0;
+  (p.variants || []).forEach(function (v) {
+    if (!v || !v.photo || !v.sku || /^#/.test(v.photo) || ile[v.photo] > 1 || v.photo === p.packshotId) return;
+    var f;
+    try { f = DriveApp.getFileById(v.photo); } catch (e) { return; }
+    var stara = f.getName();
+    var m = stara.match(/\.[a-z0-9]{2,5}$/i);
+    var nowa = nazwaZdjeciaWariantu_(p, v, m ? m[0] : ".jpg");
+    if (stara === nowa) return;
+    try {
+      if (!f.getDescription()) f.setDescription(ZRODLO_PREFIKS + stara); // pierwotna nazwa zostaje w opisie pliku
+      f.setName(nowa); zmienione++;
+    } catch (e) { /* plik nie nasz – zostaje */ }
+  });
+  if (zmienione) CacheService.getScriptCache().remove("nazwyZdjec_" + Number(p.id));
+  return zmienione;
+}
+
+/** Pierwotna nazwa pliku (z opisu „Plik źródłowy: …”), pusta gdy brak. */
+function zrodloPliku_(f) {
+  var o = String(f.getDescription() || "");
+  return o.indexOf(ZRODLO_PREFIKS) === 0 ? o.slice(ZRODLO_PREFIKS.length) : "";
+}
+
 function nazwaFolderuProduktu_(p) { return bezpiecznaNazwa_(p.productId + (p.name ? " " + p.name : "")); }
 
 /** Folder kategorii (tworzy brakujące poziomy). */
@@ -2801,9 +2873,13 @@ function zdjeciaProduktu_(p) {
     .filter(function (x) { return x; }).map(String);
 }
 
+var ZRODLO_PREFIKS = "Plik źródłowy: ";
+
 function zapiszPlik_(folder, nazwa, f) {
   var blob = Utilities.newBlob(Utilities.base64Decode(f.contentBase64), f.contentType || "application/octet-stream", nazwa);
   var plik = folder.createFile(blob);
+  // Nazwa pliku z telefonu/komputera (np. IMG_1234.jpg) – w opisie pliku, żeby dało się znaleźć oryginał
+  if (f.name && f.name !== nazwa) { try { plik.setDescription(ZRODLO_PREFIKS + f.name); } catch (e) { /* */ } }
   try { plik.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* domena może blokować */ }
   return plik;
 }

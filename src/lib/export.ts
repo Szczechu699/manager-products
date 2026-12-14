@@ -172,7 +172,7 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
     const soldInd = pd.soldIndividually !== undefined ? (pd.soldIndividually ? "1" : "0") : qty === 1 && !isVariable ? "1" : "0";
     rows.push([
       type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", p.productId,
-      p.gtin || p.ean || "", // GS1, a gdy go nie ma – EAN wewnętrzny (Sellassist/OmniSync mogą po nim łączyć; do Google nie wysyłać jako GTIN – ustawienie feedu)
+      p.productData?.type === "variable" && (p.variants || []).length ? "" : p.gtin || p.ean || "", // rodzic z wariantami bez kodu (zgł. 30); GS1, a gdy go nie ma – EAN wewnętrzny (Sellassist/OmniSync mogą po nim łączyć; do Google nie wysyłać jako GTIN – ustawienie feedu)
       p.name || p.productId, "-1", "0", "visible", // -1 = szkic
       p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", type === "grouped" || !manage ? "" : String(qty),
       soldInd, p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",
