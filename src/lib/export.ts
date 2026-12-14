@@ -14,7 +14,11 @@ const HEADERS = [
   "Shipping class", "Upsells", "Cross-sells", "Grouped products", "Commodity code (HS code)", "Customs description",
 ];
 
-export interface Variant { values: Record<string, string>; photo?: string; qty?: number; price?: string | number; salePrice?: string | number }
+export interface Variant {
+  values: Record<string, string>; photo?: string; qty?: number; price?: string | number; salePrice?: string | number;
+  productDimensions?: string; // wymiary wariantu do opisu (np. dł. 220 cm) – opis wariantu w sklepie
+  weight?: string | number; dimensions?: string; // do wysyłki – puste = jak rodzic
+}
 
 /** Nazwy atrybutów, z których klient wybiera wariant (kolejność z pierwszego wariantu). */
 export function variantAttrNames(variants: Variant[] | undefined): string[] {
@@ -141,6 +145,7 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
     // Każdy wariant ma własny stan – sklep sam go zmniejsza po zamówieniu i ukrywa wyczerpany wariant.
     // Rodzic dostaje sumę sztuk – tę liczbę aktualizuje OmniSync z Subiekta (kontrola całości koloru).
     variants.forEach((v) => {
+      const vd = String(v.dimensions || "").match(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/);
       const cells: string[] = [];
       for (let i = 0; i < nAttr; i++) {
         const n = variantNames[i];
@@ -148,8 +153,8 @@ export function buildWooCsv(products: any[], skip: Set<string> = new Set()) {
       }
       rows.push([
         "variation", "", "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
-        "", "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
-        "", "", "", "", "", "",
+        "", v.productDimensions ? `Wymiary: ${v.productDimensions}` : "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
+        "", String(v.weight || ""), vd?.[1] || "", vd?.[2] || "", vd?.[3] || "", "",
         String(v.price || p.suggestedPrice || ""), "", "", v.photo ? shopUrl(p, v.photo, Object.values(v.values || {}).join("-")) : "", "",
         p.productId, String(v.salePrice || ""), "", "", "", "", "", "", "", "", "", "", ...cells,
       ]);

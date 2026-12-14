@@ -109,7 +109,7 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
           <Plus className="w-4 h-4 mr-1" /> Dodaj ręcznie
         </Button>
       </div>
-      <p className="text-[11px] text-stone-500 -mt-1">{value.length} wariantów. Usuń kombinacje, których fizycznie nie ma, i wpisz liczbę sztuk.</p>
+      <p className="text-[11px] text-stone-500 -mt-1">{value.length} wariantów. Usuń kombinacje, których fizycznie nie ma, i wpisz liczbę sztuk. Cenę, wymiary i wagę wariantu ustawisz po rozwinięciu (strzałka).</p>
 
       <div className="space-y-1.5">
         {value.map((v, i) => (
@@ -147,6 +147,18 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
                 <div>
                   <Label className="text-[11px] text-stone-500">Cena promocyjna (zł)</Label>
                   <input className={`${cell} mt-0.5`} inputMode="decimal" value={String(v.salePrice ?? "")} onChange={(e) => setRow(i, { salePrice: e.target.value })} />
+                </div>
+                <div>
+                  <Label className="text-[11px] text-stone-500">Wymiary wariantu (do opisu)</Label>
+                  <input className={`${cell} mt-0.5`} placeholder="np. dł. 220 cm" value={String(v.productDimensions ?? "")} onChange={(e) => setRow(i, { productDimensions: e.target.value })} />
+                </div>
+                <div>
+                  <Label className="text-[11px] text-stone-500">Waga (kg) – puste = jak produkt</Label>
+                  <input className={`${cell} mt-0.5`} inputMode="decimal" value={String(v.weight ?? "")} onChange={(e) => setRow(i, { weight: e.target.value })} />
+                </div>
+                <div className="col-span-2">
+                  <Label className="text-[11px] text-stone-500">Wymiary do wysyłki (dł. x szer. x wys. cm) – puste = jak produkt</Label>
+                  <input className={`${cell} mt-0.5`} placeholder="np. 30 x 25 x 5" value={String(v.dimensions ?? "")} onChange={(e) => setRow(i, { dimensions: e.target.value })} />
                 </div>
               </div>
             )}

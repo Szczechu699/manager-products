@@ -23,6 +23,13 @@ const FIELDS: Record<string, string> = {
   "": "—", origin: "Pochodzenie (origin)", material: "Materiał (material)", tags: "Znaczniki (tags)", supplier: "Dostawca (przy dostawie)", location: "Lokalizacja", packageNo: "Nr opakowania", shippingClass: "Klasa wysyłkowa (podpowiedzi)",
 };
 
+/** Trzy osobne grupy, żeby atrybuty sklepu nie mieszały się z wewnętrznymi. Rodzaj zmienia się w polu „Rodzaj”. */
+const GROUPS = [
+  { kind: "atrybut", title: "Atrybuty WooCommerce", hint: "Trafiają do sklepu (eksport CSV, synchronizacja). Jeśli któryś nie powinien – zmień mu „Rodzaj” na wewnętrzny.", box: "bg-white border-stone-200" },
+  { kind: "wewnetrzny", title: "Atrybuty wewnętrzne", hint: "Tylko w aplikacji (Dane wewnętrzne, wycena, filtry) – nie idą do sklepu.", box: "bg-amber-50/60 border-amber-200" },
+  { kind: "slownik", title: "Słowniki (podpowiedzi)", hint: "Dostawcy, znaczniki i inne listy podpowiedzi przy wpisywaniu.", box: "bg-stone-50 border-stone-200" },
+];
+
 /** Słowniki i atrybuty sklepu: Kolor, Materiał, Kraj pochodzenia, Plemię, Zapięcie…, Dostawcy, Znaczniki. */
 export default function DictionariesEditor({ admin }: { admin: boolean }) {
   const { data, refetch } = trpc.dict.get.useQuery();
@@ -119,19 +126,29 @@ export default function DictionariesEditor({ admin }: { admin: boolean }) {
         Atrybuty wewnętrzne (np. kolory dominujące) są tylko w aplikacji, bez eksportu. Słowniki (Dostawcy, Znaczniki) to tylko podpowiedzi. Zmiana nazwy wartości poprawia ją też w produktach.
       </p>
 
-      <div className="flex flex-wrap gap-1.5">
-        {dicts.map((d) => (
-          <button key={d.name} onClick={() => pick(d.name)}
-            className={`px-2.5 py-1 rounded-full text-xs border ${sel === d.name ? "bg-stone-900 text-white border-stone-900" : "bg-white border-stone-200"} ${d.active ? "" : "opacity-50"}`}>
-            {d.name} <span className="opacity-60">{d.type === "liczba" || d.type === "tekst" ? "" : d.items.length}</span>
-          </button>
-        ))}
-        {admin && (
-          <button onClick={() => pick("__new")} className="px-2.5 py-1 rounded-full text-xs border border-dashed border-stone-400 bg-white">
-            <Plus className="w-3 h-3 inline" /> Nowy
-          </button>
-        )}
-      </div>
+      {GROUPS.map((g) => {
+        const list = dicts.filter((d: any) => (g.kind === "atrybut" ? !["wewnetrzny", "slownik"].includes(d.kind) : d.kind === g.kind));
+        return (
+          <div key={g.kind} className={`rounded-lg border p-2.5 ${g.box}`}>
+            <p className="text-xs font-semibold text-stone-700">{g.title} <span className="font-normal text-stone-500">· {list.length}</span></p>
+            <p className="text-[11px] text-stone-500 mb-2">{g.hint}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {list.map((d: any) => (
+                <button key={d.name} onClick={() => pick(d.name)}
+                  className={`px-2.5 py-1 rounded-full text-xs border ${sel === d.name ? "bg-stone-900 text-white border-stone-900" : "bg-white border-stone-200"} ${d.active ? "" : "opacity-50"}`}>
+                  {d.name} <span className="opacity-60">{d.type === "liczba" || d.type === "tekst" ? "" : d.items.length}</span>
+                </button>
+              ))}
+              {!list.length && <span className="text-[11px] text-stone-400">brak</span>}
+            </div>
+          </div>
+        );
+      })}
+      {admin && (
+        <button onClick={() => pick("__new")} className="px-2.5 py-1 rounded-full text-xs border border-dashed border-stone-400 bg-white">
+          <Plus className="w-3 h-3 inline" /> Nowy atrybut lub słownik
+        </button>
+      )}
 
       {e && (
         <Card className="bg-white">

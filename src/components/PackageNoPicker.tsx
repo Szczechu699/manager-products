@@ -27,10 +27,14 @@ function segmentsFrom(settings: any): Segment[] {
   try {
     const raw = settings?.KONFIGURATOR_OPAKOWAN;
     const s = typeof raw === "string" ? JSON.parse(raw) : raw;
-    if (Array.isArray(s) && s.length) return s;
+    if (Array.isArray(s) && s.length) return sortSegments(s);
   } catch { /* domyślne */ }
   return DEFAULT_SEGMENTS;
 }
+
+/** Wartości członów alfabetycznie (liczby po kolei: 1, 2, … 10, a nie 1, 10, 2). */
+const sortSegments = (segs: Segment[]): Segment[] =>
+  segs.map((s) => ({ ...s, values: [...(s.values || [])].sort((a, b) => a.localeCompare(b, "pl", { numeric: true, sensitivity: "base" })) }));
 
 /** Rozkłada istniejący numer (np. „SC9/2”) na człony – żeby po otwarciu było zaznaczone to, co jest w polu. */
 function parse(value: string, segs: Segment[]): string[] {
@@ -61,7 +65,7 @@ export default function PackageNoPicker({ value, onChange, settings, className =
   const [open, setOpen] = useState(false);
   const [localSegs, setSegs] = useState<Segment[] | null>(null); // po dopisaniu – zanim serwer odda nowe ustawienia
   const serverSegs = useMemo(() => segmentsFrom(settings), [settings]);
-  const segs = localSegs || serverSegs;
+  const segs = useMemo(() => (localSegs ? sortSegments(localSegs) : serverSegs), [localSegs, serverSegs]);
   const [picked, setPicked] = useState<string[]>([]);
   const [adding, setAdding] = useState<number | null>(null); // indeks członu, do którego dopisujemy wartość
   const [newVal, setNewVal] = useState("");

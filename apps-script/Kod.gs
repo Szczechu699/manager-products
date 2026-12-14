@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.14.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.15.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -873,7 +873,7 @@ var AKCJE = {
     var zrzut = "";
     if (d.screenshot) {
       var folder = podfolder_(folderGlowny_(), "Zgłoszenia");
-      zrzut = zapiszPlik_(folder, "zgloszenie_" + Date.now() + ".png", d.screenshot).getId();
+      zrzut = zapiszPlik_(folder, "zgloszenie_" + Date.now() + (String(d.screenshot.contentType || "").indexOf("jpeg") >= 0 ? ".jpg" : ".png"), d.screenshot).getId();
     }
     return zablokuj_(function () {
       var teraz = new Date().toISOString();
@@ -2634,15 +2634,29 @@ function generujOpisy_(p, ust) {
     (ust.zakazaneSlowa ? "Nie używaj słów: " + ust.zakazaneSlowa + "\n" : "") +
     "Opis ręczny od właściciela jest najważniejszym źródłem – zachowaj jego fakty i sens. Nie wymyślaj faktów, których nie ma w danych.\n\nDane:\n" +
     JSON.stringify({ nazwa: p.name, kategoria: p.category, pochodzenie: p.origin, materiał: p.material,
-      wymiary: p.productDimensions || "", waga: p.weight, opisRęczny: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {} }) +
+      wymiary: p.productDimensions || "", waga: p.weight, opisRęczny: p.descriptionRaw, wyróżniki: p.usp, atrybuty: p.attributes || {},
+      warianty: wariantyDoOpisu_(p.variants) }) +
     "\n\nZwróć wyłącznie JSON: {" +
     "\"customs\": dane celne do wysyłki poza UE: {\"hsCode\": kod taryfy celnej HS/CN, 6–8 cyfr, najlepiej pasujący do produktu, " +
     "\"country\": dwuliterowy kod ISO kraju pochodzenia (z pola pochodzenie lub atrybutów, pusty gdy nieznany), " +
     "\"description\": krótki opis celny po angielsku, 3–8 słów, np. \"handmade glass bead bracelet\"}, " +
-    "\"shop\": opis do sklepu 120–200 słów w HTML (akapity <p>, opcjonalnie lista <ul><li> z cechami: materiał, wymiary, pochodzenie), pod SEO, " +
+    "\"shop\": opis do sklepu 120–200 słów w HTML (akapity <p>, potem lista <ul><li> z cechami: materiał, wymiary, pochodzenie, rodzaj itp.; " +
+    "nazwa cechy pogrubiona, np. <li><strong>Materiał:</strong> bawełna</li>; gdy warianty mają różne wymiary – podaj je przy każdym wariancie, np. <li><strong>Wymiary:</strong> czarne 200 cm, szare 220 cm</li>), pod SEO, " +
     "\"short\": krótki opis do WooCommerce, 1–2 zdania, bez HTML, " +
     "\"fb\": post na Facebook 50–80 słów z wezwaniem do działania, \"ig\": post na Instagram 30–50 słów z hashtagami}.";
   return parsujJson_(llm_(prompt, 3000));
+}
+
+/** Warianty w skrócie do opisu AI: wartości + wymiary wariantu (np. ponczo 200 / 220 cm). */
+function wariantyDoOpisu_(v) {
+  var lista = v;
+  if (typeof lista === "string") { try { lista = JSON.parse(lista || "[]"); } catch (e) { lista = []; } }
+  if (!Array.isArray(lista) || !lista.length) return undefined;
+  return lista.slice(0, 40).map(function (w) {
+    var o = { wartości: (w && w.values) || {} };
+    if (w && w.productDimensions) o.wymiary = w.productDimensions;
+    return o;
+  });
 }
 
 function modelTekstu_() { return wlasciwosc_("MODEL_TEKST") || "claude-sonnet-5-5"; }
