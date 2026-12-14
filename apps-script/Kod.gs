@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.15.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.16.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -106,10 +106,13 @@ var KARTY = {
   ATRYBUTY: ["nazwa", "rodzaj", "typ", "kategorie", "pole", "aktywna", "kolejnosc", "opis"],
   SLOWNIKI: ["slownik", "wartosc", "aktywna"],
   LOG: ["czas", "kto", "akcja", "karta", "id", "szczegoly"],
+  // Zgłoszenie 28: link dla innej osoby do uzupełnienia danych + odpowiedzi czekające na zatwierdzenie
+  UZUPELNIENIA: ["id", "kod", "tytul", "produkty", "pola", "notatka", "status", "wazneDo", "createdAt", "createdBy"],
+  UZUPELNIENIA_ODP: ["id", "uzupelnienieId", "produktId", "pole", "wartosc", "poprzednia", "autor", "status", "createdAt", "decyzjaKto", "decyzjaCzas"],
 };
 
 // Kolumny przechowywane jako JSON
-var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true, productData: true };
+var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true, productData: true, produkty: true, pola: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 
 var DOMYSLNE_USTAWIENIA = [
@@ -147,6 +150,8 @@ function doPost(e) {
     return json_({ ok: false, blad: "Niepoprawny JSON" });
   }
   var u = uzytkownik_(zad.token);
+  // Link „do uzupełnienia” (zgłoszenie 28): bez tokenu użytkownika, dostęp tylko przez kod linku
+  if (!u && AKCJE_PUBLICZNE[zad.akcja]) u = { nazwa: "gość", rola: "gosc" };
   if (!u) return json_({ ok: false, blad: "Brak dostępu – sprawdź token w Ustawieniach aplikacji" });
   var akcja = AKCJE[zad.akcja];
   if (!akcja) return json_({ ok: false, blad: "Nieznana akcja: " + zad.akcja });
@@ -160,10 +165,12 @@ function doPost(e) {
   }
 }
 
+var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1 };
+
 // Akcje, które niczego nie zmieniają – po pozostałych kasujemy pamięć podręczną ustawień
 var AKCJE_TYLKO_ODCZYT = {
   ping: 1, "shipments.list": 1, "shipments.get": 1, "products.list": 1, "products.get": 1, "products.syncPhotos": 1,
-  "products.stats": 1, "settings.get": 1, "dict.get": 1, "reports.list": 1, "codes.state": 1, "codes.check": 1,
+  "products.stats": 1, "settings.get": 1, "fill.get": 1, "fill.list": 1, "dict.get": 1, "reports.list": 1, "codes.state": 1, "codes.check": 1,
   "symbols.free": 1, "woo.stockState": 1, "integrations.state": 1, "photos.source": 1,
 };
 
@@ -415,6 +422,122 @@ var AKCJE = {
 
   "products.processAI": function (d, u) {
     return przetworzProdukt_(d.productId, u.nazwa);
+  },
+
+
+  // ─── Uzupełnianie danych przez inną osobę (zgłoszenie 28) ───
+  /** d = { title, ids: [id produktu], fields: ["origin", "attr:Materiał", ...], note, days } → { id, code } */
+  "fill.create": function (d, u) {
+    wymagajAdmina_(u);
+    var ids = (d.ids || []).map(Number).filter(Boolean);
+    var pola = (d.fields || []).filter(function (f) { return POLA_UZUPELNIEN[f] || /^attr:/.test(f); });
+    if (!ids.length) throw new Error("Wybierz produkty");
+    if (!pola.length) throw new Error("Wybierz pola do uzupełnienia");
+    kartaUzupelnien_();
+    var o = {
+      id: nastepneId_("UZUPELNIENIA"), kod: "u" + Utilities.getUuid().replace(/-/g, ""), // litera na początku – arkusz nie zrobi z kodu liczby tytul: String(d.title || "Uzupełnij dane produktów"),
+      produkty: ids, pola: pola, notatka: String(d.note || ""), status: "otwarte",
+      wazneDo: new Date(Date.now() + (parseInt(d.days, 10) || 30) * 864e5).toISOString(), createdAt: new Date().toISOString(), createdBy: u.nazwa,
+    };
+    dopisz_("UZUPELNIENIA", o);
+    loguj_(u, "link do uzupełnienia", "UZUPELNIENIA", o.id, ids.length + " produktów, pola: " + pola.join(", "));
+    return { id: o.id, code: o.kod };
+  },
+
+  /** Lista linków z odpowiedziami (dla zatwierdzania). */
+  "fill.list": function (d, u) {
+    kartaUzupelnien_();
+    var odp = czytaj_("UZUPELNIENIA_ODP");
+    var prod = {};
+    czytaj_("PRODUKTY").forEach(function (p) { prod[p.id] = p; });
+    return czytaj_("UZUPELNIENIA").reverse().map(function (z) {
+      return Object.assign({}, z, {
+        answers: odp.filter(function (a) { return a.uzupelnienieId === z.id; }).map(function (a) {
+          var p = prod[a.produktId] || {};
+          return Object.assign({}, a, { produktSymbol: p.productId || "", produktNazwa: p.name || "", obecna: wartoscPola_(p, a.pole) });
+        }),
+      });
+    });
+  },
+
+  /** Zatwierdzenie albo odrzucenie odpowiedzi: d = { ids: [id odpowiedzi], approve: true|false } */
+  "fill.decide": function (d, u) {
+    wymagajAdmina_(u);
+    var ids = (d.ids || []).map(Number);
+    var teraz = new Date().toISOString(), n = 0;
+    czytaj_("UZUPELNIENIA_ODP").forEach(function (a) {
+      if (ids.indexOf(a.id) < 0 || a.status !== "czeka") return;
+      if (d.approve) {
+        var p = znajdz_("PRODUKTY", a.produktId);
+        if (!p) return;
+        var zm = {};
+        if (/^attr:/.test(a.pole)) {
+          var at = Object.assign({}, p.attributes || {});
+          at[a.pole.slice(5)] = String(a.wartosc);
+          zm.attributes = at;
+          synchronizujPola_({ attributes: at }, zm);
+        } else if (POLA_UZUPELNIEN[a.pole]) {
+          zm[a.pole] = POLA_UZUPELNIEN[a.pole].liczba ? num_(a.wartosc) : String(a.wartosc);
+          if (a.pole === "productDimensions") upewnijKolumne_("PRODUKTY", "productDimensions");
+        }
+        zm.updatedAt = teraz;
+        zmien_("PRODUKTY", p.id, zm);
+      }
+      zmien_("UZUPELNIENIA_ODP", a.id, { status: d.approve ? "zatwierdzone" : "odrzucone", decyzjaKto: u.nazwa, decyzjaCzas: teraz });
+      n++;
+    });
+    loguj_(u, d.approve ? "zatwierdzono uzupełnienia" : "odrzucono uzupełnienia", "UZUPELNIENIA_ODP", "", n + " odpowiedzi");
+    return { updated: n };
+  },
+
+  /** Zamknięcie linku (nikt już nic nie wyśle). */
+  "fill.close": function (d, u) {
+    wymagajAdmina_(u);
+    zmien_("UZUPELNIENIA", d.id, { status: "zamkniete" });
+    return { ok: true };
+  },
+
+  /** Publiczne: formularz dla osoby z linkiem – tylko wybrane produkty i pola. */
+  "fill.get": function (d) {
+    var z = uzupelnienieZKodu_(d.code);
+    var sl = {};
+    slowniki_().forEach(function (s) { sl[s.name] = s; });
+    var prod = {};
+    czytaj_("PRODUKTY").forEach(function (p) { prod[p.id] = p; });
+    return {
+      title: z.tytul, note: z.notatka, until: z.wazneDo,
+      fields: z.pola.map(function (f) {
+        var a = /^attr:/.test(f) ? sl[f.slice(5)] : null;
+        return { key: f, label: a ? a.name : POLA_UZUPELNIEN[f].nazwa, type: a ? a.type : POLA_UZUPELNIEN[f].liczba ? "liczba" : (POLA_UZUPELNIEN[f].dlugie ? "dlugi" : "tekst"),
+          values: a ? a.items.filter(function (i) { return i.aktywna; }).map(function (i) { return i.wartosc; }) : [] };
+      }),
+      products: z.produkty.map(function (id) { return prod[id]; }).filter(Boolean).map(function (p) {
+        var v = {};
+        z.pola.forEach(function (f) { v[f] = wartoscPola_(p, f); });
+        return { id: p.id, symbol: p.productId, name: p.name || "", category: p.category || "",
+          photo: p.packshotId || (p.rawPhotos || [])[0] || "", imageUrl: (p.imageUrls || [])[0] || "", values: v };
+      }),
+    };
+  },
+
+  /** Publiczne: odpowiedzi czekają na zatwierdzenie (nic nie zmienia się w produktach od razu). d = { code, author, answers: [{ productId, field, value }] } */
+  "fill.submit": function (d) {
+    var z = uzupelnienieZKodu_(d.code);
+    var autor = String(d.author || "").trim().slice(0, 60);
+    if (!autor) throw new Error("Wpisz swoje imię");
+    var prod = {};
+    czytaj_("PRODUKTY").forEach(function (p) { prod[p.id] = p; });
+    var teraz = new Date().toISOString(), id = nastepneId_("UZUPELNIENIA_ODP");
+    var nowe = (d.answers || []).slice(0, 2000).filter(function (a) {
+      return z.produkty.indexOf(Number(a.productId)) >= 0 && z.pola.indexOf(a.field) >= 0 && String(a.value || "").trim() !== "";
+    }).map(function (a) {
+      var p = prod[Number(a.productId)] || {};
+      return { id: id++, uzupelnienieId: z.id, produktId: Number(a.productId), pole: a.field, wartosc: String(a.value).trim().slice(0, 5000),
+        poprzednia: wartoscPola_(p, a.field), autor: autor, status: "czeka", createdAt: teraz };
+    }).filter(function (a) { return String(a.wartosc) !== String(a.poprzednia); });
+    if (nowe.length) dopiszWiele_("UZUPELNIENIA_ODP", nowe);
+    loguj_({ nazwa: autor + " (link)" }, "uzupełnienie z linku", "UZUPELNIENIA", z.id, nowe.length + " odpowiedzi");
+    return { saved: nowe.length };
   },
 
   /** Po pobraniu CSV do WooCommerce: znacznik eksportu i podmiot OFI (eksport do WP = produkt OFI – zasada Dariusza). */
@@ -2031,7 +2154,11 @@ function oczyscWarianty_(lista) {
   return lista.map(function (v) {
     var vals = {};
     Object.keys((v && v.values) || {}).forEach(function (k) { var x = String(v.values[k] || "").trim(); if (x) vals[k] = x; });
-    return { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price), salePrice: num_(v.salePrice) };
+    var o = { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price), salePrice: num_(v.salePrice) };
+    // Wymiary i waga wariantu (zgłoszenie 29) – tylko gdy wpisane
+    ["productDimensions", "dimensions"].forEach(function (k) { var x = String((v && v[k]) || "").trim(); if (x) o[k] = x; });
+    if (v && v.weight !== undefined && String(v.weight).trim() !== "") o.weight = num_(v.weight);
+    return o;
   }).filter(function (v) { return Object.keys(v.values).length; });
 }
 
@@ -2956,6 +3083,43 @@ function zapiszDetal_(p, blob, folder, aktualizuj) {
 }
 
 /** Dopisuje brakującą kolumnę w karcie (żeby nowe pola działały bez ponownego `instaluj`). */
+
+// Pola produktu, które można zlecić do uzupełnienia (oprócz atrybutów: "attr:<nazwa>")
+var POLA_UZUPELNIEN = {
+  name: { nazwa: "Nazwa" }, origin: { nazwa: "Pochodzenie" }, material: { nazwa: "Materiał" },
+  productDimensions: { nazwa: "Wymiary produktu" }, dimensions: { nazwa: "Wymiary do wysyłki (dł. x szer. x wys. cm)" },
+  weight: { nazwa: "Waga (kg)", liczba: true }, purchaseCost: { nazwa: "Koszt zakupu (zł)", liczba: true },
+  suggestedPrice: { nazwa: "Cena (zł)", liczba: true }, descriptionRaw: { nazwa: "Opis / uwagi", dlugie: true },
+  usp: { nazwa: "Wyróżniki", dlugie: true }, location: { nazwa: "Lokalizacja" }, packageNo: { nazwa: "Nr opakowania" },
+};
+
+function wartoscPola_(p, pole) {
+  if (!p) return "";
+  if (/^attr:/.test(pole)) return String(((p.attributes || {})[pole.slice(5)]) || "");
+  var v = p[pole];
+  return v === undefined || v === null ? "" : String(v);
+}
+
+function kartaUzupelnien_() {
+  ["UZUPELNIENIA", "UZUPELNIENIA_ODP"].forEach(function (n) {
+    if (arkusz_().getSheetByName(n)) return;
+    var sh = arkusz_().insertSheet(n);
+    sh.getRange(1, 1, 1, KARTY[n].length).setValues([KARTY[n]]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+  });
+}
+
+function uzupelnienieZKodu_(kod) {
+  kod = String(kod || "").trim();
+  if (!/^u[0-9a-f]{32}$/.test(kod)) throw new Error("Nieprawidłowy link");
+  kartaUzupelnien_();
+  var z = czytaj_("UZUPELNIENIA").filter(function (x) { return x.kod === kod; })[0];
+  if (!z) throw new Error("Link nie istnieje");
+  if (z.status !== "otwarte") throw new Error("Ten link jest już zamknięty");
+  if (z.wazneDo && new Date(z.wazneDo) < new Date()) throw new Error("Ten link wygasł");
+  return z;
+}
+
 function upewnijKolumne_(nazwa, kol) {
   var sh = karta_(nazwa);
   var nag = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];

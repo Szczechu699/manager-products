@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw } from "lucide-react";
+import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw, Send, Copy } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,8 @@ import { splitMulti } from "@/lib/dictionaries";
 import { internalNames } from "@/lib/dictionaries";
 import { exportWooWithWebp, exportWooUpdate } from "@/lib/exportWoo";
 import { UPDATE_GROUPS } from "@/lib/export";
+import { fillLink } from "@/lib/fillLink";
+import { api } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PRODUCT_STATUSES } from "@contracts/index";
 
@@ -208,6 +210,30 @@ export default function Catalog() {
   const anyFilter = q || status || entity || cat || flag || where || loc || color || pattern;
   const sel = "h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
+  // Link dla innej osoby do uzupełnienia danych (zgłoszenie 28)
+  const [fillOpen, setFillOpen] = useState(false);
+  const [fillFields, setFillFields] = useState<Set<string>>(new Set(["origin", "material", "productDimensions"]));
+  const [fillTitle, setFillTitle] = useState("Uzupełnij dane produktów");
+  const [fillNote, setFillNote] = useState("");
+  const [fillUrl, setFillUrl] = useState("");
+  const [fillErr, setFillErr] = useState("");
+  const [fillBusy, setFillBusy] = useState(false);
+  const FILL_FIELDS: [string, string][] = [
+    ["name", "Nazwa"], ["origin", "Pochodzenie"], ["material", "Materiał"], ["productDimensions", "Wymiary produktu"],
+    ["dimensions", "Wymiary do wysyłki"], ["weight", "Waga"], ["purchaseCost", "Koszt zakupu"], ["suggestedPrice", "Cena"],
+    ["descriptionRaw", "Opis / uwagi"], ["usp", "Wyróżniki"], ["location", "Lokalizacja"], ["packageNo", "Nr opakowania"],
+  ];
+  const fillAttrs: string[] = (settings?.dictionaries || []).filter((d: any) => d.kind !== "slownik").map((d: any) => d.name);
+  const createFill = async () => {
+    const items = picked.size ? list.filter((p: any) => picked.has(p.id)) : list;
+    setFillBusy(true); setFillErr("");
+    try {
+      const r: any = await api("fill.create", { title: fillTitle, note: fillNote, ids: items.map((p: any) => p.id), fields: [...fillFields] });
+      setFillUrl(fillLink(r.code));
+    } catch (e) { setFillErr((e as Error).message); } finally { setFillBusy(false); }
+  };
+  const toggleFill = (k: string) => setFillFields((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+
   const [updOpen, setUpdOpen] = useState(false);
   const [updGroups, setUpdGroups] = useState<Set<string>>(new Set(["opisy", "atrybuty", "zdjecia"]));
   const runUpdate = async () => {
@@ -233,6 +259,51 @@ export default function Catalog() {
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
+      <Dialog open={fillOpen} onOpenChange={(o) => { setFillOpen(o); if (!o) setFillUrl(""); }}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Wyślij do uzupełnienia</DialogTitle></DialogHeader>
+          {fillUrl ? (
+            <div className="space-y-3 text-sm">
+              <p>Link gotowy. Wyślij go osobie, która ma uzupełnić dane – nie potrzebuje konta ani tokenu. Odpowiedzi zatwierdzasz w „Uzupełnienia z linków”.</p>
+              <div className="flex gap-2">
+                <input readOnly className="flex-1 h-9 rounded-md border border-stone-200 px-2 text-xs" value={fillUrl} onFocus={(e) => e.target.select()} />
+                <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(fillUrl)}><Copy className="w-4 h-4 mr-1" />Kopiuj</Button>
+              </div>
+              <Link to="/uzupelnienia" className="text-[#2271b1] underline">Przejdź do zatwierdzania</Link>
+            </div>
+          ) : (
+            <div className="space-y-3 text-sm">
+              <p className="text-stone-600">{picked.size ? `Zaznaczone produkty: ${picked.size}.` : `Produkty z listy: ${list.length} (np. filtr „Z brakami”).`} Druga osoba zobaczy tylko te produkty i wybrane pola.</p>
+              <div>
+                <span className="text-xs text-stone-500">Tytuł</span>
+                <input className="mt-1 w-full h-9 rounded-md border border-stone-200 px-2" value={fillTitle} onChange={(e) => setFillTitle(e.target.value)} />
+              </div>
+              <div>
+                <span className="text-xs text-stone-500">Pola</span>
+                <div className="grid grid-cols-2 gap-1 mt-1">
+                  {FILL_FIELDS.map(([k, l]) => (
+                    <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={fillFields.has(k)} onChange={() => toggleFill(k)} />{l}</label>
+                  ))}
+                </div>
+                {fillAttrs.length > 0 && <p className="text-xs text-stone-500 mt-2">Atrybuty</p>}
+                <div className="grid grid-cols-2 gap-1 mt-1">
+                  {fillAttrs.map((n) => (
+                    <label key={n} className="flex items-center gap-2"><input type="checkbox" checked={fillFields.has(`attr:${n}`)} onChange={() => toggleFill(`attr:${n}`)} />{n}</label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <span className="text-xs text-stone-500">Wiadomość dla tej osoby (opcjonalnie)</span>
+                <textarea className="mt-1 w-full rounded-md border border-stone-200 p-2" rows={2} value={fillNote} onChange={(e) => setFillNote(e.target.value)} />
+              </div>
+              {fillErr && <p className="text-red-600">{fillErr}</p>}
+              <Button className="w-full" disabled={fillBusy || !fillFields.size || !list.length} onClick={createFill}>
+                <Send className="w-4 h-4 mr-1" /> Utwórz link (ważny 30 dni)
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog open={updOpen} onOpenChange={setUpdOpen}>
         <DialogContent>
           <DialogHeader><DialogTitle>Aktualizacja produktów w sklepie</DialogTitle></DialogHeader>
@@ -269,6 +340,10 @@ export default function Catalog() {
             <Button size="sm" variant="secondary" title="CSV do aktualizacji produktów, które już są w sklepie (po SKU)"
               disabled={exporting || !list.length} onClick={() => setUpdOpen(true)}>
               <RefreshCw className="w-4 h-4 mr-1" />Aktualizuj<span className="hidden sm:inline">&nbsp;w sklepie</span>{picked.size ? ` (${picked.size})` : ""}
+            </Button>
+            <Button size="sm" variant="secondary" title="Link dla innej osoby do uzupełnienia danych (zaznaczone albo cała lista)"
+              disabled={!list.length} onClick={() => setFillOpen(true)}>
+              <Send className="w-4 h-4 sm:mr-1" /><span className="hidden sm:inline">Do uzupełnienia</span>
             </Button>
           </div>
         }
