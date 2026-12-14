@@ -41,7 +41,7 @@ function productFromLists(id: any) {
 }
 
 // Po zmianie w danym obszarze odświeżamy tylko to, czego zmiana może dotyczyć
-const DOTYCZY_PRODUKTOW = new Set(["products", "shipments", "codes", "dict", "woo", "drive", "photos", "ai", "fill"]);
+const DOTYCZY_PRODUKTOW = new Set(["products", "shipments", "codes", "dict", "woo", "drive", "photos", "ai", "fill", "inco"]);
 
 type Procedure = {
   useQuery: (input?: any, opts?: any) => { data: any; isLoading: boolean; error: any; refetch: () => Promise<any> };

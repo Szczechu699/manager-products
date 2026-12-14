@@ -7,7 +7,7 @@ import { APP_VERSION, getSettings } from "./api";
 const KLUCZ = "mpCache";
 const MAKS_WIEK = 7 * 24 * 3600 * 1000; // starsze dane wyrzucamy
 // Tylko listy i dane do formularzy; pojedyncze cięższe rzeczy (np. źródła zdjęć) pomijamy
-const POMIN = new Set(["photos.source", "symbols.free", "integrations.state", "woo.stockState", "codes.check"]);
+const POMIN = new Set(["photos.source", "symbols.free", "integrations.state", "woo.stockState", "codes.check", "inco.read", "inco.unifyPreview", "inco.map"]);
 
 function znacznik() {
   const s = getSettings();

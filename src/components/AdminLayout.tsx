@@ -19,6 +19,7 @@ const MENU: { to: string; label: string; icon: typeof Gauge; match?: string[]; c
   { to: "/dostawy", label: "Dostawy", icon: Truck, match: ["/dostawa/"] },
   { to: "/kody", label: "Kody i Symbole", icon: Barcode },
   { to: "/import", label: "Import WooCommerce", icon: Download },
+  { to: "/import-inco", label: "Import Subiekt INCO", icon: Download },
   { to: "/zgloszenia", label: "Zgłoszenia", icon: MessageSquare },
   { to: "/ustawienia", label: "Ustawienia", icon: SettingsIcon },
 ];
