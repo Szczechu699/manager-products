@@ -22,7 +22,7 @@ import { dictByField, productAttributes, type Dict } from "@/lib/dictionaries";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const empty = {
   name: "", category: "", origin: "", material: "", dimensions: "", productDimensions: "", weight: "",
-  purchaseCost: "", suggestedPrice: "", quantity: "1", descriptionRaw: "", usp: "", tags: "", location: "", packageNo: "", photoPrompt: "",
+  purchaseCost: "", suggestedPrice: "", quantity: "1", descriptionRaw: "", usp: "", tags: "", location: "", packageNo: "", photoPrompt: "", entity: "",
   descriptionShort: "", descriptionShop: "", descriptionFb: "", descriptionIg: "",
 };
 type Form = typeof empty;
@@ -211,6 +211,16 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             price={f.suggestedPrice} setPrice={(v) => setF((p) => ({ ...p, suggestedPrice: v }))}
             productDimensions={f.productDimensions} setProductDimensions={(v) => setF((p) => ({ ...p, productDimensions: v }))}
             dicts={dicts} category={f.category} attrs={attrs} setAttrs={setAttrs} settings={settings} highlight={changed}>
+            <div>
+              <Label className="text-xs text-stone-500">Podmiot – gdzie produkt jest teraz</Label>
+              <div className="flex gap-2 mt-1">
+                {["INCO", "OFI"].map((e) => (
+                  <button key={e} type="button" onClick={() => setF((p) => ({ ...p, entity: e }))}
+                    className={`flex-1 h-9 rounded-md border text-sm ${f.entity === e ? "bg-stone-900 text-white border-stone-900" : "bg-white border-stone-200"}`}>{e}</button>
+                ))}
+              </div>
+              <p className="text-[11px] text-stone-500 mt-1">Eksport do WordPressa ustawia OFI samodzielnie; tu zmienisz ręcznie.</p>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs text-stone-500">Lokalizacja</Label>

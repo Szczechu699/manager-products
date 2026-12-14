@@ -62,6 +62,7 @@ export default function Catalog() {
   const entity = params.get("podmiot") || "";
   const cat = params.get("kat") || "";
   const flag = params.get("flaga") || "";
+  const where = params.get("gdzie") || "";
   const loc = params.get("lok") || "";
   const sort = params.get("sort") || "nowe";
   const color = params.get("kolor") || "";
@@ -148,6 +149,12 @@ export default function Catalog() {
         if (flag === "bezKategorii" && p.category) return false;
         if (flag === "woo" && p.source !== "woo") return false;
         if (flag === "rejestracja" && p.source === "woo") return false;
+        if (where === "eksport" && !p.exportedAt) return false;
+        if (where === "bezEksportu" && p.exportedAt) return false;
+        if (where === "sklep" && !p.woo) return false;
+        if (where === "sgtInco" && !p.inco) return false;
+        if (where === "sgtOfi" && !p.ofi) return false;
+        if (where === "bezSgt" && (p.inco || p.ofi)) return false;
         if (words.length) {
           const hay = [p.productId, p.name, p.ean, p.gtin, p.category, p.tags, p.origin, p.material, p.shipment?.name, p.location, p.packageNo,
             ...Object.values(p.attributes || {}), ...(p.variants || []).flatMap((v: any) => Object.values(v.values || {}))].join(" ").toLowerCase();
@@ -156,7 +163,7 @@ export default function Catalog() {
         return true;
       })
       .sort(SORTS[sort]?.fn || SORTS.nowe.fn);
-  }, [products, q, status, entity, cat, flag, sort, loc, color, pattern]);
+  }, [products, q, status, entity, cat, flag, where, sort, loc, color, pattern]);
 
   /** Kafelki siatki zdjęć: produkt = jego główne zdjęcie; produkt z wariantami = osobny kafelek na każde zdjęcie wariantu. */
   const tiles = useMemo(() => {
@@ -196,7 +203,7 @@ export default function Catalog() {
     return n;
   }, [products]);
 
-  const anyFilter = q || status || entity || cat || flag || loc || color || pattern;
+  const anyFilter = q || status || entity || cat || flag || where || loc || color || pattern;
   const sel = "h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
 
   const runExport = async (items: any[]) => {
@@ -261,6 +268,15 @@ export default function Catalog() {
             <option value="">OFI i INCO</option>
             <option>OFI</option>
             <option>INCO</option>
+          </select>
+          <select className={sel} value={where} onChange={(e) => setParam("gdzie", e.target.value)} title="Gdzie produkt już jest">
+            <option value="">WP i Subiekt – wszystkie</option>
+            <option value="eksport">Wyeksportowane do WP (CSV)</option>
+            <option value="bezEksportu">Jeszcze nie eksportowane</option>
+            <option value="sklep">Są w sklepie WP</option>
+            <option value="sgtOfi">Są w Subiekcie OFI</option>
+            <option value="sgtInco">Są w Subiekcie INCO</option>
+            <option value="bezSgt">Nie ma w Subiekcie</option>
           </select>
           <select className={sel} value={loc} onChange={(e) => setParam("lok", e.target.value)}>
             <option value="">Każda lokalizacja</option>
@@ -371,6 +387,7 @@ export default function Catalog() {
                     <td className="p-2 font-mono font-semibold whitespace-nowrap">
                       <Link to={`/produkt/${p.id}`} className="hover:underline">{p.productId}</Link>
                       <div className="text-[10px] font-normal text-stone-400">{p.entity}</div>
+                      <WhereBadges p={p} />
                     </td>
                     <td className="p-2 max-w-xs">
                       <Link to={`/produkt/${p.id}`} className="font-semibold text-[#2271b1] hover:text-[#135e96]">{p.name || <span className="text-stone-400">bez nazwy</span>}</Link>
@@ -426,7 +443,9 @@ export default function Catalog() {
                     <span className="font-mono text-sm font-semibold">{p.productId}</span>
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${STATUS_COLOR[p.status] || ""}`}>{STATUS_LABEL[p.status] || p.status}</span>
                     {p.gtin && <span className="text-[10px] text-emerald-700">GS1</span>}
+                    <span className="text-[10px] text-stone-400">{p.entity}</span>
                   </div>
+                  <WhereBadges p={p} />
                   <div className="font-medium text-stone-900 leading-snug line-clamp-2">{p.name || "bez nazwy"}</div>
                   <div className="text-xs text-stone-500 truncate">{catParts(p.category).slice(-2).join(" › ") || "bez kategorii"}</div>
                   <div className="text-xs text-stone-700">
@@ -454,6 +473,22 @@ export default function Catalog() {
       </Link>
       {viewer && <PhotoViewer photos={productPhotos(viewer)} title={`${viewer.productId} · ${viewer.name || ""}`} onClose={() => setViewer(null)} />}
       <ProductEditDialog product={editing} onClose={() => setEditing(null)} onSaved={() => refetch()} />
+    </div>
+  );
+}
+
+/** Gdzie produkt już jest: eksport CSV do WP, sklep (stany WP), Subiekt OFI (ST_OFI) i INCO (ST_INCO z Magazynu). */
+function WhereBadges({ p }: { p: any }) {
+  const b = (on: boolean, label: string, title: string, cls: string) =>
+    on ? <span title={title} className={`px-1 rounded text-[9px] font-sans font-medium ${cls}`}>{label}</span> : null;
+  const any = p.exportedAt || p.woo || p.ofi || p.inco;
+  if (!any) return null;
+  return (
+    <div className="flex flex-wrap gap-0.5 mt-0.5">
+      {b(!!p.exportedAt && !p.woo, "CSV", `Wyeksportowany do WP ${String(p.exportedAt || "").slice(0, 10)}`, "bg-sky-100 text-sky-800")}
+      {b(!!p.woo, "WP", "Jest w sklepie WordPress (stany ze sklepu)", "bg-sky-100 text-sky-800")}
+      {b(!!p.ofi, "SGT OFI", "Jest w Subiekcie OFI (karta ST_OFI w Magazynie)", "bg-emerald-100 text-emerald-800")}
+      {b(!!p.inco, "SGT INCO", "Jest w Subiekcie INCO (karta ST_INCO w Magazynie)", "bg-amber-100 text-amber-800")}
     </div>
   );
 }

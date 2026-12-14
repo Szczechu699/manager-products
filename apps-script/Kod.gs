@@ -97,7 +97,7 @@ var KARTY = {
     "suggestedPrice", "marginPercent", "quantity", "descriptionRaw", "descriptionShop",
     "descriptionFb", "descriptionIg", "usp", "rawPhotos", "packshotId", "driveFolderId",
     "voiceNoteId", "transcription", "status", "needsReview", "reviewFields", "aiError",
-    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions", "productData"],
+    "createdAt", "updatedAt", "createdBy", "wooId", "source", "imageUrls", "tags", "printedAt", "attributes", "location", "packageNo", "descriptionShort", "photoPrompt", "detailPhotos", "variants", "productDimensions", "productData", "exportedAt"],
   KODY_GS1: ["gtin", "status", "productId", "productRowId", "assignedAt", "assignedBy", "notes"],
   ZGLOSZENIA: ["id", "type", "title", "description", "screen", "appVersion", "device",
     "screenshotId", "status", "priority", "response", "createdAt", "createdBy", "updatedAt"],
@@ -278,7 +278,7 @@ var AKCJE = {
 
   // ─── Produkty ───
   "products.list": function (d) {
-    var st = stanyWoo_(), si = stanyInco_();
+    var st = stanyWoo_(), si = stanyInco_(), so = symboleOfi_();
     var dostawy = {};
     czytaj_("DOSTAWY").forEach(function (s) { dostawy[s.id] = s; });
     return czytaj_("PRODUKTY")
@@ -289,7 +289,7 @@ var AKCJE = {
         if (d.missingField && (p.reviewFields || []).indexOf(d.missingField) < 0) return false;
         return true;
       })
-      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || null; return p; })
+      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || null; p.ofi = !!so[String(p.productId)]; return p; })
       .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
   },
 
@@ -317,6 +317,7 @@ var AKCJE = {
     if (!p) throw new Error("Produkt nie istnieje");
     p.woo = stanyWoo_()[String(p.productId)] || null;
     p.inco = stanyInco_()[String(p.productId)] || null;
+    p.ofi = !!symboleOfi_()[String(p.productId)];
     // Sprawdzanie folderu na Dysku trwa kilka sekund – aplikacja 0.14+ robi to osobno (products.syncPhotos) w tle.
     if (!d.skipSync) { try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ } }
     p.shipment = znajdz_("DOSTAWY", p.shipmentId);
@@ -416,6 +417,31 @@ var AKCJE = {
     return przetworzProdukt_(d.productId, u.nazwa);
   },
 
+  /** Po pobraniu CSV do WooCommerce: znacznik eksportu i podmiot OFI (eksport do WP = produkt OFI – zasada Dariusza). */
+  "products.markExported": function (d, u) {
+    var ids = (d.ids || []).map(String);
+    if (!ids.length) return { updated: 0 };
+    upewnijKolumne_("PRODUKTY", "exportedAt");
+    var teraz = new Date().toISOString();
+    // Jedno czytanie i jeden zapis dwóch kolumn – szybko także przy setkach produktów
+    var sh = karta_("PRODUKTY");
+    var w = sh.getDataRange().getValues();
+    var nag = w[0], kId = nag.indexOf("id"), kE = nag.indexOf("exportedAt"), kP = nag.indexOf("entity");
+    var n = 0, kolE = [], kolP = [];
+    for (var i = 1; i < w.length; i++) {
+      var trafiony = ids.indexOf(String(w[i][kId])) >= 0;
+      if (trafiony) n++;
+      kolE.push([trafiony ? teraz : w[i][kE]]);
+      kolP.push([trafiony ? "OFI" : w[i][kP]]);
+    }
+    if (n) {
+      sh.getRange(2, kE + 1, kolE.length, 1).setNumberFormat("@").setValues(kolE);
+      sh.getRange(2, kP + 1, kolP.length, 1).setValues(kolP);
+    }
+    loguj_(u, "eksport CSV do WooCommerce", "PRODUKTY", "", n + " produktów → OFI");
+    return { updated: n, at: teraz };
+  },
+
   "products.update": function (d, u) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
@@ -425,6 +451,10 @@ var AKCJE = {
     if (d.productDimensions !== undefined) upewnijKolumne_("PRODUKTY", "productDimensions");
     var zm = {};
     if (d.clearAiError) zm.aiError = "";
+    if (d.entity !== undefined && d.entity !== null && d.entity !== "") {
+      if (d.entity !== "OFI" && d.entity !== "INCO") throw new Error("Podmiot to OFI albo INCO");
+      if (d.entity !== p.entity) zm.entity = d.entity;
+    }
     // EAN wpisany ręcznie (Dane produktu → Magazyn); pusty = EAN wewnętrzny z Symbolu
     if (d.ean !== undefined && d.ean !== null && String(d.ean).trim() !== String(p.ean || "")) {
       var nowyEan = String(d.ean).trim() || eanZNumeru_(parseInt(p.productId, 10));
@@ -1616,6 +1646,7 @@ function pobierzStany() {
   var w = {};
   if (wlasciwosc_("WOO_STANY_KEY")) { try { w.woo = pobierzStanyWoo(); } catch (e) { w.wooError = e.message; } }
   try { w.inco = pobierzStanyInco_(); } catch (e) { w.incoError = e.message; }
+  CacheService.getScriptCache().remove("symboleOfi"); // przy następnym otwarciu listy świeże „jest w Subiekcie OFI”
   if (w.wooError && !w.inco) throw new Error(w.wooError);
   return w;
 }
@@ -1663,6 +1694,35 @@ function stanyInco_() {
   });
   var json = JSON.stringify(m);
   if (json.length < 95000) c.put("stanyInco", json, 600);
+  return m;
+}
+
+/**
+ * { Symbol: true } – produkty, które są w Subiekcie OFI (karta ST_OFI arkusza Magazyn, sama kolumna Symbol).
+ * Pamięć podręczna 30 min; błąd odczytu nie blokuje listy produktów.
+ */
+function symboleOfi_() {
+  var c = CacheService.getScriptCache();
+  var z = c.get("symboleOfi");
+  if (z) try { return JSON.parse(z); } catch (e) { /* od nowa */ }
+  var m = {};
+  try {
+    var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+    var sh = id && SpreadsheetApp.openById(id).getSheetByName("ST_OFI");
+    if (sh) {
+      var w = sh.getDataRange().getValues();
+      var nagW = -1, kol = 0;
+      for (var r = 0; r < Math.min(w.length, 15) && nagW < 0; r++) {
+        for (var j = 0; j < w[r].length; j++) if (/^symbol$/i.test(String(w[r][j]).trim())) { nagW = r; kol = j; }
+      }
+      for (var i = nagW + 1; nagW >= 0 && i < w.length; i++) {
+        var sym = String(w[i][kol]).trim();
+        if (sym) m[/^\d+$/.test(sym) ? String(parseInt(sym, 10)) : sym] = 1;
+      }
+    }
+  } catch (e) { return m; }
+  var json = JSON.stringify(m);
+  if (json.length < 95000) c.put("symboleOfi", json, 1800);
   return m;
 }
 

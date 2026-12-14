@@ -3,6 +3,7 @@
 import { toast } from "sonner";
 import { buildWooCsv, downloadText } from "@/lib/export";
 import { missingWeb, prepareWebImages } from "@/lib/webImages";
+import { api } from "@/lib/api";
 
 export async function exportWooWithWebp(products: any[], skip: Set<string>, filename: string) {
   const todo = products.reduce((a, p) => a + missingWeb(p).length, 0);
@@ -16,5 +17,8 @@ export async function exportWooWithWebp(products: any[], skip: Set<string>, file
     else toast.success(`Zdjęcia WebP gotowe (${todo}).`, { id: t });
   }
   downloadText(buildWooCsv(list, skip), filename);
+  // Znacznik „wyeksportowany do WP” + podmiot OFI (zgłoszenie 21). Błąd nie psuje pobranego pliku.
+  try { await api("products.markExported", { ids: list.map((p) => p.id) }); }
+  catch (e) { toast.error(`CSV pobrany, ale nie zapisałem znacznika eksportu: ${(e as Error).message}`); }
   return list;
 }
