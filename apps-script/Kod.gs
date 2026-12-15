@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.20.2"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.20.3"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -432,6 +432,10 @@ var AKCJE = {
       });
       zmien_("PRODUKTY", p.id, { variants: zWar });
       p.variants = zWar;
+    }
+    // Zdjęcia wariantów od razu z nazwą R<id>_<SKU wariantu>_<nr wariantu>
+    if ((p.variants || []).some(function (v) { return v.photo && v.sku; })) {
+      try { nazwijZdjeciaWariantow_(p); } catch (e) { loguj_(u, "BLAD nazwy zdjęć wariantów", "PRODUKTY", p.id, String(e.message || e)); }
     }
     var doAI = !!(glos || zdjecia.length || p.name || p.descriptionRaw || p.transcription);
     var braki = brakujacePola_(p);
@@ -2902,27 +2906,38 @@ function rodzicZWariantami_(p) {
   return !!(p && p.productData && p.productData.type === "variable" && Array.isArray(p.variants) && p.variants.length);
 }
 
-/** Nazwa pliku zdjęcia wariantu na Dysku: „<SKU wariantu>_WARIANT <nazwa produktu> – <wartości>.jpg”. */
+/**
+ * Nazwa pliku zdjęcia wariantu na Dysku: „<nr produktu nadrzędnego>_<SKU wariantu>_<nr wariantu>.jpg”,
+ * np. R5_1601_1.jpg (nr wariantu = pozycja na liście wariantów, od 1). Zdjęcie wspólne kilku wariantów: R5_1601_1_1602_2.jpg.
+ */
 function nazwaZdjeciaWariantu_(p, v, rozsz) {
-  var wart = Object.keys(v.values || {}).map(function (k) { return v.values[k]; }).filter(String).join(", ");
-  return bezpiecznaNazwa_(v.sku + "_WARIANT " + (p.name || "") + (wart ? " – " + wart : "")).slice(0, 150) + (rozsz || ".jpg");
+  var lista = Array.isArray(v) ? v : [v];
+  var czesci = lista.map(function (x) {
+    var nr = (p.variants || []).indexOf(x) + 1;
+    if (!nr) (p.variants || []).forEach(function (w, i) { if (!nr && w && w.sku && String(w.sku) === String(x.sku)) nr = i + 1; });
+    return String(x.sku) + "_" + (nr || 1);
+  });
+  return bezpiecznaNazwa_(p.productId + "_" + czesci.join("_")).slice(0, 150) + (rozsz || ".jpg");
 }
 
 /**
- * Po zapisie wariantów: zdjęcie przypisane do JEDNEGO wariantu dostaje nazwę z SKU wariantu i nazwą produktu
- * (łatwo znaleźć na Dysku). Nie rusza packshotu głównego ani zdjęcia użytego przez kilka wariantów.
+ * Po zapisie wariantów: zdjęcie wariantu dostaje nazwę rodzic_SKU_nr wariantu (R5_1601_1.jpg),
+ * zdjęcie wspólne kilku wariantów – wszystkie ich SKU. Nie rusza packshotu głównego.
  */
 function nazwijZdjeciaWariantow_(p) {
-  var ile = {};
-  (p.variants || []).forEach(function (v) { if (v && v.photo) ile[v.photo] = (ile[v.photo] || 0) + 1; });
-  var zmienione = 0;
+  var skuZdjecia = {}, kolejnosc = [];
   (p.variants || []).forEach(function (v) {
-    if (!v || !v.photo || !v.sku || /^#/.test(v.photo) || ile[v.photo] > 1 || v.photo === p.packshotId) return;
+    if (!v || !v.photo || !v.sku || /^#/.test(v.photo) || v.photo === p.packshotId) return;
+    if (!skuZdjecia[v.photo]) { skuZdjecia[v.photo] = []; kolejnosc.push(v.photo); }
+    skuZdjecia[v.photo].push(v);
+  });
+  var zmienione = 0;
+  kolejnosc.forEach(function (id) {
     var f;
-    try { f = DriveApp.getFileById(v.photo); } catch (e) { return; }
+    try { f = DriveApp.getFileById(id); } catch (e) { return; }
     var stara = f.getName();
     var m = stara.match(/\.[a-z0-9]{2,5}$/i);
-    var nowa = nazwaZdjeciaWariantu_(p, v, m ? m[0] : ".jpg");
+    var nowa = nazwaZdjeciaWariantu_(p, skuZdjecia[id], m ? m[0] : ".jpg");
     if (stara === nowa) return;
     try {
       if (!f.getDescription()) f.setDescription(ZRODLO_PREFIKS + stara); // pierwotna nazwa zostaje w opisie pliku
@@ -3240,7 +3255,7 @@ function synchronizujZdjecia_(p) {
   Object.keys(wFolderze).sort(function (a, b) { return wFolderze[a].localeCompare(wFolderze[b]); }).forEach(function (id) {
     if (znane[id]) return;
     var n = wFolderze[id];
-    if (/_PACKSHOT_TEST/i.test(n) || /_WARIANT/i.test(n)) return;
+    if (/_PACKSHOT_TEST/i.test(n) || /_WARIANT|_SKU_/i.test(n) || /^R\d+_\d+_\d+(_\d+_\d+)*\.[a-z0-9]+$/i.test(n)) return;
     if (/_PACKSHOT/i.test(n)) { if (!pack) pack = id; return; }
     if (/_DETAL/i.test(n)) { if (life) life.push(id); return; }
     raw.push(id); nowe.push(n);
