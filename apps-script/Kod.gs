@@ -1326,7 +1326,8 @@ var AKCJE = {
         }
         var ean = /^1234567\d{6}$/.test(r.gtin || "") ? r.gtin : "";
         var gtin = r.gtin && !ean ? r.gtin : "";
-        var ist = po[sku];
+        // Najpierw po ID z WooCommerce: produkt mógł w aplikacji dostać inny Symbol albo znacznik R… (stare SKU zostało w WP)
+        var ist = (r.wooId && poWoo[String(r.wooId)]) || po[sku];
         if (ist) {
           var zm = { wooId: String(r.wooId || "") };
           if (!ist.ean && ean) zm.ean = ean;
