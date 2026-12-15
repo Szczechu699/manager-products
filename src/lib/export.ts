@@ -104,6 +104,15 @@ function exportAttrs(p: any, skip: Set<string>): { pairs: [string, string][]; va
   return { pairs: [...vPairs, ...rest], variantNames };
 }
 
+/** Opis celny: WooCommerce przyjmuje zwykły tekst do 35 znaków (bez emoji i znaków specjalnych) – skracamy na granicy słowa. */
+export function customsText(t: unknown): string {
+  const s = String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/Ł/g, "L")
+    .replace(/[^A-Za-z0-9 ,.-]/g, " ").replace(/\s+/g, " ").trim();
+  if (s.length <= 35) return s;
+  const cut = s.slice(0, 36), sp = cut.lastIndexOf(" ");
+  return (sp > 10 ? cut.slice(0, sp) : s.slice(0, 35)).replace(/[ ,.-]+$/, "");
+}
+
 /** Znacznik rodzica z wariantami w aplikacji („R” + id) – to nie jest SKU. */
 export const isParentMarker = (s: unknown) => /^R\d+$/.test(String(s || ""));
 /** ID rodzica do CSV: prawdziwe ID z WooCommerce albo stały numer zastępczy (970000000 + id w aplikacji). */
@@ -179,7 +188,7 @@ function wooTable(products: any[], skip: Set<string>, update = false): { head: s
     const extra = (sale: string, from: string, to: string) => [
       sale, sale ? from : "", sale ? to : "", manage ? backorders : "", manage ? pd.lowStock || "" : "",
       pd.shippingClass || "", list(pd.upsells), list(pd.crossSells), type === "grouped" ? list(pd.grouped) : "",
-      pd.hsCode || "", pd.customsDescription || "",
+      pd.hsCode || "", customsText(pd.customsDescription),
     ];
     const dims = String(p.dimensions || "").match(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/);
     const qty = isVariable ? variants.reduce((a, v) => a + (Number(v.qty) || 0), 0) : Number(p.quantity) || 1;

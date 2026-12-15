@@ -214,7 +214,7 @@ export default function ProductDataPanel({
               </div>
               <div className={row}>
                 <Label className={lbl}>Opis celny</Label>
-                <Input className={hl("customsDescription")} value={pd.customsDescription || ""} onChange={(e) => up({ customsDescription: e.target.value })} placeholder="np. handmade beaded bracelet" />
+                <Input className={hl("customsDescription")} value={pd.customsDescription || ""} maxLength={35} onChange={(e) => up({ customsDescription: e.target.value })} placeholder="np. handmade beaded bracelet (do 35 znaków)" />
               </div>
             </>
           )}

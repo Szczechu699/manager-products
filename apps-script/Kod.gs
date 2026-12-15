@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.22.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.22.2"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -922,7 +922,7 @@ var AKCJE = {
     // Dane celne z AI (kod HS, kraj, opis) – formularz wpisuje je do Dane produktu → Wysyłka
     var c = op.customs || {};
     var celne = { hsCode: String(c.hsCode || "").replace(/\D/g, "").slice(0, 10), customsCountry: /^[A-Za-z]{2}$/.test(String(c.country || "")) ? String(c.country).toUpperCase() : "",
-      customsDescription: String(c.description || "").slice(0, 200) };
+      customsDescription: opisCelny_(c.description) };
     if (!d.preview) {
       upewnijKolumne_("PRODUKTY", "productData");
       var pd = Object.assign({}, p.productData || {});
@@ -2581,6 +2581,18 @@ function dopiszWooIdWariantom_(war, zrodlo) {
   return n;
 }
 
+/**
+ * Opis celny (WooCommerce): zwykły tekst, najwyżej 35 znaków, bez emoji i znaków specjalnych.
+ * Dłuższy jest skracany na granicy słowa.
+ */
+function opisCelny_(t) {
+  t = String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[łŁ]/g, function (x) { return x === "ł" ? "l" : "L"; })
+    .replace(/[^A-Za-z0-9 ,.\-]/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length <= 35) return t;
+  var cut = t.slice(0, 36), sp = cut.lastIndexOf(" ");
+  return (sp > 10 ? cut.slice(0, sp) : t.slice(0, 35)).replace(/[ ,.\-]+$/, "");
+}
+
 /** „Dane produktu”: tylko znane pola, w bezpiecznej postaci. */
 function oczyscDaneProduktu_(d) {
   d = d || {};
@@ -2591,7 +2603,7 @@ function oczyscDaneProduktu_(d) {
     salePrice: tekst(d.salePrice, 20), saleFrom: tekst(d.saleFrom, 10), saleTo: tekst(d.saleTo, 10),
     manageStock: d.manageStock !== false, backorders: ["no", "notify", "yes"].indexOf(d.backorders) >= 0 ? d.backorders : "no",
     lowStock: tekst(d.lowStock, 10), soldIndividually: !!d.soldIndividually, shippingClass: tekst(d.shippingClass, 100),
-    hsCode: tekst(d.hsCode, 20), customsCountry: tekst(d.customsCountry, 2).toUpperCase(), customsDescription: tekst(d.customsDescription, 300),
+    hsCode: tekst(d.hsCode, 20), customsCountry: tekst(d.customsCountry, 2).toUpperCase(), customsDescription: opisCelny_(d.customsDescription),
     upsells: symbole(d.upsells), crossSells: symbole(d.crossSells), grouped: symbole(d.grouped),
     variantAttrs: (Array.isArray(d.variantAttrs) ? d.variantAttrs : []).map(function (x) { return tekst(x, 100); }).filter(String),
   };
@@ -3290,7 +3302,7 @@ function przetworzProdukt_(id, kto) {
       var hs = String(cel.hsCode || "").replace(/\D/g, "").slice(0, 10);
       if (hs && !pdA.hsCode) pdA.hsCode = hs;
       if (/^[A-Za-z]{2}$/.test(String(cel.country || "")) && !pdA.customsCountry) pdA.customsCountry = String(cel.country).toUpperCase();
-      if (cel.description && !pdA.customsDescription) pdA.customsDescription = String(cel.description).slice(0, 200);
+      if (cel.description && !pdA.customsDescription) pdA.customsDescription = opisCelny_(cel.description);
       upewnijKolumne_("PRODUKTY", "productData");
       zm.productData = pdA;
     } catch (e) { bledy.push("opisy: " + e.message); }
@@ -3461,7 +3473,7 @@ function generujOpisy_(p, ust) {
     "\n\nZwróć wyłącznie JSON: {" +
     "\"customs\": dane celne do wysyłki poza UE: {\"hsCode\": kod taryfy celnej HS/CN, 6–8 cyfr, najlepiej pasujący do produktu, " +
     "\"country\": dwuliterowy kod ISO kraju pochodzenia (z pola pochodzenie lub atrybutów, pusty gdy nieznany), " +
-    "\"description\": krótki opis celny po angielsku, 3–8 słów, np. \"handmade glass bead bracelet\"}, " +
+    "\"description\": krótki opis celny po angielsku, NAJWYŻEJ 35 znaków (ze spacjami), same litery i spacje, np. \"handmade glass bead bracelet\"}, " +
     "\"shop\": opis do sklepu 120–200 słów w HTML (akapity <p>, potem lista <ul><li> z cechami: materiał, wymiary, pochodzenie, rodzaj itp.; " +
     "nazwa cechy pogrubiona, np. <li><strong>Materiał:</strong> bawełna</li>; gdy warianty mają różne wymiary – podaj je przy każdym wariancie, np. <li><strong>Wymiary:</strong> czarne 200 cm, szare 220 cm</li>), pod SEO, " +
     "\"short\": krótki opis do WooCommerce, 1–2 zdania, bez HTML, " +
