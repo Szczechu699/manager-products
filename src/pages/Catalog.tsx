@@ -172,7 +172,7 @@ export default function Catalog() {
         if (flag === "rejestracja" && p.source === "woo") return false;
         if (where === "eksport" && !p.exportedAt) return false;
         if (where === "bezEksportu" && p.exportedAt) return false;
-        if (where === "sklep" && !p.woo) return false;
+        if (where === "sklep" && !p.woo && !p.wooId) return false;
         if (where === "sgtInco" && !p.inco) return false;
         if (where === "sgtOfi" && !p.ofi) return false;
         if (where === "bezSgt" && (p.inco || p.ofi)) return false;
@@ -627,11 +627,11 @@ function WhereBadges({ p }: { p: any }) {
     <span title={title} className={`px-1 rounded text-[9px] font-sans font-medium ${on ? cls : "bg-stone-100 text-stone-400"}`}>{label}</span>;
   const z = p.zlec || (p.zlecVar ? Object.values(p.zlecVar)[0] : null) as any;
   const sgt = readyForShop(p);
-  const wp = !!(p.exportedAt || p.woo);
+  const wp = !!(p.exportedAt || p.woo || p.wooId); // wooId = produkt z importu WP albo połączony z nim
   return (
     <div className="flex flex-wrap gap-0.5 mt-0.5">
       {b(sgt, "SGT", sgt ? "Jest w Subiekcie OFI" : "Jeszcze nie ma go w Subiekcie OFI", "bg-blue-100 text-blue-800")}
-      {b(wp, "WP", p.woo ? "Jest w sklepie WordPress" : p.exportedAt ? `Wyeksportowany do WP ${String(p.exportedAt).slice(0, 10)}` : "Jeszcze nie wyeksportowany do WP", "bg-violet-100 text-violet-800")}
+      {b(wp, "WP", p.woo || p.wooId ? `Jest w sklepie WordPress${p.wooId ? ` (ID ${p.wooId})` : ""}` : p.exportedAt ? `Wyeksportowany do WP ${String(p.exportedAt).slice(0, 10)}` : "Jeszcze nie wyeksportowany do WP", "bg-violet-100 text-violet-800")}
       {p.inco && b(true, "SGT INCO", "Jest w Subiekcie INCO (karta ST_INCO w Magazynie)", "bg-amber-100 text-amber-800")}
       {z && b(true, `MAG: ${z.st}`, `Zlecenie ${z.id} (${z.ruch}) w Magazynie: ${z.st}${z.done !== null ? `, wykonano ${z.done} z ${z.q}` : ""}${z.uw ? ` – ${z.uw}` : ""}`, ZLEC_STATUS_COLOR[z.st] || "bg-stone-100 text-stone-700")}
     </div>

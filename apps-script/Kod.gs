@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.22.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.22.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -301,7 +301,7 @@ var AKCJE = {
         if (d.missingField && (p.reviewFields || []).indexOf(d.missingField) < 0) return false;
         return true;
       })
-      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || si[symbolInco_(p)] || null; p.ofi = !!so[String(p.productId)]; dolaczZlecenia_(p, zl); return p; })
+      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = stanWooDla_(st, p); p.inco = si[String(p.productId)] || si[symbolInco_(p)] || null; p.ofi = !!so[String(p.productId)]; dolaczZlecenia_(p, zl); return p; })
       .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
   },
 
@@ -327,7 +327,7 @@ var AKCJE = {
   "products.get": function (d) {
     var p = znajdz_("PRODUKTY", d.id);
     if (!p) throw new Error("Produkt nie istnieje");
-    p.woo = stanyWoo_()[String(p.productId)] || null;
+    p.woo = stanWooDla_(stanyWoo_(), p);
     var si1 = stanyInco_();
     p.inco = si1[String(p.productId)] || si1[symbolInco_(p)] || null;
     p.ofi = !!symboleOfi_()[String(p.productId)];
@@ -1326,7 +1326,8 @@ var AKCJE = {
         }
         var ean = /^1234567\d{6}$/.test(r.gtin || "") ? r.gtin : "";
         var gtin = r.gtin && !ean ? r.gtin : "";
-        var ist = po[sku];
+        // Najpierw po ID z WooCommerce: produkt mógł w aplikacji dostać inny Symbol albo znacznik R… (stare SKU zostało w WP)
+        var ist = (r.wooId && poWoo[String(r.wooId)]) || po[sku];
         if (ist) {
           var zm = { wooId: String(r.wooId || "") };
           if (!ist.ean && ean) zm.ean = ean;
@@ -2226,7 +2227,8 @@ function pobierzStanyWoo() {
     if (lista.length < 100) break;
   }
   var teraz = new Date().toISOString();
-  var wiersze = produkty.filter(function (p) { return p.sku; }).map(function (p) {
+  // Rodzic z wariantami bez SKU (zgł. 30) też – w kolumnie sku jako „id:<ID w WooCommerce>”
+  var wiersze = produkty.filter(function (p) { return p.sku || p.type === "variable"; }).map(function (p) {
     var war = "";
     if (p.type === "variable") {
       try {
@@ -2235,7 +2237,7 @@ function pobierzStanyWoo() {
         }));
       } catch (e) { war = ""; }
     }
-    return [String(p.sku), p.id, wooTekst_(p.name), p.type, p.status, p.stock_quantity === null ? "" : p.stock_quantity, p.stock_status, war, teraz];
+    return [p.sku ? String(p.sku) : "id:" + p.id, p.id, wooTekst_(p.name), p.type, p.status, p.stock_quantity === null ? "" : p.stock_quantity, p.stock_status, war, teraz];
   });
   var ss = arkusz_();
   var sh = ss.getSheetByName("STANY_WOO") || ss.insertSheet("STANY_WOO");
@@ -2247,7 +2249,12 @@ function pobierzStanyWoo() {
   return { products: wiersze.length, seconds: Math.round((Date.now() - t0) / 100) / 10, at: teraz };
 }
 
-/** { Symbol/SKU: { id, q, s, st, v } } – z karty STANY_WOO, w pamięci podręcznej na 10 minut. */
+/** Stan ze sklepu dla produktu: po SKU (Symbolu), a rodzic bez SKU – po ID z WooCommerce. */
+function stanWooDla_(st, p) {
+  return st[String(p.productId)] || (p.wooId ? st["id:" + p.wooId] : null) || null;
+}
+
+/** { Symbol/SKU albo „id:<ID>”: { id, q, s, st, v } } – z karty STANY_WOO, w pamięci podręcznej na 10 minut. */
 function stanyWoo_() {
   var c = CacheService.getScriptCache();
   var z = c.get("stanyWoo");
