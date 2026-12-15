@@ -11,6 +11,7 @@ import { productAttributes } from "@/lib/dictionaries";
 import ProductEditDialog from "@/components/ProductEditDialog";
 import SymbolPicker from "@/components/SymbolPicker";
 import ParentMarkerFix from "@/components/ParentMarkerFix";
+import WooLinkPanel from "@/components/WooLinkPanel";
 import LabelPrintPanel from "@/components/LabelPrintPanel";
 import { eanSvg } from "@/lib/ean";
 import { PHOTO_STYLES } from "@/lib/photoroom";
@@ -234,6 +235,7 @@ export default function ProductView() {
               </p>
             )}
             <ParentMarkerFix product={product} onSaved={() => refetch()} />
+            <WooLinkPanel product={product} onSaved={() => refetch()} />
             {!varParent && <>
             <div>
               <span className="text-stone-500">EAN wewnętrzny (etykieta)</span>

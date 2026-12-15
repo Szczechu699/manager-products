@@ -322,8 +322,8 @@ export default function Catalog() {
         <DialogContent>
           <DialogHeader><DialogTitle>Aktualizacja produktów w sklepie</DialogTitle></DialogHeader>
           <p className="text-sm text-stone-600">
-            {picked.size ? `Zaznaczone produkty: ${picked.size}.` : `Produkty z listy: ${list.length}.`} Plik CSV ma SKU (Symbol) i tylko wybrane kolumny.
-            Stany, status publikacji i EAN zostają bez zmian. Warianty z własnym SKU aktualizują się razem z produktem, bez SKU są pomijane.
+            {picked.size ? `Zaznaczone produkty: ${picked.size}.` : `Produkty z listy: ${list.length}.`} Plik CSV ma ID z WordPressa, SKU (Symbol) i tylko wybrane kolumny.
+            Produkty i warianty z importu WP sklep znajdzie po ID, więc dostaną SKU z aplikacji (także nowe). Stany i status publikacji zostają bez zmian.
           </p>
           <div className="space-y-1.5">
             {UPDATE_GROUPS.map((g) => (

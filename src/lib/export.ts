@@ -16,6 +16,7 @@ const HEADERS = [
 
 export interface Variant {
   values: Record<string, string>; photo?: string; qty?: number; price?: string | number; salePrice?: string | number;
+  wooId?: string; // ID wariantu w WooCommerce (import z WP) – do aktualizacji w sklepie
   sku?: string; ean?: string; gtin?: string; // od 14.12 wariant ma własny Symbol (SKU) i EAN wewnętrzny, GS1 opcjonalnie
   productDimensions?: string; // wymiary wariantu do opisu (np. dł. 220 cm) – opis wariantu w sklepie
   weight?: string | number; dimensions?: string; // do wysyłki – puste = jak rodzic
@@ -121,7 +122,10 @@ const q = (c: unknown) => `"${String(c ?? "").replace(/"/g, '""')}"`;
 const toCsv = (head: string[], rows: string[][]) =>
   [head.map((h) => (/[",]/.test(h) ? q(h) : h)).join(","), ...rows.map((r) => r.map(q).join(","))].join("\n");
 
-/** Grupy kolumn do aktualizacji istniejących produktów (importer WooCommerce: „Aktualizuj istniejące produkty”, dopasowanie po SKU). */
+/**
+ * Grupy kolumn do aktualizacji istniejących produktów (importer WooCommerce: „Aktualizuj istniejące produkty”).
+ * Dopasowanie po ID z WooCommerce (produkt i wariant z importu WP), a bez ID – po SKU.
+ */
 export const UPDATE_GROUPS: { key: string; label: string; match: (h: string) => boolean }[] = [
   { key: "nazwa", label: "Nazwa", match: (h) => h === "Nazwa" },
   { key: "opisy", label: "Opisy (krótki i pełny)", match: (h) => h === "Krótki opis" || h === "Opis" },
@@ -130,26 +134,29 @@ export const UPDATE_GROUPS: { key: string; label: string; match: (h: string) => 
   { key: "ceny", label: "Ceny i promocje", match: (h) => ["Cena", "Sale price", "Date sale price starts", "Date sale price ends"].includes(h) },
   { key: "kategorie", label: "Kategorie i znaczniki", match: (h) => h === "Kategorie" || h === "Znaczniki" },
   { key: "wysylka", label: "Waga, wymiary, klasa wysyłkowa", match: (h) => ["Waga (kg)", "Długość (cm)", "Szerokość (cm)", "Wysokość (cm)", "Shipping class"].includes(h) },
+  { key: "ean", label: "EAN (GTIN)", match: (h) => h === "GTIN, UPC, EAN, or ISBN" },
   { key: "celne", label: "Dane celne", match: (h) => ["Kraj pochodzenia", "Commodity code (HS code)", "Customs description"].includes(h) },
 ];
 
 /**
- * CSV do aktualizacji produktów, które już są w sklepie: SKU + tylko wybrane kolumny.
- * Bez stanów, statusu publikacji, typu i EAN (stany prowadzi Subiekt/OmniSync). Warianty bez SKU importer
- * dopasowuje tylko po ID, więc takie wiersze są pomijane; warianty z własnym SKU idą razem z rodzicem.
+ * CSV do aktualizacji produktów, które już są w sklepie: ID z WooCommerce i SKU + tylko wybrane kolumny.
+ * Bez stanów, statusu publikacji i typu (stany prowadzi Subiekt/OmniSync). Wiersz z ID z WP importer dopasowuje po ID,
+ * więc SKU z aplikacji ZASTĘPUJE stare SKU w sklepie (np. wariant dodany tylko w WP dostaje Symbol z Subiekta).
+ * Wiersz bez ID dopasowuje po SKU; bez ID i bez SKU – pomijany.
  */
 export function buildWooUpdateCsv(products: any[], skip: Set<string>, groups: Set<string>) {
-  const { head, rows } = wooTable(products, skip);
+  const { head, rows } = wooTable(products, skip, true);
   const sku = head.indexOf("SKU"), idc = head.indexOf("ID");
-  // Rodzic bez SKU (zgł. 30) aktualizuje się po ID z WooCommerce – tylko gdy je znamy (import z WP), nie numer zastępczy
+  // ID tylko prawdziwe (z importu WP), nie numer zastępczy 970000000+ z eksportu nowych produktów
   const realId = (r: string[]) => /^\d+$/.test(r[idc] || "") && Number(r[idc]) < 970000000;
   const keep = head.map((h, i) => i === sku || i === idc || UPDATE_GROUPS.some((g) => groups.has(g.key) && g.match(h)) ? i : -1).filter((i) => i >= 0);
-  // Warianty z własnym SKU też się aktualizują (importer dopasuje je po SKU); bez SKU – pomijane
+  // Warianty: po ID z WP, a bez niego po własnym SKU; bez obu – pomijane
   const out = rows.filter((r) => String(r[sku] || "").trim() || realId(r)).map((r) => keep.map((i) => (i === idc && !realId(r) ? "" : r[i])));
   return { csv: toCsv(keep.map((i) => head[i]), out), count: out.length, skipped: products.length - out.length };
 }
 
-function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: string[][] } {
+/** update = CSV do aktualizacji: w kolumnie ID prawdziwe ID z WooCommerce produktu i wariantów (gdy są znane). */
+function wooTable(products: any[], skip: Set<string>, update = false): { head: string[]; rows: string[][] } {
   const nAttr = Math.max(0, ...products.map((p) => exportAttrs(p, skip).pairs.length));
   const attrHeaders: string[] = [];
   for (let i = 1; i <= nAttr; i++) attrHeaders.push(`Nazwa atrybutu ${i}`, `Wartości atrybutu ${i}`, `Atrybut ${i} widoczny`, `Atrybut ${i}: globalny`, `Attribute ${i} default`);
@@ -182,8 +189,9 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
     // importer WooCommerce tworzy z niego nowy produkt i pamięta numer (_original_id), więc ponowny import nie dubluje.
     const noSku = isVariable && isParentMarker(p.productId);
     const parentRef = noSku ? `id:${parentWooId(p)}` : String(p.productId);
+    const realWoo = /^\d+$/.test(String(p.wooId || "")) ? String(p.wooId) : "";
     rows.push([
-      noSku ? String(parentWooId(p)) : "",
+      update && realWoo ? realWoo : noSku ? String(parentWooId(p)) : "",
       type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", noSku ? "" : p.productId,
       isVariable ? "" : p.gtin || p.ean || "", // rodzic z wariantami bez kodu (zgł. 30); GS1, a gdy go nie ma – EAN wewnętrzny (Sellassist/OmniSync mogą po nim łączyć; do Google nie wysyłać jako GTIN – ustawienie feedu)
       p.name || "", "-1", "0", "visible", // -1 = szkic
@@ -205,7 +213,7 @@ function wooTable(products: any[], skip: Set<string>): { head: string[]; rows: s
         cells.push(n ? n : "", n ? v.values[n] || "" : "", "", n ? "1" : "", "");
       }
       rows.push([
-        "", "variation", v.sku || "", v.gtin || v.ean || "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
+        update && /^\d+$/.test(String(v.wooId || "")) ? String(v.wooId) : "", "variation", v.sku || "", v.gtin || v.ean || "", `${p.name || p.productId} – ${variantLabel(v, variantNames)}`, (Number(v.qty) || 0) > 0 ? "1" : "0", "0", "visible",
         "", v.productDimensions ? `Wymiary: ${v.productDimensions}` : "", "taxable", (Number(v.qty) || 0) > 0 ? "1" : "0", String(Number(v.qty) || 0),
         "", String(v.weight || ""), vd?.[1] || "", vd?.[2] || "", vd?.[3] || "", "",
         String(v.price || p.suggestedPrice || ""), "", "", v.photo ? shopUrl(p, v.photo, Object.values(v.values || {}).join("-")) : "", "",
