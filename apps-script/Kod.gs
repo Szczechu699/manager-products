@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.20.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.20.2"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -740,7 +740,23 @@ var AKCJE = {
     return zablokuj_(function () {
       var p = znajdz_("PRODUKTY", d.id);
       if (!p) throw new Error("Produkt nie istnieje");
-      if (rodzicZWariantami_(p)) throw new Error("Produkt z wariantami nie ma Symbolu – Symbole mają warianty");
+      if (rodzicZWariantami_(p)) {
+        // Stary rodzic z numerem (np. 1489) → znacznik R<id> bez SKU i EAN, jak nowe produkty z wariantami (decyzja 14.12)
+        if (czyZnacznikRodzica_(p.productId)) return p;
+        if (!/^R/i.test(String(d.symbol || "").trim())) throw new Error("Produkt z wariantami nie ma Symbolu – Symbole mają warianty. Możesz tylko zamienić numer na znacznik " + znacznikRodzica_(p.id) + ".");
+        var stR = String(p.productId), zmR = { productId: znacznikRodzica_(p.id), ean: "", updatedAt: new Date().toISOString() };
+        // warianty bez SKU dostają Symbol z puli i EAN wewnętrzny
+        if ((p.variants || []).some(function (v) { return !v.sku; })) zmR.variants = nadajWariantom_(oczyscWarianty_(p.variants), p.variants);
+        zmien_("PRODUKTY", p.id, zmR);
+        Object.assign(p, zmR);
+        try {
+          var itR = folderDlaProduktu_(p).getFiles();
+          while (itR.hasNext()) { var plR = itR.next(); if (plR.getName().indexOf(stR + "_") === 0) plR.setName(zmR.productId + plR.getName().slice(stR.length)); }
+        } catch (e) { /* folder dopasuje „Uporządkuj foldery” */ }
+        CacheService.getScriptCache().remove("zajeteMagazyn");
+        loguj_(u, "rodzic bez Symbolu", "PRODUKTY", p.id, stR + " → " + zmR.productId + " (Symbol " + stR + " zwolniony w aplikacji; w WordPressie i Subiekcie usuń go ręcznie)");
+        return p;
+      }
       var nr = parseInt(d.symbol, 10);
       if (String(nr) === String(p.productId)) return p;
       CacheService.getScriptCache().remove("zajeteMagazyn");
