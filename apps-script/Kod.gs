@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.21.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.22.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -640,6 +640,7 @@ var AKCJE = {
     if (Array.isArray(d.variants)) {
       upewnijKolumne_("PRODUKTY", "variants");
       var war = zablokuj_(function () { return nadajWariantom_(oczyscWarianty_(d.variants), p.variants || []); });
+      dopiszWooIdWariantom_(war, p.variants || []); // formularz nie odsyła ID z WP – zostają z poprzedniej wersji
       zm.variants = war;
       if (war.length) zm.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1;
     }
@@ -725,6 +726,36 @@ var AKCJE = {
     var blad = bladSymbolu_(p.productId);
     loguj_(u, "usunięto produkt", "PRODUKTY", p.id, "Symbol " + p.productId + " · " + (p.name || "") + (blad ? " · Symbol nadal zajęty" : " · Symbol wolny"));
     return { ok: true, symbol: p.productId, symbolFree: !blad, symbolNote: blad, folderTrashed: kosz };
+  },
+
+  /**
+   * Duplikat z importu WP → produkt, który już jest w aplikacji (np. wyeksportowany wcześniej z aplikacji).
+   * d = { from: id duplikatu (źródło „woo”), into: id albo Symbol/znacznik R… produktu docelowego }.
+   * Docelowy dostaje ID z WooCommerce rodzica i wariantów (po SKU albo wartościach atrybutów); duplikat znika.
+   * Nic nie idzie do sklepu ani Subiekta.
+   */
+  "products.mergeWoo": function (d, u) {
+    wymagajAdmina_(u);
+    return zablokuj_(function () {
+      var wszystkie = czytaj_("PRODUKTY");
+      var z = wszystkie.filter(function (p) { return String(p.id) === String(d.from); })[0];
+      if (!z) throw new Error("Produkt do połączenia nie istnieje");
+      var cel = String(d.into || "").trim().toUpperCase();
+      var c = wszystkie.filter(function (p) { return String(p.id) !== String(z.id) && (String(p.productId).toUpperCase() === cel || String(p.id) === cel); })[0];
+      if (!c) throw new Error("Nie ma produktu " + d.into + " (wpisz znacznik R…, Symbol albo numer produktu)");
+      if (!z.wooId) throw new Error("Ten produkt nie ma ID z WooCommerce – nie ma czego przenosić");
+      if (c.wooId && String(c.wooId) !== String(z.wooId)) throw new Error(c.productId + " ma już inne ID w WooCommerce (" + c.wooId + ")");
+      var war = JSON.parse(JSON.stringify(c.variants || []));
+      var ile = dopiszWooIdWariantom_(war, z.variants || []);
+      var zm = { wooId: String(z.wooId), variants: war, updatedAt: new Date().toISOString() };
+      if (!(c.imageUrls || []).length && (z.imageUrls || []).length) zm.imageUrls = z.imageUrls;
+      zmien_("PRODUKTY", c.id, zm);
+      var sh = karta_("PRODUKTY"), w = sh.getDataRange().getValues(), k = w[0].indexOf("id");
+      for (var i = w.length - 1; i >= 1; i--) if (String(w[i][k]) === String(z.id)) { sh.deleteRow(i + 1); break; }
+      var brak = (c.variants || []).length - war.filter(function (v) { return v.wooId; }).length;
+      loguj_(u, "połączono z produktem z WP", "PRODUKTY", c.id, z.productId + " → " + c.productId + " (ID WP " + z.wooId + ", warianty: " + ile + (brak ? ", bez ID: " + brak : "") + ")");
+      return { into: c.id, productId: c.productId, wooId: z.wooId, variantIds: ile, missing: brak };
+    });
   },
 
   "products.setStatus": function (d, u) {
@@ -1273,11 +1304,13 @@ var AKCJE = {
     wymagajAdmina_(u);
     var rows = d.rows || [];
     return zablokuj_(function () {
-      var po = {}, poWoo = {};
+      var po = {}, poWoo = {}, poSkuWariantu = {};
       czytaj_("PRODUKTY").forEach(function (p) {
         if (p.productId) po[String(p.productId)] = p;
         if (p.wooId) poWoo[String(p.wooId)] = p;
+        (Array.isArray(p.variants) ? p.variants : []).forEach(function (v) { if (v && v.sku) poSkuWariantu[String(v.sku)] = p; });
       });
+      var uzupWar = 0;
       var nowe = [], zmiany = 0, pominiete = 0, nastId = nastepneId_("PRODUKTY"), paczka = {};
       var teraz = new Date().toISOString();
       rows.forEach(function (r) {
@@ -1285,7 +1318,12 @@ var AKCJE = {
         // Rodzic z wariantami bez SKU (zgł. 30) – dopasowanie po ID w WooCommerce, w aplikacji znacznik R<id>
         var rodzicBezSku = !sku && r.type === "variable" && r.wooId;
         if (!sku && !rodzicBezSku) { pominiete++; return; }
-        if (rodzicBezSku) sku = poWoo[String(r.wooId)] ? String(poWoo[String(r.wooId)].productId) : znacznikRodzica_(nastId);
+        if (rodzicBezSku) {
+          // Ten sam produkt już w aplikacji: po ID z WP, a gdy go nie zna (eksport z aplikacji) – po SKU któregoś wariantu
+          var zn = poWoo[String(r.wooId)];
+          (r.variants || []).forEach(function (v) { if (!zn && v.sku && poSkuWariantu[String(v.sku)]) zn = poSkuWariantu[String(v.sku)]; });
+          sku = zn ? String(zn.productId) : znacznikRodzica_(nastId);
+        }
         var ean = /^1234567\d{6}$/.test(r.gtin || "") ? r.gtin : "";
         var gtin = r.gtin && !ean ? r.gtin : "";
         var ist = po[sku];
@@ -1301,6 +1339,11 @@ var AKCJE = {
           if ((r.variants || []).length && !(ist.variants || []).length) {
             zm.variants = r.variants;
             zm.productData = Object.assign({}, ist.productData || {}, { type: "variable", variantAttrs: r.variantAttrs || [] });
+          } else if ((r.variants || []).length) {
+            // Warianty zostają z aplikacji (SKU, stany, zdjęcia) – dochodzi tylko ID wariantu w WP, potrzebne do aktualizacji
+            var wIst = JSON.parse(JSON.stringify(ist.variants || []));
+            var ile = dopiszWooIdWariantom_(wIst, r.variants);
+            if (ile) { zm.variants = wIst; uzupWar += ile; }
           }
           paczka[ist.id] = zm;
           zmiany++;
@@ -1323,8 +1366,8 @@ var AKCJE = {
       });
       zmienWiele_("PRODUKTY", paczka);
       if (nowe.length) dopiszWiele_("PRODUKTY", nowe);
-      loguj_(u, "import WooCommerce", "PRODUKTY", "", nowe.length + " nowych, " + zmiany + " dopasowanych");
-      return { added: nowe.length, matched: zmiany, skipped: pominiete };
+      loguj_(u, "import WooCommerce", "PRODUKTY", "", nowe.length + " nowych, " + zmiany + " dopasowanych" + (uzupWar ? ", ID wariantów z WP: " + uzupWar : ""));
+      return { added: nowe.length, matched: zmiany, skipped: pominiete, variantIds: uzupWar };
     });
   },
 
@@ -2493,11 +2536,42 @@ function oczyscWarianty_(lista) {
     var o = { values: vals, photo: String(v.photo || ""), qty: Math.max(0, parseInt(v.qty, 10) || 0), price: num_(v.price), salePrice: num_(v.salePrice) };
     // SKU i EAN wariantu (decyzja 14.12: każdy wariant to osobny towar w Subiekcie – Symbol z puli + EAN wewnętrzny)
     ["sku", "ean", "gtin"].forEach(function (k) { var x = String((v && v[k]) || "").replace(/^'/, "").trim(); if (x) o[k] = x; });
+    // ID wariantu w WooCommerce (z importu WP) – po nim aktualizacja w sklepie znajduje wariant, także gdy dostał nowe SKU
+    var wid = String((v && v.wooId) || "").trim(); if (/^\d+$/.test(wid)) o.wooId = wid;
     // Wymiary i waga wariantu (zgłoszenie 29) – tylko gdy wpisane
     ["productDimensions", "dimensions"].forEach(function (k) { var x = String((v && v[k]) || "").trim(); if (x) o[k] = x; });
     if (v && v.weight !== undefined && String(v.weight).trim() !== "") o.weight = num_(v.weight);
     return o;
   }).filter(function (v) { return Object.keys(v.values).length; });
+}
+
+/** Klucz wariantu do porównań z WP: atrybut → wartość bez wielkości liter i zer wiodących („01” = „1”). */
+function kluczWariantuWoo_(v) {
+  var vals = (v && v.values) || {};
+  return JSON.stringify(Object.keys(vals).map(function (k) {
+    return [String(k).trim().toLowerCase(), String(vals[k] || "").trim().toLowerCase().replace(/\b0+(\d)/g, "$1")];
+  }).sort());
+}
+
+/**
+ * Dopisuje ID wariantów z WooCommerce (wooId) do wariantów, które go nie mają: po SKU, potem po wartościach atrybutów.
+ * zrodlo = warianty z WP albo poprzednia wersja produktu. Zwraca liczbę uzupełnionych.
+ */
+function dopiszWooIdWariantom_(war, zrodlo) {
+  var poSku = {}, poKluczu = {}, uzyte = {}, n = 0;
+  (war || []).forEach(function (v) { if (v && v.wooId) uzyte[String(v.wooId)] = 1; });
+  (zrodlo || []).forEach(function (z) {
+    if (!z || !z.wooId || uzyte[String(z.wooId)]) return;
+    if (z.sku) poSku[String(z.sku)] = z;
+    var k = kluczWariantuWoo_(z);
+    if (!poKluczu[k]) poKluczu[k] = z;
+  });
+  (war || []).forEach(function (v) {
+    if (!v || v.wooId) return;
+    var z = (v.sku && poSku[String(v.sku)]) || poKluczu[kluczWariantuWoo_(v)];
+    if (z && !uzyte[String(z.wooId)]) { v.wooId = String(z.wooId); uzyte[v.wooId] = 1; n++; }
+  });
+  return n;
 }
 
 /** „Dane produktu”: tylko znane pola, w bezpiecznej postaci. */

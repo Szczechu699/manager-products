@@ -142,7 +142,7 @@ export default function ImportWoo() {
             <Button onClick={run} disabled={imp.isPending}>
               {imp.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : `Importuj (${report.newToMp} nowych, ${report.inMp} do dopasowania)`}
             </Button>
-            {imp.data && <p className="text-emerald-700">Dodano {imp.data.added}, dopasowano {imp.data.matched}, pominięto {imp.data.skipped}.</p>}
+            {imp.data && <p className="text-emerald-700">Dodano {imp.data.added}, dopasowano {imp.data.matched}, pominięto {imp.data.skipped}{imp.data.variantIds ? `, uzupełniono ID wariantów z WP: ${imp.data.variantIds}` : ""}.</p>}
             {imp.error && <p className="text-red-600">{String(imp.error.message)}</p>}
           </CardContent></Card>
         )}

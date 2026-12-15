@@ -5,14 +5,14 @@ import { buildWooCsv, buildWooUpdateCsv, downloadText } from "@/lib/export";
 import { missingWeb, prepareWebImages } from "@/lib/webImages";
 import { api } from "@/lib/api";
 
-/** Aktualizacja produktów, które już są w sklepie (dopasowanie po SKU) – tylko wybrane grupy kolumn. */
+/** Aktualizacja produktów, które już są w sklepie (dopasowanie po ID z WP, a bez niego po SKU) – tylko wybrane grupy kolumn. */
 export async function exportWooUpdate(products: any[], skip: Set<string>, groups: Set<string>, filename: string) {
   let list = products;
   if (groups.has("zdjecia")) list = await webp(products);
   const r = buildWooUpdateCsv(list, skip, groups);
-  if (!r.count) { toast.error("Żaden z wybranych produktów nie ma SKU (Symbolu) – nie ma czego aktualizować."); return; }
+  if (!r.count) { toast.error("Żaden z wybranych produktów nie ma ID z WordPressa ani SKU – nie ma czego aktualizować."); return; }
   downloadText(r.csv, filename);
-  toast.success(`Plik do aktualizacji: ${r.count} produktów${r.skipped ? ` (pominięto ${r.skipped} bez SKU)` : ""}. W imporcie WooCommerce zaznacz „Aktualizuj istniejące produkty”.`, { duration: 10000 });
+  toast.success(`Plik do aktualizacji: ${r.count} produktów${r.skipped ? ` (pominięto ${r.skipped} bez ID z WP i bez SKU)` : ""}. W imporcie WooCommerce zaznacz „Aktualizuj istniejące produkty”.`, { duration: 10000 });
 }
 
 async function webp(products: any[]) {
