@@ -262,15 +262,6 @@ export default function Catalog() {
   const pickedList = useMemo(() => list.filter((p: any) => picked.has(p.id)), [list, picked]);
 
   const runExport = async (items: any[]) => {
-    // 16.12: do sklepu idą produkty, które są w Subiekcie OFI (albo ich zlecenie w Magazynie ma status „W Subiekcie”)
-    const notReady = items.filter((p: any) => !readyForShop(p));
-    if (notReady.length) {
-      const names = notReady.slice(0, 8).map((p: any) => `${p.productId} ${p.name || ""}`).join("\n");
-      const ans = prompt(`${notReady.length} z ${items.length} produktów nie ma jeszcze w Subiekcie OFI (zlecenie do Magazynu nie ma statusu „W Subiekcie”):\n${names}${notReady.length > 8 ? "\n…" : ""}\n\nWpisz 1 – eksportuj tylko gotowe, 2 – eksportuj wszystkie mimo to. Puste = anuluj.`, "1");
-      if (ans === "1") items = items.filter((p: any) => readyForShop(p));
-      else if (ans !== "2") return;
-      if (!items.length) return;
-    }
     setExporting(true);
     try {
       await exportWooWithWebp(items, internalNames(settings?.dictionaries), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`);
@@ -626,19 +617,22 @@ export default function Catalog() {
   );
 }
 
-/** Gdzie produkt już jest: eksport CSV do WP, sklep (stany WP), Subiekt OFI (ST_OFI) i INCO (ST_INCO z Magazynu). */
+/**
+ * Gdzie produkt już jest (prośba Dariusza 15.12): zawsze dwa znaczniki – „SGT” (niebieski, gdy jest w Subiekcie OFI
+ * albo zlecenie w Magazynie ma status „W Subiekcie”) i „WP” (fioletowy po eksporcie CSV albo gdy jest w sklepie); szare = jeszcze nie.
+ * Obok: SGT INCO (stan w Subiekcie INCO) i status zlecenia w Magazynie.
+ */
 function WhereBadges({ p }: { p: any }) {
   const b = (on: boolean, label: string, title: string, cls: string) =>
-    on ? <span title={title} className={`px-1 rounded text-[9px] font-sans font-medium ${cls}`}>{label}</span> : null;
+    <span title={title} className={`px-1 rounded text-[9px] font-sans font-medium ${on ? cls : "bg-stone-100 text-stone-400"}`}>{label}</span>;
   const z = p.zlec || (p.zlecVar ? Object.values(p.zlecVar)[0] : null) as any;
-  const any = p.exportedAt || p.woo || p.ofi || p.inco || z;
-  if (!any) return null;
+  const sgt = readyForShop(p);
+  const wp = !!(p.exportedAt || p.woo);
   return (
     <div className="flex flex-wrap gap-0.5 mt-0.5">
-      {b(!!p.exportedAt && !p.woo, "CSV", `Wyeksportowany do WP ${String(p.exportedAt || "").slice(0, 10)}`, "bg-sky-100 text-sky-800")}
-      {b(!!p.woo, "WP", "Jest w sklepie WordPress (stany ze sklepu)", "bg-sky-100 text-sky-800")}
-      {b(!!p.ofi, "SGT OFI", "Jest w Subiekcie OFI (karta ST_OFI w Magazynie)", "bg-emerald-100 text-emerald-800")}
-      {b(!!p.inco, "SGT INCO", "Jest w Subiekcie INCO (karta ST_INCO w Magazynie)", "bg-amber-100 text-amber-800")}
+      {b(sgt, "SGT", sgt ? "Jest w Subiekcie OFI" : "Jeszcze nie ma go w Subiekcie OFI", "bg-blue-100 text-blue-800")}
+      {b(wp, "WP", p.woo ? "Jest w sklepie WordPress" : p.exportedAt ? `Wyeksportowany do WP ${String(p.exportedAt).slice(0, 10)}` : "Jeszcze nie wyeksportowany do WP", "bg-violet-100 text-violet-800")}
+      {p.inco && b(true, "SGT INCO", "Jest w Subiekcie INCO (karta ST_INCO w Magazynie)", "bg-amber-100 text-amber-800")}
       {z && b(true, `MAG: ${z.st}`, `Zlecenie ${z.id} (${z.ruch}) w Magazynie: ${z.st}${z.done !== null ? `, wykonano ${z.done} z ${z.q}` : ""}${z.uw ? ` – ${z.uw}` : ""}`, ZLEC_STATUS_COLOR[z.st] || "bg-stone-100 text-stone-700")}
     </div>
   );
