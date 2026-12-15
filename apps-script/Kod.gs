@@ -433,7 +433,7 @@ var AKCJE = {
       zmien_("PRODUKTY", p.id, { variants: zWar });
       p.variants = zWar;
     }
-    // Zdjęcia wariantów od razu z nazwą R<id>_SKU_<SKU wariantu>
+    // Zdjęcia wariantów od razu z nazwą R<id>_<SKU wariantu>_<nr wariantu>
     if ((p.variants || []).some(function (v) { return v.photo && v.sku; })) {
       try { nazwijZdjeciaWariantow_(p); } catch (e) { loguj_(u, "BLAD nazwy zdjęć wariantów", "PRODUKTY", p.id, String(e.message || e)); }
     }
@@ -2906,14 +2906,22 @@ function rodzicZWariantami_(p) {
   return !!(p && p.productData && p.productData.type === "variable" && Array.isArray(p.variants) && p.variants.length);
 }
 
-/** Nazwa pliku zdjęcia wariantu na Dysku: „<rodzic>_SKU_<SKU wariantu>.jpg” (np. R5_SKU_1601.jpg; wspólne zdjęcie: R5_SKU_1601_1602.jpg). */
+/**
+ * Nazwa pliku zdjęcia wariantu na Dysku: „<nr produktu nadrzędnego>_<SKU wariantu>_<nr wariantu>.jpg”,
+ * np. R5_1601_1.jpg (nr wariantu = pozycja na liście wariantów, od 1). Zdjęcie wspólne kilku wariantów: R5_1601_1_1602_2.jpg.
+ */
 function nazwaZdjeciaWariantu_(p, v, rozsz) {
-  var skus = Array.isArray(v) ? v : [v.sku];
-  return bezpiecznaNazwa_(p.productId + "_SKU_" + skus.filter(String).join("_")).slice(0, 150) + (rozsz || ".jpg");
+  var lista = Array.isArray(v) ? v : [v];
+  var czesci = lista.map(function (x) {
+    var nr = (p.variants || []).indexOf(x) + 1;
+    if (!nr) (p.variants || []).forEach(function (w, i) { if (!nr && w && w.sku && String(w.sku) === String(x.sku)) nr = i + 1; });
+    return String(x.sku) + "_" + (nr || 1);
+  });
+  return bezpiecznaNazwa_(p.productId + "_" + czesci.join("_")).slice(0, 150) + (rozsz || ".jpg");
 }
 
 /**
- * Po zapisie wariantów: zdjęcie wariantu dostaje nazwę z SKU wariantu (R5_SKU_1601.jpg),
+ * Po zapisie wariantów: zdjęcie wariantu dostaje nazwę rodzic_SKU_nr wariantu (R5_1601_1.jpg),
  * zdjęcie wspólne kilku wariantów – wszystkie ich SKU. Nie rusza packshotu głównego.
  */
 function nazwijZdjeciaWariantow_(p) {
@@ -2921,7 +2929,7 @@ function nazwijZdjeciaWariantow_(p) {
   (p.variants || []).forEach(function (v) {
     if (!v || !v.photo || !v.sku || /^#/.test(v.photo) || v.photo === p.packshotId) return;
     if (!skuZdjecia[v.photo]) { skuZdjecia[v.photo] = []; kolejnosc.push(v.photo); }
-    skuZdjecia[v.photo].push(String(v.sku));
+    skuZdjecia[v.photo].push(v);
   });
   var zmienione = 0;
   kolejnosc.forEach(function (id) {
@@ -3247,7 +3255,7 @@ function synchronizujZdjecia_(p) {
   Object.keys(wFolderze).sort(function (a, b) { return wFolderze[a].localeCompare(wFolderze[b]); }).forEach(function (id) {
     if (znane[id]) return;
     var n = wFolderze[id];
-    if (/_PACKSHOT_TEST/i.test(n) || /_WARIANT|_SKU_/i.test(n)) return;
+    if (/_PACKSHOT_TEST/i.test(n) || /_WARIANT|_SKU_/i.test(n) || /^R\d+_\d+_\d+(_\d+_\d+)*\.[a-z0-9]+$/i.test(n)) return;
     if (/_PACKSHOT/i.test(n)) { if (!pack) pack = id; return; }
     if (/_DETAL/i.test(n)) { if (life) life.push(id); return; }
     raw.push(id); nowe.push(n);
