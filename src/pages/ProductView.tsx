@@ -10,6 +10,7 @@ import { resizeImage } from "@/lib/image";
 import { productAttributes } from "@/lib/dictionaries";
 import ProductEditDialog from "@/components/ProductEditDialog";
 import SymbolPicker from "@/components/SymbolPicker";
+import ParentMarkerFix from "@/components/ParentMarkerFix";
 import LabelPrintPanel from "@/components/LabelPrintPanel";
 import { eanSvg } from "@/lib/ean";
 import { PHOTO_STYLES } from "@/lib/photoroom";
@@ -231,6 +232,7 @@ export default function ProductView() {
                 SKU, EAN, GS1 i etykiety mają poszczególne warianty – lista niżej.
               </p>
             )}
+            <ParentMarkerFix product={product} onSaved={() => refetch()} />
             {!varParent && <>
             <div>
               <span className="text-stone-500">EAN wewnętrzny (etykieta)</span>
