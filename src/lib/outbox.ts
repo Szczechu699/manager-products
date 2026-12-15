@@ -44,6 +44,10 @@ export async function outboxList(): Promise<OutboxItem[]> {
   return tx("readonly", (s) => s.getAll() as IDBRequest<OutboxItem[]>);
 }
 
+// Co zrobić po wysłaniu pozycji (odświeżenie katalogu) – ustawiane w startOutbox,
+// żeby także wysyłka zaraz po „Dodaj produkt” i przycisk „Wyślij teraz” odświeżały listy.
+let poWyslaniu: (() => void) | undefined;
+
 export async function enqueue(akcja: string, dane: unknown, opis: string) {
   await tx("readwrite", (s) => s.add({ akcja, dane, opis, proby: 0, dodano: new Date().toISOString() }));
   notify();
@@ -60,7 +64,7 @@ export async function flush(onDone?: () => void) {
       try {
         await api(it.akcja, it.dane);
         await tx("readwrite", (s) => s.delete(it.id!));
-        onDone?.();
+        (onDone || poWyslaniu)?.();
       } catch (e) {
         await tx("readwrite", (s) => s.put({ ...it, proby: it.proby + 1, blad: String((e as Error).message) }));
         break; // spróbujemy później
@@ -74,6 +78,7 @@ export async function flush(onDone?: () => void) {
 }
 
 export function startOutbox(onSent: () => void) {
+  poWyslaniu = onSent;
   void flush(onSent);
   window.addEventListener("online", () => void flush(onSent));
   setInterval(() => void flush(onSent), 30_000);
