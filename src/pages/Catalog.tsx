@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { isVariableParent } from "@/lib/productData";
 import { Link, useSearchParams } from "react-router";
-import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw, Send, Copy } from "lucide-react";
+import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw, Send, Copy, Warehouse } from "lucide-react";
+import MagazynOrderDialog from "@/components/MagazynOrderDialog";
+import { readyForShop, ZLEC_STATUS_COLOR } from "@/lib/paczki";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -256,7 +258,19 @@ export default function Catalog() {
     }
   };
 
+  const [orderOpen, setOrderOpen] = useState(false);
+  const pickedList = useMemo(() => list.filter((p: any) => picked.has(p.id)), [list, picked]);
+
   const runExport = async (items: any[]) => {
+    // 16.12: do sklepu idą produkty, które są w Subiekcie OFI (albo ich zlecenie w Magazynie ma status „W Subiekcie”)
+    const notReady = items.filter((p: any) => !readyForShop(p));
+    if (notReady.length) {
+      const names = notReady.slice(0, 8).map((p: any) => `${p.productId} ${p.name || ""}`).join("\n");
+      const ans = prompt(`${notReady.length} z ${items.length} produktów nie ma jeszcze w Subiekcie OFI (zlecenie do Magazynu nie ma statusu „W Subiekcie”):\n${names}${notReady.length > 8 ? "\n…" : ""}\n\nWpisz 1 – eksportuj tylko gotowe, 2 – eksportuj wszystkie mimo to. Puste = anuluj.`, "1");
+      if (ans === "1") items = items.filter((p: any) => readyForShop(p));
+      else if (ans !== "2") return;
+      if (!items.length) return;
+    }
     setExporting(true);
     try {
       await exportWooWithWebp(items, internalNames(settings?.dictionaries), `woocommerce_${new Date().toISOString().slice(0, 10)}.csv`);
@@ -349,6 +363,10 @@ export default function Catalog() {
             <Button size="sm" variant="secondary" title="CSV do aktualizacji produktów, które już są w sklepie (po SKU)"
               disabled={exporting || !list.length} onClick={() => setUpdOpen(true)}>
               <RefreshCw className="w-4 h-4 mr-1" />Aktualizuj<span className="hidden sm:inline">&nbsp;w sklepie</span>{picked.size ? ` (${picked.size})` : ""}
+            </Button>
+            <Button size="sm" variant="secondary" title="Zlecenie do Magazynu: przeniesienie do OFI (PZ pod umowę paczki) albo przyjęcie w INCO – tylko zaznaczone"
+              disabled={!picked.size} onClick={() => setOrderOpen(true)}>
+              <Warehouse className="w-4 h-4 sm:mr-1" /><span className="hidden sm:inline">Do Magazynu</span>{picked.size ? ` (${picked.size})` : ""}
             </Button>
             <Button size="sm" variant="secondary" title="Link dla innej osoby do uzupełnienia danych (zaznaczone albo cała lista)"
               disabled={!list.length} onClick={() => setFillOpen(true)}>
@@ -478,6 +496,9 @@ export default function Catalog() {
             <Button size="sm" variant="outline" disabled={exporting} onClick={() => runExport(list.filter((p: any) => picked.has(p.id)))}>
               <Download className="w-4 h-4 mr-1" /> Eksportuj zaznaczone do CSV
             </Button>
+            <Button size="sm" variant="outline" onClick={() => setOrderOpen(true)}>
+              <Warehouse className="w-4 h-4 mr-1" /> Zleć do Magazynu
+            </Button>
             <button className="text-[#2271b1] underline" onClick={() => setPicked(new Set())}>Odznacz</button>
           </div>
         )}
@@ -600,6 +621,7 @@ export default function Catalog() {
       </Link>
       {viewer && <PhotoViewer photos={productPhotos(viewer)} title={`${viewer.productId} · ${viewer.name || ""}`} onClose={() => setViewer(null)} />}
       <ProductEditDialog product={editing} onClose={() => setEditing(null)} onSaved={() => refetch()} />
+      <MagazynOrderDialog products={pickedList} open={orderOpen} onClose={() => setOrderOpen(false)} onDone={() => { setPicked(new Set()); refetch(); }} />
     </div>
   );
 }
@@ -608,7 +630,8 @@ export default function Catalog() {
 function WhereBadges({ p }: { p: any }) {
   const b = (on: boolean, label: string, title: string, cls: string) =>
     on ? <span title={title} className={`px-1 rounded text-[9px] font-sans font-medium ${cls}`}>{label}</span> : null;
-  const any = p.exportedAt || p.woo || p.ofi || p.inco;
+  const z = p.zlec || (p.zlecVar ? Object.values(p.zlecVar)[0] : null) as any;
+  const any = p.exportedAt || p.woo || p.ofi || p.inco || z;
   if (!any) return null;
   return (
     <div className="flex flex-wrap gap-0.5 mt-0.5">
@@ -616,6 +639,7 @@ function WhereBadges({ p }: { p: any }) {
       {b(!!p.woo, "WP", "Jest w sklepie WordPress (stany ze sklepu)", "bg-sky-100 text-sky-800")}
       {b(!!p.ofi, "SGT OFI", "Jest w Subiekcie OFI (karta ST_OFI w Magazynie)", "bg-emerald-100 text-emerald-800")}
       {b(!!p.inco, "SGT INCO", "Jest w Subiekcie INCO (karta ST_INCO w Magazynie)", "bg-amber-100 text-amber-800")}
+      {z && b(true, `MAG: ${z.st}`, `Zlecenie ${z.id} (${z.ruch}) w Magazynie: ${z.st}${z.done !== null ? `, wykonano ${z.done} z ${z.q}` : ""}${z.uw ? ` – ${z.uw}` : ""}`, ZLEC_STATUS_COLOR[z.st] || "bg-stone-100 text-stone-700")}
     </div>
   );
 }

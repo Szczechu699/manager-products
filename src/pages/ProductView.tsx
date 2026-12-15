@@ -16,6 +16,7 @@ import { eanSvg } from "@/lib/ean";
 import { PHOTO_STYLES } from "@/lib/photoroom";
 import { isVariableParent } from "@/lib/productData";
 import VariantsGallery from "@/components/VariantsGallery";
+import MagazynOrderStatus from "@/components/MagazynOrderStatus";
 
 const statusLabels: Record<string, string> = {
   zarejestrowany: "Zarejestrowany",
@@ -325,6 +326,9 @@ export default function ProductView() {
                   </ul>
                 )}
               </div>
+            </div>
+            <div className="pt-3 border-t border-stone-100">
+              <MagazynOrderStatus product={product} onChanged={() => refetch()} />
             </div>
             {product.descriptionRaw && (
               <div className="pt-3 border-t border-stone-100">
