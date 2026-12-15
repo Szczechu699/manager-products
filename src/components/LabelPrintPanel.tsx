@@ -158,7 +158,7 @@ export default function LabelPrintPanel({ product, variableParent = false, onDon
 
       <div className="text-xs">
         <p className="text-stone-500 mt-2 mb-1">Czeka na wydruk {pending.isLoading ? "(odświeżam…)" : ""}</p>
-        {pending.error && <p className="text-red-600">{String((pending.error as Error).message)}{/Nieznana akcja|unknown/i.test(String((pending.error as Error).message)) ? " – wdróż nową wersję skryptu (Kod.gs 0.20.0)." : ""}</p>}
+        {pending.error && <p className="text-red-600">{String((pending.error as Error).message)}{/Nieznana akcja|unknown/i.test(String((pending.error as Error).message)) ? " – wdróż nową wersję skryptu (Kod.gs 0.20.1)." : ""}</p>}
         {(pending.data?.items || []).length === 0 && !pending.isLoading && !pending.error && <p className="text-stone-400">Brak oczekujących zleceń.</p>}
         <ul className="space-y-1">
           {(pending.data?.items || []).map((z: Pending) => (

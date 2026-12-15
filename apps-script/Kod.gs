@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.20.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.20.1"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -357,7 +357,15 @@ var AKCJE = {
     var s = znajdz_("DOSTAWY", d.shipmentId);
     if (!s) throw new Error("Wybierz dostawę");
     var m = d.manualData || {};
+    // Ta sama wysyłka ponowiona przez kolejkę (np. odpowiedź nie dotarła do telefonu) nie tworzy drugiego produktu.
+    var cacheRej = CacheService.getScriptCache(), kluczRej = d.requestId ? "rej_" + String(d.requestId).slice(0, 80) : "";
+    var ponowienie = false;
     var p = zablokuj_(function () {
+      if (kluczRej) {
+        var bylo = cacheRej.get(kluczRej) || PropertiesService.getScriptProperties().getProperty(kluczRej);
+        var istn = bylo ? znajdz_("PRODUKTY", bylo) : null;
+        if (istn) { ponowienie = true; return istn; }
+      }
       // Symbol i EAN: automatycznie albo ręcznie wpisane w „Dane produktu → Magazyn” (sprawdzane, czy wolne)
       // zgł. 30 (decyzja 14.12): rodzic z wariantami nie dostaje Symbolu z puli ani EAN – jak stare produkty w WP
       var jestRodzicem = !!(m.productData && m.productData.type === "variable" && oczyscWarianty_(m.variants).length);
@@ -397,8 +405,14 @@ var AKCJE = {
       synchronizujPola_(rekord, rekord);
       if (rekord.productDimensions) upewnijKolumne_("PRODUKTY", "productDimensions");
       dopisz_("PRODUKTY", rekord);
+      if (kluczRej) { cacheRej.put(kluczRej, String(rekord.id), 21600); PropertiesService.getScriptProperties().setProperty(kluczRej, String(rekord.id)); }
       return rekord;
     });
+    // Ponowienie: produkt już jest. Jeśli pliki zapisały się za pierwszym razem – nic nie robimy;
+    // jeśli przerwało przed zapisem zdjęć – dokańczamy na tym samym produkcie.
+    if (ponowienie && (p.driveFolderId || (p.rawPhotos || []).length)) {
+      return { id: p.id, productId: p.productId, ean: p.ean, repeated: true };
+    }
 
     // Pliki poza blokadą (to trwa najdłużej)
     var folder = folderDlaProduktu_(p);
