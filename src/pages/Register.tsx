@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useParams, useNavigate } from "react-router";
-import { trpc } from "@/providers/trpc";
+import { trpc, queryClient } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,19 @@ const emptyForm = {
   name: "", category: "", purchaseCost: "", suggestedPrice: "", quantity: "1",
   dimensions: "", productDimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "", photoPrompt: "",
   productId: "", ean: "", // puste = automatycznie
+  incoTransfer: false, incoSymbol: "", // przeniesienie INCO→OFI: stary Symbol z N (16.12)
 };
+
+/** Produkt w już pobranym katalogu, który ma ten stary Symbol INCO (żeby nie dodać go drugi raz). */
+function findIncoDuplicate(sym: string): any {
+  const s = sym.trim().toUpperCase();
+  if (!s) return null;
+  for (const [, data] of queryClient.getQueriesData<any[]>({ queryKey: ["products.list"] })) {
+    const p = Array.isArray(data) ? data.find((x: any) => x && (String(x.productId).toUpperCase() === s || String(x.productData?.inco?.symbol || "").toUpperCase() === s)) : null;
+    if (p) return p;
+  }
+  return null;
+}
 
 // Lokalizacja i nr opakowania „globalnie”: zostają na kolejne produkty, dopóki ich nie zmienisz (jak spis z telefonu w Magazynie).
 const PLACE_KEY = "mp-ostatnie-miejsce";
@@ -195,6 +207,13 @@ export default function Register() {
 
   const handleSubmit = async () => {
     if (!shipment) return;
+    if (form.incoTransfer) {
+      const sym = String(form.incoSymbol || "").trim().toUpperCase();
+      if (!/^N\d{1,6}$/.test(sym)) { toast.error("Przeniesienie INCO→OFI: wpisz stary nr z INCO, np. N449"); return; }
+      if (/^N/i.test(form.productId.trim())) { toast.error("Nowy Symbol nie może zaczynać się od N – N zostaje tylko w INCO"); return; }
+      const dup = findIncoDuplicate(sym);
+      if (dup && !confirm(`Stary nr ${sym} jest już w katalogu: ${dup.productId} „${dup.name || ""}”.\nLepiej otworzyć tamten produkt i zlecić go do Magazynu. Dodać mimo to? (serwer i tak odrzuci duplikat)`)) return;
+    }
     if (photos.length === 0 && !audioBlob && !form.name && !dictation.trim()) {
       alert("Dodaj zdjęcie, nagraj opis albo wpisz nazwę");
       return;
@@ -229,6 +248,7 @@ export default function Register() {
             packageNo: form.packageNo || undefined,
             attributes: cleanAttrs,
             productId: form.productId.trim() || undefined,
+            incoSymbol: form.incoTransfer ? String(form.incoSymbol || "").trim().toUpperCase() || undefined : undefined,
             ean: form.ean.trim() || undefined,
             productData: pd,
             variants: vs,
@@ -454,6 +474,27 @@ export default function Register() {
                 if (d.attributes) setAttrs((a) => ({ ...a, ...d.attributes }));
                 toast.success(`Przepisano z ${d.from.productId} – sprawdź i popraw, co trzeba.`);
               }} />
+          </div>
+
+          {/* Przeniesienie INCO→OFI (16.12): produkt z Subiektu INCO (Symbol z N) dodawany jako nowy z nowym Symbolem */}
+          <div className="rounded-lg border border-stone-200 bg-white p-3 space-y-2">
+            <label className="flex items-center gap-2 text-sm font-medium text-stone-700">
+              <input type="checkbox" checked={!!form.incoTransfer} onChange={(e) => setForm((p) => ({ ...p, incoTransfer: e.target.checked }))} />
+              Przeniesienie produktu INCO→OFI
+            </label>
+            {form.incoTransfer && (
+              <>
+                <div>
+                  <Label className="text-xs text-stone-500">Stary nr z INCO (z literą N)</Label>
+                  <Input className="mt-1 font-mono" value={form.incoSymbol} placeholder="np. N449"
+                    onChange={(e) => setForm((p) => ({ ...p, incoSymbol: e.target.value.toUpperCase().replace(/\s/g, "") }))} />
+                </div>
+                <p className="text-[11px] text-stone-500">
+                  Nowy Symbol nada się sam (kolejny wolny) albo wybierz go z wolnej puli w „Dane produktu → Magazyn”. Potem zaznacz produkt w katalogu i „Do Magazynu”:
+                  Magazyn zrobi RW w INCO na stary nr i PZ w OFI na nowy Symbol pod umowę paczki.
+                </p>
+              </>
+            )}
           </div>
 
           {/* Dane wewnętrzne; miejsce zostaje na kolejne produkty, dopóki go nie zmienisz */}

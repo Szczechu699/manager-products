@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.20.3"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.21.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -290,7 +290,7 @@ var AKCJE = {
 
   // ─── Produkty ───
   "products.list": function (d) {
-    var st = stanyWoo_(), si = stanyInco_(), so = symboleOfi_();
+    var st = stanyWoo_(), si = stanyInco_(), so = symboleOfi_(), zl = zleceniaMagazynu_();
     var dostawy = {};
     czytaj_("DOSTAWY").forEach(function (s) { dostawy[s.id] = s; });
     return czytaj_("PRODUKTY")
@@ -301,7 +301,7 @@ var AKCJE = {
         if (d.missingField && (p.reviewFields || []).indexOf(d.missingField) < 0) return false;
         return true;
       })
-      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || si[symbolInco_(p)] || null; p.ofi = !!so[String(p.productId)]; return p; })
+      .map(function (p) { p.shipment = dostawy[p.shipmentId] || null; p.woo = st[String(p.productId)] || null; p.inco = si[String(p.productId)] || si[symbolInco_(p)] || null; p.ofi = !!so[String(p.productId)]; dolaczZlecenia_(p, zl); return p; })
       .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
   },
 
@@ -331,6 +331,7 @@ var AKCJE = {
     var si1 = stanyInco_();
     p.inco = si1[String(p.productId)] || si1[symbolInco_(p)] || null;
     p.ofi = !!symboleOfi_()[String(p.productId)];
+    dolaczZlecenia_(p, zleceniaMagazynu_());
     // Sprawdzanie folderu na Dysku trwa kilka sekund – aplikacja 0.14+ robi to osobno (products.syncPhotos) w tle.
     if (!d.skipSync) { try { p = synchronizujZdjecia_(p) || p; } catch (e) { /* Dysk niedostępny – pokazujemy to, co w arkuszu */ } }
     p.shipment = znajdz_("DOSTAWY", p.shipmentId);
@@ -400,6 +401,14 @@ var AKCJE = {
       var war = nadajWariantom_(oczyscWarianty_(m.variants), []);
       if (war.length) { rekord.variants = war; rekord.quantity = war.reduce(function (a, v) { return a + v.qty; }, 0) || 1; upewnijKolumne_("PRODUKTY", "variants"); }
       if (m.productData) { rekord.productData = oczyscDaneProduktu_(m.productData); upewnijKolumne_("PRODUKTY", "productData"); }
+      // Przeniesienie INCO→OFI (16.12): stary Symbol N… z Subiekta INCO zostaje w productData.inco – RW w INCO idzie na niego
+      var symInco = symbolPrzeniesienia_(m.incoSymbol);
+      if (symInco) {
+        var dup = produktZSymbolemInco_(symInco, null);
+        if (dup) throw new Error("Stary nr " + symInco + " jest już w katalogu: " + (dup.name || "bez nazwy") + " (Symbol " + dup.productId + "). Otwórz ten produkt zamiast dodawać nowy.");
+        rekord.productData = Object.assign({}, rekord.productData || {}, { inco: { symbol: symInco, transfer: true, at: teraz } });
+        upewnijKolumne_("PRODUKTY", "productData");
+      }
       if (rodzicZWariantami_(rekord)) { rekord.ean = ""; rekord.productId = znacznikRodzica_(rekord.id); } // zgł. 30: bez SKU i EAN
       else if (!rekord.productId || rekord.productId === "null") { rekord.productId = String(nadajSymbol_()); rekord.ean = eanZNumeru_(parseInt(rekord.productId, 10)); }
       synchronizujPola_(rekord, rekord);
@@ -591,7 +600,9 @@ var AKCJE = {
       sh.getRange(2, kP + 1, kolP.length, 1).setValues(kolP);
     }
     loguj_(u, "eksport CSV do WooCommerce", "PRODUKTY", "", n + " produktów → OFI");
-    return { updated: n, at: teraz };
+    var wp = 0;
+    try { wp = paczkiOznaczWp_(czytaj_("PRODUKTY").filter(function (p) { return ids.indexOf(String(p.id)) >= 0; })); } catch (e) { /* Magazyn niedostępny – CSV już pobrany */ }
+    return { updated: n, at: teraz, wpMarked: wp };
   },
 
   "products.update": function (d, u) {
@@ -638,7 +649,20 @@ var AKCJE = {
       zm.productData = oczyscDaneProduktu_(d.productData);
       // Zdjęcia WebP do sklepu ustawia tylko photos.saveWeb – formularz ich nie zmienia
       if (p.productData && p.productData.webImages) zm.productData.webImages = p.productData.webImages;
+      // Stary Symbol z Subiekta INCO (import INCO / przeniesienie) też nie pochodzi z formularza
+      if (p.productData && p.productData.inco) zm.productData.inco = p.productData.inco;
       if (zm.productData.type !== "variable" && !Array.isArray(d.variants)) zm.variants = [];
+    }
+    if (d.incoSymbol !== undefined) {
+      var sI = symbolPrzeniesienia_(d.incoSymbol);
+      var pdI = Object.assign({}, zm.productData || p.productData || {});
+      if (sI) {
+        var dupI = produktZSymbolemInco_(sI, p.id);
+        if (dupI) throw new Error("Stary nr " + sI + " ma już produkt " + (dupI.name || "bez nazwy") + " (Symbol " + dupI.productId + ")");
+        pdI.inco = Object.assign({}, pdI.inco || {}, { symbol: sI, transfer: true });
+      } else if (pdI.inco && pdI.inco.transfer) delete pdI.inco;
+      upewnijKolumne_("PRODUKTY", "productData");
+      zm.productData = pdI;
     }
     var nowy = Object.assign({}, p, zm);
     // zgł. 30 (decyzja 14.12): rodzic z wariantami nie ma SKU (Symbolu) ani EAN – tylko znacznik R<id> w aplikacji.
@@ -3737,3 +3761,301 @@ function dodajUzytkownika() {
   props.setProperty("UZYTKOWNICY", JSON.stringify(users));
   Logger.log("Token dla " + nazwa + ": " + token);
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Zlecenia do aplikacji Magazyn (16.12.2026): przeniesienia INCO→OFI i paczki pod umowy
+// MP NIE generuje .epp – dopisuje wiersze do karty PACZKI_ZLEC w arkuszu Magazynu.
+// Magazyn (moduł „Faktury paczek”, 3.27) sprawdza, robi pliki, prowadzi checklistę i wpisuje Status.
+// Do WordPressa produkt idzie, gdy Status = „W Subiekcie”.
+// ═══════════════════════════════════════════════════════════════════════════
+var PACZKI_ZLEC = "PACZKI_ZLEC";
+var ZLEC_TEKSTOWE = { ID_zlecenia: 1, Data: 1, Kto: 1, Zrodlo: 1, Status: 1, Ruch: 1, ID_umowy: 1, Symbol_INCO: 1, Symbol_OFI: 1,
+  Nazwa: 1, Kategoria: 1, EAN: 1, Grupa: 1, Uwagi_MP: 1, WP: 1 };
+var GRUPY_SUBIEKTA = ["03_Bizuteria", "06_Odziez", "04_Wystroj wnetrz", "02_Akc. do Rape", "05_Instrumenty"];
+
+/** Stary Symbol z Subiekta INCO wpisany przy przeniesieniu: „N123” (wielka litera) albo "" gdy pusty. */
+function symbolPrzeniesienia_(t) {
+  t = String(t || "").replace(/^'/, "").trim().toUpperCase();
+  if (!t) return "";
+  if (!/^N\d{1,6}$/.test(t)) throw new Error("Stary nr z INCO to N i cyfry, np. N449");
+  return t;
+}
+
+/** Produkt w MP, który już ma ten stary Symbol INCO (jako Symbol albo w productData.inco). */
+function produktZSymbolemInco_(sym, pomijajId) {
+  return czytaj_("PRODUKTY").filter(function (p) {
+    if (pomijajId && String(p.id) === String(pomijajId)) return false;
+    return String(p.productId).toUpperCase() === sym || String(symbolInco_(p)).toUpperCase() === sym;
+  })[0] || null;
+}
+
+function magazynArkusz_() {
+  var id = wlasciwosc_("MAGAZYN_ARKUSZ_ID");
+  if (!id) throw new Error("Brak arkusza Magazyn (Ustawienia → Integracje)");
+  return SpreadsheetApp.openById(id);
+}
+
+/** Karta Magazynu jako lista obiektów. Wiersz nagłówka = pierwszy z kolumną `klucz` (w pierwszych 10 wierszach). */
+function kartaMagazynu_(ss, nazwa, klucz) {
+  var sh = ss.getSheetByName(nazwa);
+  if (!sh) return null;
+  var w = sh.getDataRange().getValues();
+  var r0 = -1;
+  for (var r = 0; r < Math.min(w.length, 10) && r0 < 0; r++) {
+    if (w[r].map(function (x) { return String(x).trim(); }).indexOf(klucz) >= 0) r0 = r;
+  }
+  if (r0 < 0) return { sh: sh, nag: [], wiersze: [], r0: 0 };
+  var nag = w[r0].map(function (x) { return String(x).trim(); });
+  var wiersze = [];
+  for (var i = r0 + 1; i < w.length; i++) {
+    if (w[i].join("") === "") continue;
+    var o = { _row: i + 1 };
+    nag.forEach(function (k, j) { if (k) o[k] = w[i][j] instanceof Date ? Utilities.formatDate(w[i][j], "Europe/Warsaw", "yyyy-MM-dd HH:mm") : w[i][j]; });
+    wiersze.push(o);
+  }
+  return { sh: sh, nag: nag, wiersze: wiersze, r0: r0 };
+}
+
+function liczbaZ_(x) {
+  if (typeof x === "number") return x;
+  var t = String(x || "").replace(/\s| /g, "").replace(",", ".");
+  var n = parseFloat(t);
+  return isNaN(n) ? null : n;
+}
+
+/** Zlecenia z PACZKI_ZLEC wg Symbolu (OFI i INCO) – ostatnie zlecenie danego Symbolu. Pamięć 2 min. */
+function zleceniaMagazynu_() {
+  var c = CacheService.getScriptCache(), z = c.get("zleceniaMag");
+  if (z) try { return JSON.parse(z); } catch (e) { /* od nowa */ }
+  var m = {};
+  try {
+    var k = kartaMagazynu_(magazynArkusz_(), PACZKI_ZLEC, "ID_zlecenia");
+    (k ? k.wiersze : []).forEach(function (r) {
+      var o = { id: String(r.ID_zlecenia || ""), lp: liczbaZ_(r.Lp), st: String(r.Status || ""), ruch: String(r.Ruch || ""),
+        q: liczbaZ_(r.Ilosc), done: r.Ilosc_wykonana === "" || r.Ilosc_wykonana === undefined ? null : liczbaZ_(r.Ilosc_wykonana),
+        um: String(r.ID_umowy || ""), uw: String(r.Uwagi_Magazyn || ""), wp: String(r.WP || ""), at: String(r.Data || ""),
+        pak: String(r.ID_partii || ""), inco: String(r.Symbol_INCO || ""), ofi: String(r.Symbol_OFI || "") };
+      if (o.st === "Anulowane") return;
+      [o.ofi, o.inco].forEach(function (s) { if (s) m[s] = o; }); // późniejszy wiersz nadpisuje wcześniejszy
+    });
+  } catch (e) { return m; }
+  var json = JSON.stringify(m);
+  if (json.length < 95000) c.put("zleceniaMag", json, 120);
+  return m;
+}
+
+/** p.zlec – zlecenie produktu (Symbol albo stary Symbol INCO); p.zlecVar – zlecenia wariantów { SKU: zlecenie }. */
+function dolaczZlecenia_(p, zl) {
+  if (!zl) return;
+  p.zlec = zl[String(p.productId)] || (symbolInco_(p) ? zl[symbolInco_(p)] : null) || null;
+  var wv = {};
+  (Array.isArray(p.variants) ? p.variants : []).forEach(function (v) { if (v && v.sku && zl[String(v.sku)]) wv[v.sku] = zl[String(v.sku)]; });
+  if (Object.keys(wv).length) p.zlecVar = wv;
+}
+
+function teraz_Warszawa_() { return Utilities.formatDate(new Date(), "Europe/Warsaw", "yyyy-MM-dd HH:mm"); }
+
+/** Mapa kategoria MP (pierwszy poziom albo pełna ścieżka) → grupa Subiekta, z USTAWIENIA GRUPY_SUBIEKTA. */
+function grupySubiekta_() {
+  var o = {};
+  czytaj_("USTAWIENIA").forEach(function (r) { if (r.klucz === "GRUPY_SUBIEKTA") try { o = JSON.parse(r.wartosc) || {}; } catch (e) { o = {}; } });
+  return o;
+}
+
+function zapiszGrupySubiekta_(mapa) {
+  var sh = karta_("USTAWIENIA"), w = sh.getDataRange().getValues(), json = JSON.stringify(mapa);
+  for (var i = 1; i < w.length; i++) if (w[i][0] === "GRUPY_SUBIEKTA") { sh.getRange(i + 1, 2).setValue(json); return; }
+  sh.appendRow(["GRUPY_SUBIEKTA", json, "Kategoria MP → grupa Subiekta dla nowych kartotek (zlecenia do Magazynu)"]);
+}
+
+function grupaDlaKategorii_(mapa, kat) {
+  kat = String(kat || "");
+  if (mapa[kat]) return mapa[kat];
+  var cz = kat.split(">").map(function (x) { return x.trim(); });
+  for (var n = cz.length - 1; n >= 1; n--) { var k = cz.slice(0, n).join(" > "); if (mapa[k]) return mapa[k]; }
+  return "";
+}
+
+/** Po eksporcie CSV: data w kolumnie WP przy zleceniach „W Subiekcie” tych produktów. */
+function paczkiOznaczWp_(produkty) {
+  var sym = {};
+  produkty.forEach(function (p) {
+    if (p.productId) sym[String(p.productId)] = 1;
+    (Array.isArray(p.variants) ? p.variants : []).forEach(function (v) { if (v && v.sku) sym[String(v.sku)] = 1; });
+  });
+  var k = kartaMagazynu_(magazynArkusz_(), PACZKI_ZLEC, "ID_zlecenia");
+  if (!k || k.nag.indexOf("WP") < 0) return 0;
+  var kWp = k.nag.indexOf("WP") + 1, n = 0, kiedy = teraz_Warszawa_();
+  k.wiersze.forEach(function (r) {
+    if (String(r.Status) !== "W Subiekcie" || String(r.WP || "") || !sym[String(r.Symbol_OFI || "")]) return;
+    k.sh.getRange(r._row, kWp).setNumberFormat("@").setValue(kiedy); n++;
+  });
+  if (n) CacheService.getScriptCache().remove("zleceniaMag");
+  return n;
+}
+
+Object.assign(AKCJE_TYLKO_ODCZYT, { "paczki.state": 1, "paczki.orders": 1 });
+
+Object.assign(AKCJE, {
+  /**
+   * Do okna „Zlecenie do Magazynu”: czy karta PACZKI_ZLEC już jest (Magazyn 3.27), otwarte umowy z kwotą „zostało”,
+   * kategorie z rozpisu, paczki starych produktów (PACZKI_MAPA – tylko dla d.symbols) i zapamiętane grupy Subiekta.
+   */
+  "paczki.state": function (d) {
+    var ss = magazynArkusz_();
+    var zl = kartaMagazynu_(ss, PACZKI_ZLEC, "ID_zlecenia");
+    var um = kartaMagazynu_(ss, "PACZKI_UMOWY", "ID_umowy");
+    var rz = kartaMagazynu_(ss, "PACZKI_ROZPIS", "ID_umowy");
+    var umowy = (um ? um.wiersze : []).filter(function (r) { return String(r.ID_umowy).trim(); }).map(function (r) {
+      return { id: String(r.ID_umowy).trim(), paczka: String(r.Paczka || ""), opis: String(r.Opis || ""), waluta: String(r.Waluta || "EUR"),
+        kwota: liczbaZ_(r.Kwota_waluta), zostalo: liczbaZ_(r.Zostalo_waluta), zostaloPln: liczbaZ_(r.Zostalo_PLN),
+        kurs: liczbaZ_(r.Kurs), status: String(r.Status || ""), odswiezono: String(r.Odswiezono || "") };
+    });
+    var rozpis = (rz ? rz.wiersze : []).filter(function (r) { return String(r.Kategoria).trim(); }).map(function (r) {
+      return { umowa: String(r.ID_umowy).trim(), kategoria: String(r.Kategoria).trim(), szt: liczbaZ_(r.Szt), przyjetoSzt: liczbaZ_(r.Przyjeto_szt),
+        eur: liczbaZ_(r.EUR), przyjetoEur: liczbaZ_(r.Przyjeto_EUR), wIncoSzt: liczbaZ_(r.W_INCO_szt) };
+    });
+    var mapa = {};
+    var chce = {}; (d.symbols || []).forEach(function (s) { chce[String(s)] = 1; });
+    if (Object.keys(chce).length) {
+      var mp = kartaMagazynu_(ss, "PACZKI_MAPA", "Symbol");
+      (mp ? mp.wiersze : []).forEach(function (r) {
+        var s = String(r.Symbol).trim();
+        if (chce[s]) mapa[s] = { umowa: String(r.ID_umowy || ""), paczka: String(r.Paczka || ""), kategoria: String(r.Kategoria || ""), cenaEur: liczbaZ_(r.Cena_EUR) };
+      });
+    }
+    return { ready: !!(zl && zl.nag.indexOf("ID_zlecenia") >= 0), contracts: !!um, umowy: umowy, rozpis: rozpis, mapa: mapa,
+      grupy: grupySubiekta_(), grupyLista: GRUPY_SUBIEKTA };
+  },
+
+  /** Wszystkie zlecenia MP z PACZKI_ZLEC (najnowsze pierwsze) – do ekranu „Zlecenia do Magazynu”. */
+  "paczki.orders": function () {
+    var k = kartaMagazynu_(magazynArkusz_(), PACZKI_ZLEC, "ID_zlecenia");
+    if (!k) return { ready: false, rows: [] };
+    var rows = k.wiersze.filter(function (r) { return String(r.Zrodlo || "") === "Manager Products"; }).map(function (r) {
+      var o = {}; k.nag.forEach(function (n) { if (n) o[n] = r[n] === undefined ? "" : String(r[n]); }); return o;
+    });
+    rows.reverse();
+    return { ready: true, rows: rows };
+  },
+
+  /**
+   * Zapis zlecenia. d.items = [{ id (produkt MP), sku? (wariant), ruch, umowa, qty, kategoria, grupa, cenaEur?, cenaPln?, uwagi? }].
+   * Dane kartoteki (Symbol, nazwa, EAN, waga, cena sprzedaży) bierzemy z MP, nie z przeglądarki. d.saveGroups = { kategoria: grupa }.
+   */
+  "paczki.submit": function (d, u) {
+    var items = d.items || [];
+    if (!items.length) throw new Error("Brak pozycji w zleceniu");
+    var ss = magazynArkusz_();
+    var produkty = {};
+    czytaj_("PRODUKTY").forEach(function (p) { produkty[String(p.id)] = p; });
+    var stan = AKCJE["paczki.state"]({});
+    if (!stan.ready) throw new Error("W Magazynie nie ma jeszcze karty PACZKI_ZLEC (Magazyn 3.27). Zlecenie nie zostało zapisane.");
+    var otwarte = {}; stan.umowy.forEach(function (x) { if (/^otwarta$/i.test(x.status)) otwarte[x.id] = x; });
+    var kat = {}; stan.rozpis.forEach(function (x) { kat[x.umowa + "|" + x.kategoria] = 1; });
+    var ostrzezenia = [];
+    var wiersze = items.map(function (it, i) {
+      var p = produkty[String(it.id)];
+      var nr = "Pozycja " + (i + 1) + ": ";
+      if (!p) throw new Error(nr + "produkt nie istnieje");
+      var v = null;
+      if (it.sku) {
+        v = (Array.isArray(p.variants) ? p.variants : []).filter(function (x) { return String(x.sku) === String(it.sku); })[0];
+        if (!v) throw new Error(nr + "wariant " + it.sku + " nie istnieje");
+      } else if (rodzicZWariantami_(p)) throw new Error(nr + (p.name || "") + " ma warianty – zleca się warianty (każdy ma własny Symbol)");
+      var symbol = String(v ? v.sku : p.productId).replace(/^'/, "").trim();
+      var ruch = String(it.ruch || "");
+      if (["PZ_OFI", "PW_INCO", "INCO_OFI"].indexOf(ruch) < 0) throw new Error(nr + "nieznany ruch " + ruch);
+      var qty = parseInt(it.qty, 10);
+      if (!(qty >= 1)) throw new Error(nr + "ilość to liczba całkowita od 1");
+      var sInco = "", sOfi = "";
+      var stary = symbolInco_(p);
+      if (ruch === "PW_INCO") sInco = symbol;
+      if (ruch === "PZ_OFI") sOfi = symbol;
+      if (ruch === "INCO_OFI") { sOfi = symbol; sInco = v ? symbol : (stary || symbol); }
+      if (sOfi && /^N/i.test(sOfi)) throw new Error(nr + "Symbol " + sOfi + " z N zostaje tylko w INCO – nadaj produktowi nowy Symbol");
+      if (sOfi && !/^\d{1,5}$/.test(sOfi)) throw new Error(nr + "Symbol OFI „" + sOfi + "” musi być liczbą");
+      var umowa = String(it.umowa || "").trim();
+      if (ruch === "PZ_OFI" && !umowa) throw new Error(nr + "wybierz umowę (paczkę)");
+      if (umowa && !otwarte[umowa]) throw new Error(nr + "umowa " + umowa + " nie jest otwarta w Magazynie");
+      var kategoria = String(it.kategoria || "").trim();
+      if (kategoria && umowa && !kat[umowa + "|" + kategoria]) throw new Error(nr + "kategorii „" + kategoria + "” nie ma w rozpisie umowy " + umowa);
+      var nazwa = String(p.name || "");
+      if (v) nazwa += " " + Object.keys(v.values || {}).map(function (k) { return v.values[k]; }).join(" ");
+      nazwa = nazwa.replace(/\s+/g, " ").trim();
+      if (!nazwa) throw new Error(nr + "produkt bez nazwy");
+      var cenaEur = liczbaZ_(it.cenaEur);
+      if (cenaEur === null && String(p.purchaseCurrency).toUpperCase() === "EUR") cenaEur = liczbaZ_(p.purchaseCost);
+      var cenaPln = null;
+      if (ruch === "PW_INCO" && !umowa) {
+        cenaPln = liczbaZ_(it.cenaPln);
+        if (cenaPln === null && String(p.purchaseCurrency || "PLN").toUpperCase() === "PLN") cenaPln = liczbaZ_(p.purchaseCost);
+        if (!(cenaPln > 0)) throw new Error(nr + nazwa + ": PW do INCO bez umowy potrzebuje kosztu zakupu w zł");
+      }
+      var waga = v && v.weight ? liczbaZ_(v.weight) : liczbaZ_(p.weight);
+      var cenaBrutto = v && liczbaZ_(v.price) ? liczbaZ_(v.price) : liczbaZ_(p.suggestedPrice);
+      var grupa = String(it.grupa || "").trim();
+      if (sOfi || ruch === "PW_INCO") {
+        if (!grupa) throw new Error(nr + nazwa + ": wybierz grupę Subiekta");
+        if (!cenaBrutto) ostrzezenia.push(nazwa + ": brak ceny sprzedaży");
+      }
+      return { ID_zlecenia: "", Lp: i + 1, Data: "", Kto: u.nazwa, Zrodlo: "Manager Products", Status: "Nowe", Ruch: ruch,
+        ID_umowy: umowa, Symbol_INCO: sInco, Symbol_OFI: sOfi, Nazwa: nazwa.slice(0, 50), Ilosc: qty, Kategoria: kategoria,
+        Cena_EUR: cenaEur === null ? "" : cenaEur, Cena_PLN: cenaPln === null ? "" : cenaPln, Waga_kg: waga || "",
+        EAN: String(v ? (v.ean || "") : (p.ean || "")).replace(/^'/, ""), Grupa: grupa, Cena_sprzedazy_brutto: cenaBrutto || "",
+        VAT: 23, Uwagi_MP: String(it.uwagi || "").slice(0, 300) };
+    });
+    return zablokuj_(function () {
+      var k = kartaMagazynu_(ss, PACZKI_ZLEC, "ID_zlecenia");
+      // Bez podwójnych zleceń: ten sam Symbol w otwartym zleceniu (Nowe / W partii)
+      var aktywne = {};
+      k.wiersze.forEach(function (r) {
+        var st = String(r.Status || "");
+        if (st === "Nowe" || st === "W partii") [r.Symbol_OFI, r.Symbol_INCO].forEach(function (s) { if (String(s || "")) aktywne[String(s) + "|" + r.Ruch] = String(r.ID_zlecenia); });
+      });
+      wiersze.forEach(function (w) {
+        var s = w.Symbol_OFI || w.Symbol_INCO;
+        if (aktywne[s + "|" + w.Ruch]) throw new Error("Symbol " + s + " jest już w otwartym zleceniu " + aktywne[s + "|" + w.Ruch]);
+      });
+      var dzien = Utilities.formatDate(new Date(), "Europe/Warsaw", "yyyyMMdd"), pref = "MPZ-" + dzien + "-", max = 0;
+      k.wiersze.forEach(function (r) { var t = String(r.ID_zlecenia || ""); if (t.indexOf(pref) === 0) max = Math.max(max, parseInt(t.slice(pref.length), 10) || 0); });
+      var idZ = pref + ("000" + (max + 1)).slice(-4), kiedy = teraz_Warszawa_();
+      var nag = k.nag, sh = k.sh, start = Math.max(sh.getLastRow(), k.r0 + 1) + 1;
+      var dane = wiersze.map(function (w) {
+        w.ID_zlecenia = idZ; w.Data = kiedy;
+        return nag.map(function (n) { return w[n] === undefined ? "" : w[n]; });
+      });
+      // Kolumny tekstowe jako tekst (symbole, EAN, daty) – bez apostrofu i bez zamiany na liczbę lub datę
+      nag.forEach(function (n, j) { if (ZLEC_TEKSTOWE[n]) sh.getRange(start, j + 1, dane.length, 1).setNumberFormat("@"); });
+      dane.forEach(function (row) { nag.forEach(function (n, j) { if (ZLEC_TEKSTOWE[n] && row[j] !== "") row[j] = String(row[j]); }); });
+      sh.getRange(start, 1, dane.length, nag.length).setValues(dane);
+      if (d.saveGroups && typeof d.saveGroups === "object") {
+        var g = grupySubiekta_();
+        Object.keys(d.saveGroups).forEach(function (kk) { if (GRUPY_SUBIEKTA.indexOf(d.saveGroups[kk]) >= 0) g[kk] = d.saveGroups[kk]; });
+        zapiszGrupySubiekta_(g);
+      }
+      CacheService.getScriptCache().remove("zleceniaMag");
+      loguj_(u, "zlecenie do Magazynu", PACZKI_ZLEC, idZ, wiersze.length + " poz.: " + wiersze.map(function (w) { return w.Ruch + " " + (w.Symbol_OFI || w.Symbol_INCO) + "×" + w.Ilosc; }).join(", ").slice(0, 400));
+      return { id: idZ, rows: wiersze.length, warnings: ostrzezenia };
+    });
+  },
+
+  /** Anulowanie pozycji zlecenia (d.id = ID_zlecenia, d.lp opcjonalnie) – tylko w statusie „Nowe”. */
+  "paczki.cancel": function (d, u) {
+    if (!d.id) throw new Error("Brak ID zlecenia");
+    return zablokuj_(function () {
+      var k = kartaMagazynu_(magazynArkusz_(), PACZKI_ZLEC, "ID_zlecenia");
+      if (!k) throw new Error("Brak karty PACZKI_ZLEC");
+      var kSt = k.nag.indexOf("Status") + 1, n = 0, pominiete = 0;
+      k.wiersze.forEach(function (r) {
+        if (String(r.ID_zlecenia) !== String(d.id) || String(r.Zrodlo) !== "Manager Products") return;
+        if (d.lp && String(liczbaZ_(r.Lp)) !== String(d.lp)) return;
+        if (String(r.Status) !== "Nowe") { pominiete++; return; }
+        k.sh.getRange(r._row, kSt).setValue("Anulowane"); n++;
+      });
+      CacheService.getScriptCache().remove("zleceniaMag");
+      loguj_(u, "anulowano zlecenie do Magazynu", PACZKI_ZLEC, d.id, n + " poz." + (d.lp ? " (Lp " + d.lp + ")" : ""));
+      return { cancelled: n, skipped: pominiete };
+    });
+  },
+});
