@@ -60,6 +60,20 @@ const colorValues = (p: any): string[] => ["Kolor", "Kolor dominujący 1", "Kolo
 
 const money = (v: any) => (v === "" || v === null || v === undefined ? "—" : `${Number(v).toLocaleString("pl-PL")} zł`);
 
+const wariantow = (n: number) => `${n} ${n === 1 ? "wariant" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "warianty" : "wariantów"}`;
+
+/** Pod nazwą produktu z wariantami: poszarzone „6 wariantów” i wszystkie SKU wariantów. */
+function VariantSkus({ p }: { p: any }) {
+  const vs: any[] = p?.variants || [];
+  if (!vs.length) return null;
+  const skus = vs.map((v) => String(v.sku || "").trim()).filter(Boolean);
+  return (
+    <div className="text-[11px] leading-snug text-stone-400" title={vs.map((v) => `${v.sku || "bez SKU"}: ${Object.values(v.values || {}).join(", ")}`).join("\n")}>
+      {wariantow(vs.length)}{skus.length ? <>: <span className="font-mono">{skus.join(", ")}</span></> : null}
+    </div>
+  );
+}
+
 export default function Catalog() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") || "";
@@ -170,25 +184,19 @@ export default function Catalog() {
       .sort(SORTS[sort]?.fn || SORTS.nowe.fn);
   }, [products, q, status, entity, cat, flag, where, sort, loc, color, pattern]);
 
-  /** Kafelki siatki zdjęć: produkt = jego główne zdjęcie; produkt z wariantami = osobny kafelek na każde zdjęcie wariantu. */
+  /** Kafelki siatki zdjęć: jeden kafelek na produkt. Produkt z wariantami = jeden kafelek rodzica (warianty są w karcie produktu). */
   const tiles = useMemo(() => {
-    const out: { key: string; p: any; src: string; full: string; label: string; qty: number }[] = [];
-    list.forEach((p: any) => {
-      const vs = (p.variants || []).filter((v: any) => v.photo && (!pattern || norm(String(v.values?.["Wzór"] || "")) === pattern));
-      const seen = new Set<string>();
-      vs.forEach((v: any) => {
-        const label = Object.values(v.values || {}).join(", ");
-        if (seen.has(v.photo)) {
-          const t = out.find((x) => x.p === p && x.key.endsWith(v.photo));
-          if (t) t.qty += Number(v.qty) || 0;
-          return;
-        }
-        seen.add(v.photo);
-        out.push({ key: `${p.id}-${v.photo}`, p, src: driveThumb(v.photo, 300), full: driveLink(v.photo), label, qty: Number(v.qty) || 0 });
-      });
-      if (!vs.length) out.push({ key: String(p.id), p, src: thumb(p), full: "", label: "", qty: Number(p.quantity) || 1 });
+    return list.map((p: any) => {
+      const vs = (p.variants || []).filter((v: any) => v.photo);
+      // przy filtrze Wzór pokazujemy zdjęcie pasującego wariantu, inaczej główne zdjęcie (albo pierwszego wariantu, gdy rodzic go nie ma)
+      const vPick = (pattern && vs.find((v: any) => norm(String(v.values?.["Wzór"] || "")) === pattern)) || (!thumb(p) && vs[0]) || null;
+      return {
+        key: String(p.id), p,
+        src: vPick ? driveThumb(vPick.photo, 300) : thumb(p),
+        full: vPick ? driveLink(vPick.photo) : "",
+        qty: Number(p.quantity) || 1,
+      };
     });
-    return out;
   }, [list, pattern]);
 
   const totals = useMemo(() => {
@@ -454,8 +462,9 @@ export default function Catalog() {
                   <Link to={`/produkt/${t.p.id}`} className="w-full aspect-square bg-stone-100 flex items-center justify-center"><ImageOff className="w-6 h-6 text-stone-300" /></Link>
                 )}
                 <Link to={`/produkt/${t.p.id}`} className="block px-1.5 py-1 text-[11px] leading-tight hover:bg-stone-50">
-                  <span className="font-mono font-semibold">{t.p.productId}</span> · {t.qty} szt.
-                  <div className="text-stone-500 truncate">{t.label || t.p.name || "bez nazwy"}</div>
+                  <span className="font-mono font-semibold">{isVariableParent(t.p) ? "" : t.p.productId}</span>{isVariableParent(t.p) ? "" : " · "}{t.qty} szt.
+                  <div className="text-stone-700 line-clamp-2">{t.p.name || "bez nazwy"}</div>
+                  <VariantSkus p={t.p} />
                 </Link>
               </div>
             ))}
@@ -507,7 +516,7 @@ export default function Catalog() {
                     </td>
                     <td className="p-2 max-w-xs">
                       <Link to={`/produkt/${p.id}`} className="font-semibold text-[#2271b1] hover:text-[#135e96]">{p.name || <span className="text-stone-400">bez nazwy</span>}</Link>
-                      {(p.variants || []).length > 0 && <div className="text-[11px] text-stone-500">{p.variants.length} wariantów</div>}
+                      <VariantSkus p={p} />
                       {/* Akcje pod nazwą po najechaniu, jak w WordPressie */}
                       <div className="text-[12px] text-[#2271b1] opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex gap-1 mt-0.5">
                         <button className="hover:text-[#135e96]" onClick={() => setEditing(p)}>Edytuj</button>
@@ -560,11 +569,11 @@ export default function Catalog() {
                     <span className="font-mono text-sm font-semibold">{p.productId}</span>
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${STATUS_COLOR[p.status] || ""}`}>{STATUS_LABEL[p.status] || p.status}</span>
                     {p.gtin && <span className="text-[10px] text-emerald-700">GS1</span>}
-                    {isVariableParent(p) && <span className="text-[10px] text-sky-800">{p.variants.length} wariantów</span>}
                     <span className="text-[10px] text-stone-400">{p.entity}</span>
                   </div>
                   <WhereBadges p={p} />
                   <div className="font-medium text-stone-900 leading-snug line-clamp-2">{p.name || "bez nazwy"}</div>
+                  <VariantSkus p={p} />
                   <div className="text-xs text-stone-500 truncate">{catParts(p.category).slice(-2).join(" › ") || "bez kategorii"}</div>
                   <div className="text-xs text-stone-700">
                     {money(p.suggestedPrice)} · {p.quantity || 1} szt.{p.location ? ` · ${p.location}` : ""}{p.packageNo ? ` / ${p.packageNo}` : ""}
