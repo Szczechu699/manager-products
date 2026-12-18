@@ -60,6 +60,7 @@ const shopUrl = (p: any, id: string, label = "") => {
  * Zdjęcia rodzica: produkt z wariantami NIE dostaje zdjęć wariantów do galerii –
  * każde z nich jest tylko przy swoim wariancie i pokazuje się po wyborze w sklepie.
  * Gdy poza zdjęciami wariantów nic nie ma, rodzic bierze pierwsze z nich jako główne.
+ * productData.parentPhotos (wybrane w Edytuj) zastępuje to automatyczne dobieranie.
  */
 // Woo przypisuje tylko ostatni poziom ścieżki „A > B > C”, więc podajemy wszystkie poziomy drzewa.
 export function categoryCell(category: string): string {
@@ -73,7 +74,10 @@ export function productImages(p: any): string[] {
   const variantPhotos = new Set<string>(
     productType(p) === "variable" ? (p.variants || []).map((v: any) => v?.photo).filter(Boolean).map(String) : [],
   );
-  let own = [p.packshotId, ...(p.detailPhotos || []), ...(p.rawPhotos || [])].filter(Boolean).map(String).filter((id) => !variantPhotos.has(id));
+  // Zdjęcia rodzica wybrane ręcznie (zgł. 36) – mogą być też zdjęciami wariantów
+  const chosen: string[] = productType(p) === "variable" && Array.isArray(p.productData?.parentPhotos) ? p.productData.parentPhotos.filter(Boolean).map(String) : [];
+  let own = chosen.length ? chosen
+    : [p.packshotId, ...(p.detailPhotos || []), ...(p.rawPhotos || [])].filter(Boolean).map(String).filter((id) => !variantPhotos.has(id));
   if (!own.length && variantPhotos.size) own = [[...variantPhotos][0]];
   return [
     ...own.map(url),

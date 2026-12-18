@@ -6,6 +6,12 @@ export type ProductType = "simple" | "variable" | "grouped";
 
 export interface ProductData {
   type?: ProductType;
+  /** Zdjęcia produktu nadrzędnego wybrane ręcznie (id plików, pierwsze = główne). */
+  parentPhotos?: string[];
+  /** Koszt zakupu w walucie z kursem, np. „5 EUR × 4.4026 (NBP …)” – z linku do uzupełnień. */
+  purchaseEur?: string;
+  /** Uwagi wewnętrzne (nie idą do sklepu). */
+  notes?: string;
   salePrice?: string;
   saleFrom?: string; // RRRR-MM-DD
   saleTo?: string;

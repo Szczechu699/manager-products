@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
 import { isVariableParent } from "@/lib/productData";
 import { Link, useSearchParams } from "react-router";
-import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw, Send, Copy, Warehouse } from "lucide-react";
+import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw, Send, Copy, Warehouse, Layers, CloudDownload, CloudUpload } from "lucide-react";
 import MagazynOrderDialog from "@/components/MagazynOrderDialog";
+import BulkEditDialog from "@/components/BulkEditDialog";
+import WooProductsDialog, { type WooMode } from "@/components/WooProductsDialog";
 import { readyForShop, ZLEC_STATUS_COLOR } from "@/lib/paczki";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,7 @@ import { UPDATE_GROUPS } from "@/lib/export";
 import { fillLink } from "@/lib/fillLink";
 import { api } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { PRODUCT_STATUSES } from "@contracts/index";
+import { PRODUCT_STATUSES, DEFAULT_CATEGORIES } from "@contracts/index";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const STATUS_LABEL: Record<string, string> = {
@@ -113,6 +115,8 @@ export default function Catalog() {
   const [limit, setLimit] = useState(100);
   const [viewer, setViewer] = useState<any>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [wooMode, setWooMode] = useState<WooMode | null>(null);
   const togglePick = (id: number) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   /** Sortowanie po kliknięciu w nagłówek kolumny (jak w WordPressie): drugie kliknięcie odwraca kierunek. */
   const sortBy = (asc: string, desc: string) => setParam("sort", sort === asc ? desc : asc);
@@ -355,6 +359,18 @@ export default function Catalog() {
               disabled={exporting || !list.length} onClick={() => setUpdOpen(true)}>
               <RefreshCw className="w-4 h-4 mr-1" />Aktualizuj<span className="hidden sm:inline">&nbsp;w sklepie</span>{picked.size ? ` (${picked.size})` : ""}
             </Button>
+            <Button size="sm" variant="secondary" className="md:hidden" title="Pobierz z WordPressa po ID (stany, ceny, opisy…) – zaznaczone"
+              disabled={!picked.size} onClick={() => setWooMode("pull")}>
+              <CloudDownload className="w-4 h-4 sm:mr-1" /><span className="hidden sm:inline">Z WP</span>
+            </Button>
+            <Button size="sm" variant="secondary" className="md:hidden" title="Wyślij do WordPressa po ID (bez stanów) – zaznaczone"
+              disabled={!picked.size} onClick={() => setWooMode("push")}>
+              <CloudUpload className="w-4 h-4 sm:mr-1" /><span className="hidden sm:inline">Do WP</span>
+            </Button>
+            <Button size="sm" variant="secondary" className="md:hidden" title="Edycja masowa zaznaczonych (jak „Edycja zbiorcza” w WordPressie)"
+              disabled={!picked.size} onClick={() => setBulkOpen(true)}>
+              <Layers className="w-4 h-4 sm:mr-1" /><span className="hidden sm:inline">Edytuj masowo</span>{picked.size ? ` (${picked.size})` : ""}
+            </Button>
             <Button size="sm" variant="secondary" title="Zlecenie do Magazynu: przeniesienie do OFI (PZ pod umowę paczki) albo przyjęcie w INCO – tylko zaznaczone"
               disabled={!picked.size} onClick={() => setOrderOpen(true)}>
               <Warehouse className="w-4 h-4 sm:mr-1" /><span className="hidden sm:inline">Do Magazynu</span>{picked.size ? ` (${picked.size})` : ""}
@@ -490,6 +506,15 @@ export default function Catalog() {
             <Button size="sm" variant="outline" onClick={() => setOrderOpen(true)}>
               <Warehouse className="w-4 h-4 mr-1" /> Zleć do Magazynu
             </Button>
+            <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}>
+              <Layers className="w-4 h-4 mr-1" /> Edytuj masowo
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setWooMode("pull")}>
+              <CloudDownload className="w-4 h-4 mr-1" /> Pobierz z WP
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setWooMode("push")}>
+              <CloudUpload className="w-4 h-4 mr-1" /> Wyślij do WP
+            </Button>
             <button className="text-[#2271b1] underline" onClick={() => setPicked(new Set())}>Odznacz</button>
           </div>
         )}
@@ -612,6 +637,9 @@ export default function Catalog() {
       </Link>
       {viewer && <PhotoViewer photos={productPhotos(viewer)} title={`${viewer.productId} · ${viewer.name || ""}`} onClose={() => setViewer(null)} />}
       <ProductEditDialog product={editing} onClose={() => setEditing(null)} onSaved={() => refetch()} />
+      <WooProductsDialog mode={wooMode} products={pickedList} onClose={() => setWooMode(null)} onDone={() => refetch()} />
+      <BulkEditDialog products={pickedList} open={bulkOpen} onClose={() => setBulkOpen(false)} onDone={() => refetch()}
+        categories={settings?.categories?.length ? settings.categories : [...DEFAULT_CATEGORIES]} dicts={settings?.dictionaries || []} />
       <MagazynOrderDialog products={pickedList} open={orderOpen} onClose={() => setOrderOpen(false)} onDone={() => { setPicked(new Set()); refetch(); }} />
     </div>
   );

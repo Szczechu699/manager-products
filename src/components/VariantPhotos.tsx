@@ -12,12 +12,15 @@ import type { Variant } from "@/lib/export";
  * jeszcze niewysłanych zdjęć (key = "#n" – skrypt podmieni na plik po wysłaniu).
  * productId (Edytuj): przycisk „Packshot” robi obróbkę zdjęcia wariantu (Photoroom, jak główne), nie ruszając głównego.
  */
-export default function VariantPhotos({ variants, setVariants, photos, productId, thumb, names = {} }: {
+export default function VariantPhotos({ variants, setVariants, photos, productId, thumb, names = {}, parentPhotos, setParentPhotos }: {
   variants: Variant[]; setVariants: (v: Variant[]) => void;
   photos: { key: string; src: string; name?: string }[]; productId?: number; thumb?: (key: string) => string;
   names?: PhotoNames;
+  /** Zdjęcia produktu nadrzędnego wybrane ręcznie (kolejność = kolejność w sklepie). Puste = automatycznie. */
+  parentPhotos?: string[]; setParentPhotos?: (v: string[]) => void;
 }) {
   const [pick, setPick] = useState<number | null>(null);
+  const [pickParent, setPickParent] = useState(false);
   const [view, setView] = useState<number | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [err, setErr] = useState("");
@@ -45,6 +48,44 @@ export default function VariantPhotos({ variants, setVariants, photos, productId
     <div className="rounded-lg border border-stone-200 p-3 space-y-2">
       <p className="text-sm font-medium">Zdjęcia wariantów</p>
       <p className="text-xs text-stone-500">Kliknij wariant i wybierz jego zdjęcie. {productId ? "„Packshot” zrobi obróbkę jak przy głównym zdjęciu (po zapisie produktu)." : "Obróbkę (packshot) zrobisz w Edytuj."}</p>
+      {setParentPhotos && (
+        <div className="rounded-md bg-amber-50/60 border border-amber-200 p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium">Zdjęcia produktu nadrzędnego{parentPhotos?.length ? ` (${parentPhotos.length})` : ""}</p>
+            <button type="button" onClick={() => setPickParent(!pickParent)} className="text-[11px] underline text-stone-700">{pickParent ? "Gotowe" : "Wybierz"}</button>
+          </div>
+          {parentPhotos?.length ? (
+            <div className="flex gap-1.5 overflow-x-auto">
+              {parentPhotos.map((k, n) => (
+                <span key={k} className="relative shrink-0 w-14 h-14 lg:w-20 lg:h-20 rounded-md overflow-hidden bg-stone-100" title={fileName(k)}>
+                  <img src={src(k)} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                  <span className="absolute top-0.5 left-0.5 rounded bg-black/60 text-white text-[10px] px-1">{n === 0 ? "główne" : n + 1}</span>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-stone-500">Nie wybrano – sklep dostanie zdjęcia spoza wariantów (a gdy ich nie ma, pierwsze zdjęcie wariantu).</p>
+          )}
+          {pickParent && (
+            <div>
+              <p className="text-[11px] text-stone-500 mb-1">Klikaj w kolejności: pierwsze = główne. Kliknij ponownie, żeby usunąć.</p>
+              <div className="flex gap-1.5 overflow-x-auto">
+                {photos.map((p) => {
+                  const idx = (parentPhotos || []).indexOf(p.key);
+                  return (
+                    <button key={p.key} type="button" title={fileName(p.key)}
+                      onClick={() => setParentPhotos(idx >= 0 ? (parentPhotos || []).filter((k) => k !== p.key) : [...(parentPhotos || []), p.key])}
+                      className={`relative shrink-0 w-16 h-16 lg:w-24 lg:h-24 rounded-md overflow-hidden ${idx >= 0 ? "ring-2 ring-emerald-500" : ""}`}>
+                      <img src={p.src} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                      {idx >= 0 && <span className="absolute top-0.5 left-0.5 rounded bg-emerald-600 text-white text-[10px] px-1">{idx + 1}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-2 lg:gap-3">
         {variants.map((v, i) => (
           <div key={i} className="space-y-1">
