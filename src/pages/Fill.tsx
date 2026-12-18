@@ -34,6 +34,15 @@ export default function Fill() {
   const [vals, setVals] = useState<Record<string, string>>({}); // `${productId}|${field}` → wartość
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<number | null>(null);
+  // Wpisywanie tej samej wartości w wielu produktach
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [bulkField, setBulkField] = useState("");
+  const [bulkVal, setBulkVal] = useState("");
+  // Koszt zakupu w EUR: kurs NBP z umowy (Magazyn) albo z dnia przed podaną datą zakupu
+  const [rate, setRate] = useState<{ rate: number; table: string; date: string; label: string } | null>(null);
+  const [rateBusy, setRateBusy] = useState(false);
+  const [rateErr, setRateErr] = useState("");
+  const [eur, setEur] = useState<Record<number, string>>({});
 
   useEffect(() => {
     if (!apiUrl) { setErr("Link jest niepełny – brakuje adresu aplikacji. Poproś o nowy link."); return; }
@@ -54,6 +63,57 @@ export default function Fill() {
     }));
     return out;
   }, [data, vals]);
+
+  type Rate = { rate: number; table: string; date: string; label: string };
+  const plnAt = (e: string, r: Rate | null) => {
+    const n = parseFloat(String(e).replace(",", "."));
+    return r && n > 0 ? (Math.round(n * r.rate * 100) / 100).toFixed(2) : "";
+  };
+  const pln = (e: string) => plnAt(e, rate);
+  const setEurFor = (id: number, e: string) => {
+    setEur((s) => ({ ...s, [id]: e }));
+    const v = pln(e);
+    if (v) setVals((s) => ({ ...s, [`${id}|purchaseCost`]: v }));
+  };
+  // Nowy kurs: zapamiętaj i przelicz już wpisane kwoty w EUR
+  const applyRate = (r: Rate | null) => {
+    setRate(r);
+    if (!r) return;
+    setVals((s) => {
+      const n = { ...s };
+      Object.entries(eur).forEach(([id, e]) => { const v = plnAt(e, r); if (v) n[`${id}|purchaseCost`] = v; });
+      return n;
+    });
+  };
+  const loadRate = async (date: string, label: string) => {
+    if (!date) return;
+    setRateBusy(true); setRateErr("");
+    try {
+      const r = await publicApi(apiUrl, "fill.rate", { code, date, currency: "EUR" });
+      applyRate({ rate: r.rate, table: r.table, date: r.date, label });
+    } catch (e) { setRateErr((e as Error).message); applyRate(null); } finally { setRateBusy(false); }
+  };
+  const pickContract = (id: string) => {
+    const c = (data?.contracts || []).find((x: any) => x.id === id);
+    if (!c) { applyRate(null); return; }
+    const label = `${c.paczka || c.id} (zakup ${c.date})`;
+    if (c.rate > 0) applyRate({ rate: c.rate, table: c.table, date: c.rateDate, label });
+    else if (c.date) loadRate(c.date, label);
+  };
+
+  const applyBulk = (all: boolean) => {
+    if (!data || !bulkField || !bulkVal.trim()) return;
+    const ids: number[] = all || !sel.size ? data.products.map((p: any) => p.id) : [...sel];
+    const eurMode = bulkField === "purchaseCost:EUR";
+    const field = eurMode ? "purchaseCost" : bulkField;
+    if (eurMode && !rate) { setRateErr("Najpierw wybierz umowę albo datę zakupu (kurs NBP)"); return; }
+    setVals((s) => {
+      const n = { ...s };
+      ids.forEach((id) => { n[`${id}|${field}`] = eurMode ? pln(bulkVal) : bulkVal.trim(); });
+      return n;
+    });
+    if (eurMode) setEur((s) => { const n = { ...s }; ids.forEach((id) => { n[id] = bulkVal.trim(); }); return n; });
+  };
 
   const submit = async () => {
     setBusy(true); setErr("");
@@ -89,6 +149,15 @@ export default function Fill() {
         </select>
       );
     }
+    if (f.key === "purchaseCost") {
+      return (
+        <div className="flex gap-1.5 items-center mt-1">
+          <Input className={`${cls}`} inputMode="decimal" value={vals[k] || ""} onChange={(e) => set(e.target.value)} placeholder="zł" />
+          <Input className="w-28" inputMode="decimal" value={eur[p.id] || ""} onChange={(e) => setEurFor(p.id, e.target.value)}
+            placeholder="EUR" disabled={!rate} title={rate ? `× ${rate.rate} (NBP ${rate.table})` : "Wybierz u góry umowę albo datę zakupu"} />
+        </div>
+      );
+    }
     if (f.type === "dlugi") return <Textarea className={`mt-1 ${cls}`} rows={3} value={vals[k] || ""} onChange={(e) => set(e.target.value)} />;
     return (
       <>
@@ -111,12 +180,65 @@ export default function Fill() {
           <Label>Twoje imię</Label>
           <Input className="mt-1 bg-white" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="np. Mateusz" />
         </div>
+        {data.fields.some((f: any) => f.key === "purchaseCost") && (
+          <Card className="bg-white py-0">
+            <CardContent className="p-3 space-y-2">
+              <p className="text-sm font-medium">Koszt zakupu w EUR</p>
+              <p className="text-xs text-stone-500">Wybierz umowę zakupu albo wpisz datę zakupu – kurs średni NBP z dnia roboczego przed tą datą. Potem przy produkcie wpisz kwotę w EUR, a zł policzą się same.</p>
+              <div className="grid sm:grid-cols-2 gap-2">
+                {(data.contracts || []).length > 0 && (
+                  <select className="h-9 rounded-md border border-stone-200 bg-white px-2 text-sm" defaultValue="" onChange={(e) => pickContract(e.target.value)}>
+                    <option value="">— umowa / paczka —</option>
+                    {data.contracts.map((c: any) => <option key={c.id} value={c.id}>{c.paczka || c.id} · {c.opis} · {c.date}</option>)}
+                  </select>
+                )}
+                <Input type="date" onChange={(e) => loadRate(e.target.value, `zakup ${e.target.value}`)} />
+              </div>
+              {rateBusy && <p className="text-xs text-stone-500"><Loader2 className="w-3 h-3 animate-spin inline mr-1" />Pobieram kurs NBP…</p>}
+              {rate && <p className="text-xs text-emerald-700">1 EUR = {rate.rate} zł · tabela NBP {rate.table} z {rate.date} · {rate.label}</p>}
+              {rateErr && <p className="text-xs text-red-600">{rateErr}</p>}
+            </CardContent>
+          </Card>
+        )}
+        <Card className="bg-white py-0">
+          <CardContent className="p-3 space-y-2">
+            <p className="text-sm font-medium">Wpisz to samo w wielu produktach</p>
+            <p className="text-xs text-stone-500">Zaznacz produkty (pole przy nazwie) albo wpisz we wszystkich. Potem możesz poprawić pojedyncze.</p>
+            <div className="grid sm:grid-cols-[1fr_1fr_auto_auto] gap-2">
+              <select className="h-9 rounded-md border border-stone-200 bg-white px-2 text-sm" value={bulkField} onChange={(e) => { setBulkField(e.target.value); setBulkVal(""); }}>
+                <option value="">— pole —</option>
+                {data.fields.map((f: any) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                {data.fields.some((f: any) => f.key === "purchaseCost") && <option value="purchaseCost:EUR">Koszt zakupu w EUR (po kursie NBP)</option>}
+              </select>
+              {(() => {
+                const f = data.fields.find((x: any) => x.key === bulkField);
+                if (f && f.type === "lista" && f.values.length) {
+                  return (
+                    <select className="h-9 rounded-md border border-stone-200 bg-white px-2 text-sm" value={bulkVal} onChange={(e) => setBulkVal(e.target.value)}>
+                      <option value="">—</option>
+                      {f.values.map((o: string) => <option key={o}>{o}</option>)}
+                    </select>
+                  );
+                }
+                return <Input value={bulkVal} onChange={(e) => setBulkVal(e.target.value)} placeholder="wartość" list={f?.values?.length ? `dl-${f.key}` : undefined} />;
+              })()}
+              <Button variant="outline" disabled={!bulkField || !bulkVal.trim() || !sel.size} onClick={() => applyBulk(false)}>W zaznaczonych ({sel.size})</Button>
+              <Button variant="outline" disabled={!bulkField || !bulkVal.trim()} onClick={() => applyBulk(true)}>We wszystkich</Button>
+            </div>
+            <div className="flex gap-3 text-xs">
+              <button type="button" className="underline" onClick={() => setSel(new Set(data.products.map((p: any) => p.id)))}>Zaznacz wszystkie</button>
+              <button type="button" className="underline" onClick={() => setSel(new Set())}>Odznacz</button>
+            </div>
+          </CardContent>
+        </Card>
         {data.products.map((p: any) => {
           const img = p.photo ? driveThumb(p.photo, 300) : p.imageUrl;
           return (
             <Card key={p.id} className="bg-white py-0">
               <CardContent className="p-3 space-y-2">
                 <div className="flex gap-3 items-center">
+                  <input type="checkbox" className="w-4 h-4 shrink-0" checked={sel.has(p.id)}
+                    onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} />
                   <div className="w-16 h-16 rounded bg-stone-100 overflow-hidden flex items-center justify-center shrink-0">
                     {img ? <img src={img} alt="" loading="lazy" className="w-full h-full object-cover" /> : <ImageOff className="w-5 h-5 text-stone-400" />}
                   </div>

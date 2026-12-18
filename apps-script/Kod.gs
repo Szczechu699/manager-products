@@ -170,7 +170,7 @@ function doPost(e) {
   }
 }
 
-var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1 };
+var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1, "fill.rate": 1 };
 
 // Akcje, które niczego nie zmieniają – po pozostałych kasujemy pamięć podręczną ustawień
 var AKCJE_TYLKO_ODCZYT = {
@@ -549,6 +549,8 @@ var AKCJE = {
         return { key: f, label: a ? a.name : POLA_UZUPELNIEN[f].nazwa, type: a ? a.type : POLA_UZUPELNIEN[f].liczba ? "liczba" : (POLA_UZUPELNIEN[f].dlugie ? "dlugi" : "tekst"),
           values: a ? a.items.filter(function (i) { return i.aktywna; }).map(function (i) { return i.wartosc; }) : [] };
       }),
+      // Koszt zakupu w EUR (zgł. 36): umowy z Magazynu z kursem NBP z dnia przed zakupem
+      contracts: z.pola.indexOf("purchaseCost") >= 0 ? umowyZKursem_() : [],
       products: z.produkty.map(function (id) { return prod[id]; }).filter(Boolean).map(function (p) {
         var v = {};
         z.pola.forEach(function (f) { v[f] = wartoscPola_(p, f); });
@@ -556,6 +558,12 @@ var AKCJE = {
           photo: p.packshotId || (p.rawPhotos || [])[0] || "", imageUrl: (p.imageUrls || [])[0] || "", values: v };
       }),
     };
+  },
+
+  /** Publiczne: kurs średni NBP (tabela A) z ostatniego dnia roboczego PRZED d.date. d = { code, date: "RRRR-MM-DD", currency? } */
+  "fill.rate": function (d) {
+    uzupelnienieZKodu_(d.code); // tylko z ważnym linkiem
+    return kursNbp_(d.currency || "EUR", d.date);
   },
 
   /** Publiczne: odpowiedzi czekają na zatwierdzenie (nic nie zmienia się w produktach od razu). d = { code, author, answers: [{ productId, field, value }] } */
@@ -693,6 +701,36 @@ var AKCJE = {
     }
     loguj_(u, "zmieniono produkt", "PRODUKTY", p.id, Object.keys(zm).join(", "));
     return { ok: true, stillMissing: braki };
+  },
+
+  /**
+   * Edycja masowa (zgł. 36, jak „Edycja zbiorcza” w WordPressie). d = { ids: [...], set: { pole: wartość, ... },
+   * attributes: { nazwa: wartość }, pricePercent: liczba (zmiana ceny o %) }. Puste pola nie są ruszane;
+   * atrybuty są dopisywane do istniejących (nie kasują pozostałych). Każdy produkt idzie przez products.update.
+   */
+  "products.bulkUpdate": function (d, u) {
+    var ids = (d.ids || []).map(Number).filter(Boolean);
+    if (!ids.length) throw new Error("Zaznacz produkty");
+    if (ids.length > 300) throw new Error("Naraz najwyżej 300 produktów");
+    var DOZWOLONE = ["category", "origin", "material", "location", "packageNo", "tags", "weight", "dimensions", "productDimensions",
+      "purchaseCost", "suggestedPrice", "entity"];
+    var set = {};
+    DOZWOLONE.forEach(function (k) { var v = (d.set || {})[k]; if (v !== undefined && v !== null && String(v).trim() !== "") set[k] = String(v).trim(); });
+    var atr = {};
+    Object.keys(d.attributes || {}).forEach(function (k) { var v = String(d.attributes[k] || "").trim(); if (k && v) atr[k] = v; });
+    var proc = d.pricePercent === undefined || d.pricePercent === null || d.pricePercent === "" ? null : num_(d.pricePercent);
+    if (!Object.keys(set).length && !Object.keys(atr).length && !proc) throw new Error("Nic do zmiany");
+    var ok = 0, bledy = [];
+    ids.forEach(function (id) {
+      var p = znajdz_("PRODUKTY", id);
+      if (!p) { bledy.push(id + ": nie ma produktu"); return; }
+      var dd = Object.assign({ id: id }, set);
+      if (Object.keys(atr).length) dd.attributes = Object.assign({}, p.attributes || {}, atr);
+      if (proc && !set.suggestedPrice && num_(p.suggestedPrice)) dd.suggestedPrice = Math.round(num_(p.suggestedPrice) * (1 + proc / 100) * 100) / 100;
+      try { AKCJE["products.update"](dd, u); ok++; } catch (e) { bledy.push((p.productId || id) + ": " + e.message); }
+    });
+    loguj_(u, "edycja masowa", "PRODUKTY", "", ok + " produktów: " + Object.keys(set).concat(Object.keys(atr).map(function (k) { return "attr:" + k; })).join(", ") + (proc ? ", cena " + proc + "%" : ""));
+    return { updated: ok, errors: bledy };
   },
 
   /**
@@ -4153,3 +4191,39 @@ Object.assign(AKCJE, {
     });
   },
 });
+
+
+// ─── Kurs NBP do kosztu zakupu w walucie (zgłoszenie 36, 18.12.2026) ───
+/**
+ * Kurs średni NBP (tabela A) z ostatniego dnia roboczego przed datą.
+ * Zwraca { rate, table, date }. Pamięć 6 h.
+ */
+function kursNbp_(waluta, data) {
+  waluta = String(waluta || "EUR").toUpperCase();
+  if (!/^[A-Z]{3}$/.test(waluta)) throw new Error("Zła waluta");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(data || ""))) throw new Error("Podaj datę RRRR-MM-DD");
+  var klucz = "nbp_" + waluta + "_" + data, c = CacheService.getScriptCache(), z = c.get(klucz);
+  if (z) return JSON.parse(z);
+  var dzien = new Date(data + "T12:00:00Z");
+  var do_ = Utilities.formatDate(new Date(dzien.getTime() - 864e5), "UTC", "yyyy-MM-dd");
+  var od = Utilities.formatDate(new Date(dzien.getTime() - 14 * 864e5), "UTC", "yyyy-MM-dd");
+  var r = UrlFetchApp.fetch("https://api.nbp.pl/api/exchangerates/rates/A/" + waluta + "/" + od + "/" + do_ + "/?format=json", { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error("NBP nie podało kursu " + waluta + " przed " + data + " (" + r.getResponseCode() + ")");
+  var rates = JSON.parse(r.getContentText()).rates || [];
+  var ost = rates[rates.length - 1];
+  if (!ost) throw new Error("Brak kursu NBP przed " + data);
+  var wynik = { rate: ost.mid, table: ost.no, date: ost.effectiveDate, currency: waluta };
+  c.put(klucz, JSON.stringify(wynik), 21600);
+  return wynik;
+}
+
+/** Umowy zakupu z Magazynu (PACZKI_UMOWY) z kursem – do przeliczenia kosztu w walucie. Puste, gdy Magazyn niedostępny. */
+function umowyZKursem_() {
+  try {
+    var um = kartaMagazynu_(magazynArkusz_(), "PACZKI_UMOWY", "ID_umowy");
+    return (um ? um.wiersze : []).filter(function (r) { return String(r.ID_umowy).trim(); }).map(function (r) {
+      return { id: String(r.ID_umowy).trim(), paczka: String(r.Paczka || ""), opis: String(r.Opis || ""), waluta: String(r.Waluta || "EUR"),
+        date: String(r.Data_zakupu || "").slice(0, 10), rate: liczbaZ_(r.Kurs), table: String(r.Tabela_NBP || ""), rateDate: String(r.Data_kursu || "").slice(0, 10) };
+    });
+  } catch (e) { return []; }
+}
