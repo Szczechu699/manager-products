@@ -4227,3 +4227,254 @@ function umowyZKursem_() {
     });
   } catch (e) { return []; }
 }
+
+
+// ─── Produkty WP ↔ aplikacja po ID, przyciskiem przez API sklepu (zgł. 36, decyzja Dariusza 18.12.2026) ───
+// Pobierz z WP: nazwa, opisy, ceny, kategorie i tagi, waga/wymiary, atrybuty, STANY (OmniSync: Subiekt → WP, więc stany
+// w WP są aktualne). Wyślij do WP: to samo BEZ stanów i statusu publikacji; SKU z aplikacji zastępuje stare SKU w WP.
+// Zawsze najpierw podgląd (preview), potem zapis. Klucz WOO_KEY/WOO_SECRET – do wysyłki z uprawnieniem Odczyt/Zapis.
+var WOO_GRUPY_POBIERZ = ["nazwa", "opisy", "ceny", "kategorie", "wysylka", "atrybuty", "stany"];
+var WOO_GRUPY_WYSLIJ = ["nazwa", "opisy", "ceny", "kategorie", "wysylka", "atrybuty", "sku"];
+
+function wooIdProduktu_(p) {
+  if (p.wooId) return String(p.wooId);
+  var s = String(p.productId || "");
+  if (!s || czyZnacznikRodzica_(s)) return "";
+  var l = wooZadanie_("get", "/products?sku=" + encodeURIComponent(s) + "&_fields=id");
+  return l && l[0] ? String(l[0].id) : "";
+}
+
+function wymiaryWoo_(t) {
+  var m = String(t || "").match(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/);
+  return m ? { length: m[1].replace(",", "."), width: m[2].replace(",", "."), height: m[3].replace(",", ".") } : null;
+}
+
+function porownaj_(lista, pole, stare, nowe) {
+  var a = stare === undefined || stare === null ? "" : String(stare), b = nowe === undefined || nowe === null ? "" : String(nowe);
+  if (a !== b) lista.push({ field: pole, from: a.length > 160 ? a.slice(0, 160) + "…" : a, to: b.length > 160 ? b.slice(0, 160) + "…" : b });
+}
+
+/** Zmiany w produkcie aplikacji na podstawie produktu (i wariantów) z WP. */
+function zmianyZWoo_(p, w, wary, grupy, kat) {
+  var zm = {}, diff = [];
+  var g = {}; grupy.forEach(function (x) { g[x] = 1; });
+  var pd = Object.assign({}, p.productData || {});
+  var pdZm = false;
+  if (g.nazwa) { var n = wooTekst_(w.name); if (n && n !== p.name) { zm.name = n; } porownaj_(diff, "Nazwa", p.name, n); }
+  if (g.opisy) {
+    if (String(w.description || "") !== String(p.descriptionShop || "")) zm.descriptionShop = String(w.description || "");
+    if (String(w.short_description || "") !== String(p.descriptionShort || "")) zm.descriptionShort = String(w.short_description || "");
+    porownaj_(diff, "Opis", p.descriptionShop, w.description || ""); porownaj_(diff, "Krótki opis", p.descriptionShort, w.short_description || "");
+  }
+  if (g.ceny && w.type !== "variable") {
+    var cena = num_(w.regular_price || w.price);
+    if (cena !== "" && String(cena) !== String(p.suggestedPrice)) zm.suggestedPrice = cena;
+    porownaj_(diff, "Cena", p.suggestedPrice, cena);
+    var sp = String(w.sale_price || ""), od = String(w.date_on_sale_from || "").slice(0, 10), doo = String(w.date_on_sale_to || "").slice(0, 10);
+    if (sp !== String(pd.salePrice || "") || od !== String(pd.saleFrom || "") || doo !== String(pd.saleTo || "")) {
+      porownaj_(diff, "Promocja", [pd.salePrice, pd.saleFrom, pd.saleTo].filter(String).join(" "), [sp, od, doo].filter(String).join(" "));
+      pd.salePrice = sp; pd.saleFrom = od; pd.saleTo = doo; pdZm = true;
+    }
+  }
+  if (g.kategorie) {
+    var sciezki = (w.categories || []).map(function (c) { return kat[c.id] || ""; }).filter(String).sort(function (a, b) { return b.split(" > ").length - a.split(" > ").length; });
+    if (sciezki[0] && sciezki[0] !== p.category) zm.category = sciezki[0];
+    porownaj_(diff, "Kategoria", p.category, sciezki[0] || p.category);
+    var tagi = (w.tags || []).map(function (t) { return wooTekst_(t.name); }).join(", ");
+    if (tagi !== String(p.tags || "")) zm.tags = tagi;
+    porownaj_(diff, "Tagi", p.tags, tagi);
+  }
+  if (g.wysylka) {
+    if (String(w.weight || "") !== String(p.weight || "")) zm.weight = String(w.weight || "");
+    porownaj_(diff, "Waga", p.weight, w.weight || "");
+    var d = w.dimensions || {};
+    var wy = d.length && d.width && d.height ? d.length + " x " + d.width + " x " + d.height : "";
+    if (wy && wy !== String(p.dimensions || "")) zm.dimensions = wy;
+    porownaj_(diff, "Wymiary do wysyłki", p.dimensions, wy || p.dimensions);
+  }
+  if (g.atrybuty) {
+    var at = Object.assign({}, p.attributes || {}), atZm = false;
+    (w.attributes || []).forEach(function (a) {
+      if (a.variation) return; // atrybuty wariantów zostają w wariantach aplikacji
+      var v = (a.options || []).map(wooTekst_).join(", "), k = wooTekst_(a.name);
+      if (k && v && at[k] !== v) { porownaj_(diff, "Atrybut " + k, at[k], v); at[k] = v; atZm = true; }
+    });
+    if (atZm) zm.attributes = at;
+  }
+  // Warianty: ceny i stany po ID wariantu z WP
+  if ((g.stany || g.ceny || g.wysylka) && w.type === "variable" && Array.isArray(p.variants) && p.variants.length) {
+    var poId = {}; (wary || []).forEach(function (x) { poId[String(x.id)] = x; });
+    var war = JSON.parse(JSON.stringify(p.variants)), warZm = false;
+    war.forEach(function (v) {
+      var x = v.wooId && poId[String(v.wooId)];
+      if (!x) return;
+      var nazwa = "Wariant " + (v.sku || Object.keys(v.values || {}).map(function (k) { return v.values[k]; }).join(" "));
+      if (g.stany && x.manage_stock && x.stock_quantity !== null && Number(x.stock_quantity) !== Number(v.qty)) {
+        porownaj_(diff, nazwa + " – stan", v.qty, x.stock_quantity); v.qty = Math.max(0, Number(x.stock_quantity)); warZm = true;
+      }
+      var pr = num_(x.regular_price);
+      // Pusta cena wariantu w aplikacji = cena produktu; nie wpisujemy jej, gdy WP ma tę samą
+      if (pr !== "" && !v.price && String(pr) === String(p.suggestedPrice)) pr = "";
+      if (g.ceny && pr !== "" && String(pr) !== String(v.price || "")) { porownaj_(diff, nazwa + " – cena", v.price, pr); v.price = pr; warZm = true; }
+      if (g.wysylka && x.weight && String(x.weight) !== String(v.weight || "")) { porownaj_(diff, nazwa + " – waga", v.weight, x.weight); v.weight = String(x.weight); warZm = true; }
+    });
+    if (warZm) { zm.variants = war; zm.quantity = war.reduce(function (a, v) { return a + (Number(v.qty) || 0); }, 0); }
+  } else if (g.stany && w.manage_stock && w.stock_quantity !== null && Number(w.stock_quantity) !== Number(p.quantity)) {
+    porownaj_(diff, "Stan", p.quantity, w.stock_quantity);
+    zm.quantity = Math.max(0, Number(w.stock_quantity));
+  }
+  if (pdZm) zm.productData = pd;
+  return { zm: zm, diff: diff };
+}
+
+/** Treść PUT do WP z produktu aplikacji (bez stanów i statusu). */
+function trescDoWoo_(p, grupy, katMapa, w, wary) {
+  var g = {}; grupy.forEach(function (x) { g[x] = 1; });
+  var b = {}, diff = [], ostrz = [];
+  var pd = p.productData || {};
+  var variable = rodzicZWariantami_(p);
+  if (g.nazwa && p.name) { b.name = p.name; porownaj_(diff, "Nazwa", wooTekst_(w.name), p.name); }
+  if (g.opisy) {
+    if (p.descriptionShop) { b.description = p.descriptionShop; porownaj_(diff, "Opis", w.description, p.descriptionShop); }
+    if (p.descriptionShort) { b.short_description = p.descriptionShort; porownaj_(diff, "Krótki opis", w.short_description, p.descriptionShort); }
+  }
+  if (g.ceny && !variable && p.suggestedPrice !== "" && p.suggestedPrice !== undefined) {
+    b.regular_price = String(p.suggestedPrice); porownaj_(diff, "Cena", w.regular_price, b.regular_price);
+    b.sale_price = String(pd.salePrice || ""); porownaj_(diff, "Promocja", w.sale_price, b.sale_price);
+    b.date_on_sale_from = pd.salePrice && pd.saleFrom ? pd.saleFrom : null;
+    b.date_on_sale_to = pd.salePrice && pd.saleTo ? pd.saleTo : null;
+  }
+  if (g.kategorie && p.category) {
+    var cz = String(p.category).split(" > "), ids = [];
+    for (var i = 1; i <= cz.length; i++) { var k = katMapa[cz.slice(0, i).join(" > ").toLowerCase()]; if (k) ids.push({ id: k.id }); }
+    if (ids.length) { b.categories = ids; porownaj_(diff, "Kategorie", (w.categories || []).map(function (c) { return wooTekst_(c.name); }).join(", "), cz.join(", ")); }
+    else ostrz.push("Kategorii „" + p.category + "” nie ma w sklepie – najpierw Ustawienia → Kategorie → „Wyślij do sklepu”");
+  }
+  if (g.kategorie && p.tags !== undefined) {
+    // WooCommerce przypisuje tagi tylko po ID – brakujące tagi zakładamy przy wysyłce (tagiWoo_)
+    b.tags = String(p.tags || "").split(",").map(function (t) { return t.trim(); }).filter(String).map(function (t) { return { name: t }; });
+    porownaj_(diff, "Tagi", (w.tags || []).map(function (t) { return wooTekst_(t.name); }).join(", "), p.tags || "");
+  }
+  if (g.wysylka) {
+    if (p.weight) { b.weight = String(p.weight).replace(",", "."); porownaj_(diff, "Waga", w.weight, b.weight); }
+    var wy = wymiaryWoo_(p.dimensions);
+    if (wy) { b.dimensions = wy; var wd = w.dimensions || {}; porownaj_(diff, "Wymiary", [wd.length, wd.width, wd.height].join(" x "), [wy.length, wy.width, wy.height].join(" x ")); }
+  }
+  if (g.atrybuty) {
+    if (variable) ostrz.push("Atrybuty produktu z wariantami zmieniaj w WP albo przez CSV – przez API mogłyby rozłączyć warianty");
+    else {
+      var at = p.attributes || {}, wewn = {};
+      slowniki_().forEach(function (s) { if (s.kind === "wewnetrzny" || s.kind === "slownik") wewn[s.name] = 1; });
+      var glob = wooAtrybuty_();
+      b.attributes = Object.keys(at).filter(function (k) { return at[k] && !wewn[k]; }).map(function (k, i) {
+        var o = { name: k, options: String(at[k]).split(",").map(function (x) { return x.trim(); }).filter(String), visible: true, position: i };
+        var gl = glob[k.toLowerCase()]; if (gl) { o.id = gl.id; delete o.name; }
+        return o;
+      });
+      porownaj_(diff, "Atrybuty", (w.attributes || []).map(function (a) { return wooTekst_(a.name) + ": " + (a.options || []).join(", "); }).join("; "),
+        Object.keys(at).filter(function (k) { return at[k] && !wewn[k]; }).map(function (k) { return k + ": " + at[k]; }).join("; "));
+    }
+  }
+  if (g.sku && !variable && p.productId && !czyZnacznikRodzica_(p.productId)) { b.sku = String(p.productId); porownaj_(diff, "SKU", w.sku, b.sku); }
+  // Warianty: SKU, cena, waga, wymiary – po ID wariantu z WP
+  var warianty = [];
+  if (variable) {
+    var obecne = {}; (wary || []).forEach(function (x) { obecne[String(x.id)] = x; });
+    p.variants.forEach(function (v) {
+      if (!v.wooId) return;
+      var x = obecne[String(v.wooId)] || {};
+      var nazwa = "Wariant " + (v.sku || Object.keys(v.values || {}).map(function (k) { return v.values[k]; }).join(" "));
+      var u = { id: Number(v.wooId) };
+      if (g.sku && v.sku && String(x.sku || "") !== String(v.sku)) { u.sku = String(v.sku); porownaj_(diff, nazwa + " – SKU", x.sku, v.sku); }
+      var cena = v.price !== "" && v.price !== undefined && v.price !== null ? String(v.price) : (p.suggestedPrice ? String(p.suggestedPrice) : "");
+      if (g.ceny && cena && String(num_(x.regular_price)) !== String(num_(cena))) { u.regular_price = cena; porownaj_(diff, nazwa + " – cena", x.regular_price, cena); }
+      var waga = v.weight ? String(v.weight).replace(",", ".") : "";
+      if (g.wysylka && waga && String(x.weight || "") !== waga) { u.weight = waga; porownaj_(diff, nazwa + " – waga", x.weight, waga); }
+      if (Object.keys(u).length > 1) warianty.push(u);
+    });
+    var bez = p.variants.filter(function (v) { return !v.wooId; }).length;
+    if (bez) ostrz.push(bez + " wariantów bez ID z WP – nie zostaną zmienione (najpierw import z WP albo CSV)");
+  }
+  return { body: b, variants: warianty, diff: diff, warnings: ostrz };
+}
+
+Object.assign(AKCJE, {
+  /** d = { ids, groups, preview } – pobiera z WP po ID i (bez preview) zapisuje w aplikacji. */
+  "woo.pullProducts": function (d, u) {
+    wymagajAdmina_(u);
+    var ids = (d.ids || []).map(Number).filter(Boolean);
+    if (!ids.length) throw new Error("Zaznacz produkty");
+    if (ids.length > 40) throw new Error("Naraz najwyżej 40 produktów");
+    var grupy = (d.groups || []).filter(function (x) { return WOO_GRUPY_POBIERZ.indexOf(x) >= 0; });
+    if (!grupy.length) throw new Error("Wybierz, co pobrać");
+    var kat = {};
+    if (grupy.indexOf("kategorie") >= 0) { var km = wooKategorie_(); Object.keys(km).forEach(function (k) { kat[km[k].id] = km[k].path; }); }
+    var wynik = [], paczka = {}, teraz = new Date().toISOString();
+    ids.forEach(function (id) {
+      var p = znajdz_("PRODUKTY", id);
+      if (!p) return;
+      var r = { id: id, symbol: p.productId, name: p.name || "", diff: [], error: "" };
+      try {
+        var wid = wooIdProduktu_(p);
+        if (!wid) throw new Error("brak w WP (nie ma ID z WP ani SKU w sklepie)");
+        var w = wooZadanie_("get", "/products/" + wid);
+        var wary = w.type === "variable" ? wooZadanie_("get", "/products/" + wid + "/variations?per_page=100") : [];
+        var z = zmianyZWoo_(p, w, wary, grupy, kat);
+        if (!p.wooId) z.zm.wooId = wid;
+        r.diff = z.diff;
+        if (Object.keys(z.zm).length) { z.zm.updatedAt = teraz; paczka[id] = z.zm; }
+      } catch (e) { r.error = e.message; }
+      wynik.push(r);
+    });
+    if (!d.preview && Object.keys(paczka).length) {
+      ["variants", "productData", "descriptionShort"].forEach(function (k) { upewnijKolumne_("PRODUKTY", k); });
+      zmienWiele_("PRODUKTY", paczka);
+      loguj_(u, "pobrano z WP", "PRODUKTY", "", Object.keys(paczka).length + " produktów: " + grupy.join(", "));
+    }
+    return { items: wynik, changed: Object.keys(paczka).length, applied: !d.preview };
+  },
+
+  /** d = { ids, groups, preview } – wysyła do WP po ID (bez stanów i statusu). */
+  "woo.pushProducts": function (d, u) {
+    wymagajAdmina_(u);
+    var ids = (d.ids || []).map(Number).filter(Boolean);
+    if (!ids.length) throw new Error("Zaznacz produkty");
+    if (ids.length > 40) throw new Error("Naraz najwyżej 40 produktów");
+    var grupy = (d.groups || []).filter(function (x) { return WOO_GRUPY_WYSLIJ.indexOf(x) >= 0; });
+    if (!grupy.length) throw new Error("Wybierz, co wysłać");
+    var katMapa = grupy.indexOf("kategorie") >= 0 ? wooKategorie_() : {};
+    var tagi = null; // mapa tagów sklepu – pobierana przy pierwszej wysyłce
+    function tagiWoo_(nazwy, m) {
+      if (!tagi) { tagi = {}; wooWszystkie_("/products/tags").forEach(function (t) { tagi[wooTekst_(t.name).toLowerCase()] = t.id; }); }
+      return nazwy.map(function (n) {
+        var k = n.toLowerCase();
+        if (!tagi[k]) tagi[k] = wooZadanie_("post", "/products/tags", { name: n }).id;
+        return { id: tagi[k] };
+      });
+    }
+    var wynik = [], n = 0;
+    ids.forEach(function (id) {
+      var p = znajdz_("PRODUKTY", id);
+      if (!p) return;
+      var r = { id: id, symbol: p.productId, name: p.name || "", diff: [], warnings: [], error: "" };
+      try {
+        var wid = wooIdProduktu_(p);
+        if (!wid) throw new Error("brak w WP (nie ma ID z WP ani SKU w sklepie) – nowy produkt dodaj przez CSV");
+        var w = wooZadanie_("get", "/products/" + wid);
+        var wary = rodzicZWariantami_(p) && w.type === "variable" ? wooZadanie_("get", "/products/" + wid + "/variations?per_page=100") : [];
+        var t = trescDoWoo_(p, grupy, katMapa, w, wary);
+        r.diff = t.diff; r.warnings = t.warnings;
+        if (!d.preview) {
+          if (t.body.tags) t.body.tags = tagiWoo_(t.body.tags.map(function (x) { return x.name; }), tagi);
+          if (Object.keys(t.body).length) wooZadanie_("put", "/products/" + wid, t.body);
+          if (t.variants.length) wooZadanie_("post", "/products/" + wid + "/variations/batch", { update: t.variants });
+          if (!p.wooId) zmien_("PRODUKTY", id, { wooId: wid });
+          n++;
+        }
+      } catch (e) { r.error = e.message; }
+      wynik.push(r);
+    });
+    if (!d.preview) loguj_(u, "wysłano do WP", "PRODUKTY", "", n + " produktów: " + grupy.join(", "));
+    return { items: wynik, sent: n, applied: !d.preview };
+  },
+});
