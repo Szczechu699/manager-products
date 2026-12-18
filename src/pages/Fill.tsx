@@ -44,6 +44,8 @@ export default function Fill() {
   const [rateErr, setRateErr] = useState("");
   const [eur, setEur] = useState<Record<number, string>>({});
   const [custom, setCustom] = useState<Set<string>>(new Set()); // pola listy, w które wpisano nową wartość
+  // Atrybuty spoza pól linku – także nowe atrybuty globalne: { productId: [{ name, value, isNew }] }
+  const [extra, setExtra] = useState<Record<number, { name: string; value: string; isNew: boolean }[]>>({});
 
   useEffect(() => {
     if (!apiUrl) { setErr("Link jest niepełny – brakuje adresu aplikacji. Poproś o nowy link."); return; }
@@ -63,6 +65,9 @@ export default function Fill() {
       if (v && v !== String(p.values[f.key] || "")) out.push({ productId: p.id, field: f.key, value: v });
     }));
     data.products.forEach((p: any) => {
+      (extra[p.id] || []).forEach((x) => {
+        if (x.name.trim() && x.value.trim()) out.push({ productId: p.id, field: `newattr:${x.name.trim()}`, value: x.value.trim() });
+      });
       const u = (vals[`${p.id}|uwagi`] || "").trim();
       if (u) out.push({ productId: p.id, field: "uwagi", value: u });
       const e = (eur[p.id] || "").trim();
@@ -70,7 +75,7 @@ export default function Fill() {
         out.push({ productId: p.id, field: "purchaseEur", value: `${e} EUR × ${rate.rate} (NBP ${rate.table} z ${rate.date}; ${rate.label})` });
     });
     return out;
-  }, [data, vals, eur, rate]);
+  }, [data, vals, eur, rate, extra]);
 
   type Rate = { rate: number; table: string; date: string; label: string };
   const plnAt = (e: string, r: Rate | null) => {
@@ -277,6 +282,37 @@ export default function Fill() {
                       {field(p, f)}
                     </div>
                   ))}
+                  <div className="sm:col-span-2 space-y-1.5">
+                    {(extra[p.id] || []).map((x, i) => {
+                      const setX = (patch: Partial<{ name: string; value: string; isNew: boolean }>) =>
+                        setExtra((s) => ({ ...s, [p.id]: (s[p.id] || []).map((y, j) => (j === i ? { ...y, ...patch } : y)) }));
+                      const known = (data.attributes || []).find((a: any) => a.name === x.name);
+                      return (
+                        <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-1.5 items-center">
+                          {x.isNew ? (
+                            <Input value={x.name} onChange={(e) => setX({ name: e.target.value })} placeholder="nazwa nowego atrybutu, np. Materiał" />
+                          ) : (
+                            <select className="h-9 rounded-md border border-stone-200 bg-white px-2 text-sm" value={x.name}
+                              onChange={(e) => (e.target.value === "__nowy__" ? setX({ isNew: true, name: "" }) : setX({ name: e.target.value }))}>
+                              <option value="">— atrybut —</option>
+                              {(data.attributes || []).filter((a: any) => !data.fields.some((f: any) => f.key === `attr:${a.name}`))
+                                .map((a: any) => <option key={a.name}>{a.name}</option>)}
+                              <option value="__nowy__">+ nowy atrybut (nie ma na liście)…</option>
+                            </select>
+                          )}
+                          <Input value={x.value} onChange={(e) => setX({ value: e.target.value })} placeholder="wartość"
+                            list={known?.values?.length ? `ex-${p.id}-${i}` : undefined} />
+                          <button type="button" className="text-xs text-stone-500 underline"
+                            onClick={() => setExtra((s) => ({ ...s, [p.id]: (s[p.id] || []).filter((_, j) => j !== i) }))}>usuń</button>
+                          {known?.values?.length ? <datalist id={`ex-${p.id}-${i}`}>{known.values.map((v: string) => <option key={v} value={v} />)}</datalist> : null}
+                        </div>
+                      );
+                    })}
+                    <button type="button" className="text-xs underline text-stone-700"
+                      onClick={() => setExtra((s) => ({ ...s, [p.id]: [...(s[p.id] || []), { name: "", value: "", isNew: false }] }))}>
+                      + Dodaj atrybut (także nowy)
+                    </button>
+                  </div>
                   <div className="sm:col-span-2">
                     <Label className="text-xs text-stone-500">Uwagi (dla nas, nie idą do sklepu)</Label>
                     <Textarea className="mt-1" rows={2} value={vals[`${p.id}|uwagi`] || ""} placeholder="np. brak metki, inny kolor niż na zdjęciu"

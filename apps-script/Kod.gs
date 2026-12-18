@@ -509,7 +509,15 @@ var AKCJE = {
         var p = znajdz_("PRODUKTY", a.produktId);
         if (!p) return;
         var zm = {};
-        if (/^attr:/.test(a.pole)) {
+        if (/^newattr:/.test(a.pole)) {
+          // Atrybut spoza pól linku (zgł. 36): nowy atrybut globalny trafia do słowników, wartość do słownika i do produktu
+          var nazwaA = zapewnijAtrybutGlobalny_(String(a.pole).slice(8));
+          try { dopiszWartosciSlownika_(nazwaA, String(a.wartosc)); } catch (e) { /* słownik bez zmian */ }
+          var atN = Object.assign({}, p.attributes || {});
+          atN[nazwaA] = String(a.wartosc);
+          zm.attributes = atN;
+          synchronizujPola_({ attributes: atN }, zm);
+        } else if (/^attr:/.test(a.pole)) {
           var at = Object.assign({}, p.attributes || {});
           at[a.pole.slice(5)] = String(a.wartosc);
           zm.attributes = at;
@@ -559,6 +567,10 @@ var AKCJE = {
       }),
       // Koszt zakupu w EUR (zgł. 36): umowy z Magazynu z kursem NBP z dnia przed zakupem
       contracts: z.pola.indexOf("purchaseCost") >= 0 ? umowyZKursem_() : [],
+      // Atrybuty globalne sklepu – w linku można dopisać produktowi atrybut spoza listy pól, także zupełnie nowy
+      attributes: slowniki_().filter(function (x) { return x.kind === "atrybut" && x.active; }).map(function (x) {
+        return { name: x.name, values: x.items.filter(function (i) { return i.aktywna; }).map(function (i) { return i.wartosc; }) };
+      }),
       products: z.produkty.map(function (id) { return prod[id]; }).filter(Boolean).map(function (p) {
         var v = {};
         z.pola.forEach(function (f) { v[f] = wartoscPola_(p, f); });
@@ -583,7 +595,8 @@ var AKCJE = {
     czytaj_("PRODUKTY").forEach(function (p) { prod[p.id] = p; });
     var teraz = new Date().toISOString(), id = nastepneId_("UZUPELNIENIA_ODP");
     var nowe = (d.answers || []).slice(0, 2000).filter(function (a) {
-      var poleOk = z.pola.indexOf(a.field) >= 0 || a.field === "uwagi" || (a.field === "purchaseEur" && z.pola.indexOf("purchaseCost") >= 0);
+      var poleOk = z.pola.indexOf(a.field) >= 0 || a.field === "uwagi" || (a.field === "purchaseEur" && z.pola.indexOf("purchaseCost") >= 0) ||
+        /^newattr:[^,]{1,60}$/.test(String(a.field || ""));
       return z.produkty.indexOf(Number(a.productId)) >= 0 && poleOk && String(a.value || "").trim() !== "";
     }).map(function (a) {
       var p = prod[Number(a.productId)] || {};
@@ -4505,4 +4518,18 @@ function dopiszWartosciSlownika_(nazwa, wartosc) {
   sh.getRange(sh.getLastRow() + 1, 1, wiersze.length, nag.length).setNumberFormat("@").setValues(wiersze);
   DEFS_CACHE_ = null;
   return nowe.length;
+}
+
+/** Atrybut globalny (lista, wszystkie kategorie) – zakładany w ATRYBUTY, gdy go nie ma; zwraca nazwę z arkusza. Do sklepu: Słowniki → „Wyślij do sklepu”. */
+function zapewnijAtrybutGlobalny_(nazwa) {
+  nazwa = String(nazwa || "").trim();
+  if (!nazwa) return "";
+  zapewnijSlowniki_();
+  var defs = czytaj_("ATRYBUTY");
+  var ist = defs.filter(function (r) { return String(r.nazwa).toLowerCase() === nazwa.toLowerCase(); })[0];
+  if (ist) return String(ist.nazwa);
+  dopisz_("ATRYBUTY", { nazwa: nazwa, rodzaj: "atrybut", typ: "lista", kategorie: "", pole: "", aktywna: "TAK", kolejnosc: defs.length + 1,
+    opis: "Dodany z linku do uzupełnień" });
+  DEFS_CACHE_ = null;
+  return nazwa;
 }
