@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.22.2"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.23.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -3292,8 +3292,9 @@ function przetworzProdukt_(id, kto) {
   zm.marginPercent = marza_(nowy.purchaseCost, nowy.suggestedPrice);
   var braki = brakujacePola_(nowy);
 
-  // 3. Opisy (gdy są podstawy: nazwa albo cechy)
-  if ((nowy.name || nowy.descriptionRaw) && !p.descriptionShop) {
+  // 3. Opisy – NIE automatycznie (zgł. 36, 18.12.2026: przy dodaniu często brakuje danych;
+  //    opisy robi przycisk „Generuj opisy AI” w Edytuj). OPISY_AUTO = tak przywraca stare zachowanie.
+  if (String(wlasciwosc_("OPISY_AUTO") || "").toLowerCase() === "tak" && (nowy.name || nowy.descriptionRaw) && !p.descriptionShop) {
     try {
       var op = generujOpisy_(nowy, ust);
       zm.descriptionShop = op.shop || ""; zm.descriptionShort = op.short || ""; zm.descriptionFb = op.fb || ""; zm.descriptionIg = op.ig || "";

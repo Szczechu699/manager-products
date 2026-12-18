@@ -168,7 +168,9 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             {product?.id && <PhotosAndSymbol id={product.id} />}
             {pd.type === "variable" && product?.id && (
               <VariantPhotos variants={variants} setVariants={setVariants} productId={product.id}
-                photos={photoIds.map((k) => ({ key: k, src: driveThumb(k, 200) }))} names={photoNames} />
+                photos={photoIds.map((k) => ({ key: k, src: driveThumb(k, 200) }))} names={photoNames}
+                parentPhotos={Array.isArray(pd.parentPhotos) ? pd.parentPhotos : []}
+                setParentPhotos={(v) => setPd((p) => ({ ...p, parentPhotos: v }))} />
             )}
           </div>
           {/* Telefon: jedna kolumna (dane → Dane produktu → opisy); komputer: dane | opisy, pod spodem Dane produktu na całą szerokość */}

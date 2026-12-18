@@ -6,6 +6,8 @@ export type ProductType = "simple" | "variable" | "grouped";
 
 export interface ProductData {
   type?: ProductType;
+  /** Zdjęcia produktu nadrzędnego wybrane ręcznie (id plików, pierwsze = główne). */
+  parentPhotos?: string[];
   salePrice?: string;
   saleFrom?: string; // RRRR-MM-DD
   saleTo?: string;
