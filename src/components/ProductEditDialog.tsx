@@ -222,6 +222,12 @@ export default function ProductEditDialog({ product, onClose, onSaved, title = "
             price={f.suggestedPrice} setPrice={(v) => setF((p) => ({ ...p, suggestedPrice: v }))}
             productDimensions={f.productDimensions} setProductDimensions={(v) => setF((p) => ({ ...p, productDimensions: v }))}
             dicts={dicts} category={f.category} attrs={attrs} setAttrs={setAttrs} settings={settings} highlight={changed}>
+            {pd.purchaseEur && <p className="text-xs text-stone-600">Koszt zakupu w walucie: <b>{pd.purchaseEur}</b></p>}
+            <div>
+              <Label className="text-xs text-stone-500">Uwagi wewnętrzne</Label>
+              <Textarea className="mt-1 bg-white" rows={2} value={pd.notes || ""} onChange={(e) => setPd((p) => ({ ...p, notes: e.target.value }))}
+                placeholder="np. uwagi z linku do uzupełnień" />
+            </div>
             <div>
               <Label className="text-xs text-stone-500">Podmiot – gdzie produkt jest teraz</Label>
               <div className="flex gap-2 mt-1">

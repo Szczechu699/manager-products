@@ -60,7 +60,7 @@ export default function Fills() {
                         {answers.map((a: any) => (
                           <tr key={a.id} className="border-t border-stone-100 align-top">
                             <td className="p-1"><Link className="text-[#2271b1] hover:underline" to={`/produkt/${a.produktId}`}>{a.produktSymbol}</Link> <span className="text-stone-500">{a.produktNazwa}</span></td>
-                            <td className="p-1 whitespace-nowrap">{String(a.pole).replace(/^attr:/, "")}</td>
+                            <td className="p-1 whitespace-nowrap">{a.pole === "uwagi" ? "Uwagi" : a.pole === "purchaseEur" ? "Koszt w EUR" : String(a.pole).replace(/^attr:/, "")}</td>
                             <td className="p-1 text-stone-500">{a.obecna || "—"}</td>
                             <td className="p-1 font-medium whitespace-pre-line">{a.wartosc}</td>
                             <td className="p-1 text-xs text-stone-500 whitespace-nowrap">{a.autor}<br />{String(a.createdAt).slice(0, 10)}</td>

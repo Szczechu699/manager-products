@@ -514,6 +514,14 @@ var AKCJE = {
           at[a.pole.slice(5)] = String(a.wartosc);
           zm.attributes = at;
           synchronizujPola_({ attributes: at }, zm);
+          // Nowa wartość atrybutu globalnego wpisana w linku – dopisywana do słownika (do sklepu: Słowniki → „Wyślij do sklepu”)
+          try { dopiszWartosciSlownika_(a.pole.slice(5), String(a.wartosc)); } catch (e) { /* słownik bez zmian */ }
+        } else if (a.pole === "uwagi" || a.pole === "purchaseEur") {
+          upewnijKolumne_("PRODUKTY", "productData");
+          var pdU = Object.assign({}, p.productData || {});
+          if (a.pole === "purchaseEur") pdU.purchaseEur = String(a.wartosc);
+          else pdU.notes = [pdU.notes, a.autor + " (" + String(a.createdAt).slice(0, 10) + "): " + a.wartosc].filter(Boolean).join("\n");
+          zm.productData = pdU;
         } else if (POLA_UZUPELNIEN[a.pole]) {
           zm[a.pole] = POLA_UZUPELNIEN[a.pole].liczba ? num_(a.wartosc) : String(a.wartosc);
           if (a.pole === "productDimensions") upewnijKolumne_("PRODUKTY", "productDimensions");
@@ -575,7 +583,8 @@ var AKCJE = {
     czytaj_("PRODUKTY").forEach(function (p) { prod[p.id] = p; });
     var teraz = new Date().toISOString(), id = nastepneId_("UZUPELNIENIA_ODP");
     var nowe = (d.answers || []).slice(0, 2000).filter(function (a) {
-      return z.produkty.indexOf(Number(a.productId)) >= 0 && z.pola.indexOf(a.field) >= 0 && String(a.value || "").trim() !== "";
+      var poleOk = z.pola.indexOf(a.field) >= 0 || a.field === "uwagi" || (a.field === "purchaseEur" && z.pola.indexOf("purchaseCost") >= 0);
+      return z.produkty.indexOf(Number(a.productId)) >= 0 && poleOk && String(a.value || "").trim() !== "";
     }).map(function (a) {
       var p = prod[Number(a.productId)] || {};
       return { id: id++, uzupelnienieId: z.id, produktId: Number(a.productId), pole: a.field, wartosc: String(a.value).trim().slice(0, 5000),
@@ -2645,6 +2654,10 @@ function oczyscDaneProduktu_(d) {
     upsells: symbole(d.upsells), crossSells: symbole(d.crossSells), grouped: symbole(d.grouped),
     variantAttrs: (Array.isArray(d.variantAttrs) ? d.variantAttrs : []).map(function (x) { return tekst(x, 100); }).filter(String),
   };
+  // Zdjęcia rodzica (zgł. 36), koszt zakupu w EUR z kursem, uwagi wewnętrzne (np. z linku do uzupełnień)
+  if (Array.isArray(d.parentPhotos)) o.parentPhotos = d.parentPhotos.map(function (x) { return tekst(x, 100); }).filter(String).slice(0, 30);
+  if (d.purchaseEur) o.purchaseEur = tekst(d.purchaseEur, 200);
+  if (d.notes) o.notes = tekst(d.notes, 4000);
   if (d.defaultVariant && typeof d.defaultVariant === "object") {
     o.defaultVariant = {};
     Object.keys(d.defaultVariant).forEach(function (k) { var x = tekst(d.defaultVariant[k], 200); if (x) o.defaultVariant[k] = x; });
@@ -4478,3 +4491,18 @@ Object.assign(AKCJE, {
     return { items: wynik, sent: n, applied: !d.preview };
   },
 });
+
+/** Dopisuje do słownika atrybutu brakujące wartości (np. nowa wartość z linku do uzupełnień). Zwraca liczbę dopisanych. */
+function dopiszWartosciSlownika_(nazwa, wartosc) {
+  var s = slowniki_().filter(function (x) { return x.name === nazwa; })[0];
+  if (!s || s.type === "liczba" || s.type === "tekst") return 0;
+  var jest = {}; s.items.forEach(function (i) { jest[i.wartosc.toLowerCase()] = 1; });
+  var nowe = (s.type === "wiele" ? String(wartosc).split(",") : [String(wartosc)]).map(function (x) { return x.trim(); })
+    .filter(function (x) { return x && !jest[x.toLowerCase()]; });
+  if (!nowe.length) return 0;
+  var sh = karta_("SLOWNIKI"), nag = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var wiersze = nowe.map(function (x) { return nag.map(function (k) { return k === "slownik" ? nazwa : k === "wartosc" ? x : k === "aktywna" ? "TAK" : ""; }); });
+  sh.getRange(sh.getLastRow() + 1, 1, wiersze.length, nag.length).setNumberFormat("@").setValues(wiersze);
+  DEFS_CACHE_ = null;
+  return nowe.length;
+}

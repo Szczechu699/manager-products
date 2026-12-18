@@ -43,6 +43,7 @@ export default function Fill() {
   const [rateBusy, setRateBusy] = useState(false);
   const [rateErr, setRateErr] = useState("");
   const [eur, setEur] = useState<Record<number, string>>({});
+  const [custom, setCustom] = useState<Set<string>>(new Set()); // pola listy, w które wpisano nową wartość
 
   useEffect(() => {
     if (!apiUrl) { setErr("Link jest niepełny – brakuje adresu aplikacji. Poproś o nowy link."); return; }
@@ -61,8 +62,15 @@ export default function Fill() {
       const v = (vals[`${p.id}|${f.key}`] || "").trim();
       if (v && v !== String(p.values[f.key] || "")) out.push({ productId: p.id, field: f.key, value: v });
     }));
+    data.products.forEach((p: any) => {
+      const u = (vals[`${p.id}|uwagi`] || "").trim();
+      if (u) out.push({ productId: p.id, field: "uwagi", value: u });
+      const e = (eur[p.id] || "").trim();
+      if (e && rate && out.some((x) => x.productId === p.id && x.field === "purchaseCost"))
+        out.push({ productId: p.id, field: "purchaseEur", value: `${e} EUR × ${rate.rate} (NBP ${rate.table} z ${rate.date}; ${rate.label})` });
+    });
     return out;
-  }, [data, vals]);
+  }, [data, vals, eur, rate]);
 
   type Rate = { rate: number; table: string; date: string; label: string };
   const plnAt = (e: string, r: Rate | null) => {
@@ -141,18 +149,33 @@ export default function Fill() {
     const k = `${p.id}|${f.key}`;
     const set = (v: string) => setVals((s) => ({ ...s, [k]: v }));
     const cls = vals[k] !== String(p.values[f.key] || "") && vals[k] ? "ring-2 ring-emerald-400" : "";
-    if (f.type === "lista" && f.values.length) {
+    if (f.type === "lista" && f.values.length && !custom.has(k)) {
       return (
-        <select className={`mt-1 w-full h-9 rounded-md border border-stone-200 bg-white px-2 text-sm ${cls}`} value={vals[k] || ""} onChange={(e) => set(e.target.value)}>
+        <select className={`mt-1 w-full h-9 rounded-md border border-stone-200 bg-white px-2 text-sm ${cls}`} value={vals[k] || ""}
+          onChange={(e) => { if (e.target.value === "__nowa__") { setCustom((c) => new Set(c).add(k)); set(""); } else set(e.target.value); }}>
           <option value="">—</option>
           {[...new Set([...f.values, ...(vals[k] ? [vals[k]] : [])])].map((o: string) => <option key={o}>{o}</option>)}
+          {String(f.key).startsWith("attr:") && <option value="__nowa__">+ nowa wartość (nie ma na liście)…</option>}
         </select>
+      );
+    }
+    if (custom.has(k)) {
+      return (
+        <div className="flex gap-1.5 items-center mt-1">
+          <Input className={cls} autoFocus value={vals[k] || ""} onChange={(e) => set(e.target.value)} placeholder="nowa wartość – trafi do listy po zatwierdzeniu" />
+          <button type="button" className="text-[11px] underline shrink-0" onClick={() => { setCustom((c) => { const n = new Set(c); n.delete(k); return n; }); set(""); }}>z listy</button>
+        </div>
       );
     }
     if (f.key === "purchaseCost") {
       return (
         <div className="flex gap-1.5 items-center mt-1">
-          <Input className={`${cls}`} inputMode="decimal" value={vals[k] || ""} onChange={(e) => set(e.target.value)} placeholder="zł" />
+          <Input className={`${cls}`} inputMode="decimal" value={vals[k] || ""} placeholder="zł"
+            onChange={(e) => {
+              set(e.target.value);
+              const n = parseFloat(e.target.value.replace(",", "."));
+              if (rate) setEur((s) => ({ ...s, [p.id]: n > 0 ? (Math.round((n / rate.rate) * 100) / 100).toFixed(2) : "" }));
+            }} />
           <Input className="w-28" inputMode="decimal" value={eur[p.id] || ""} onChange={(e) => setEurFor(p.id, e.target.value)}
             placeholder="EUR" disabled={!rate} title={rate ? `× ${rate.rate} (NBP ${rate.table})` : "Wybierz u góry umowę albo datę zakupu"} />
         </div>
@@ -184,7 +207,7 @@ export default function Fill() {
           <Card className="bg-white py-0">
             <CardContent className="p-3 space-y-2">
               <p className="text-sm font-medium">Koszt zakupu w EUR</p>
-              <p className="text-xs text-stone-500">Wybierz umowę zakupu albo wpisz datę zakupu – kurs średni NBP z dnia roboczego przed tą datą. Potem przy produkcie wpisz kwotę w EUR, a zł policzą się same.</p>
+              <p className="text-xs text-stone-500">Wybierz umowę zakupu albo wpisz datę zakupu – kurs średni NBP z dnia roboczego przed tą datą. Potem przy produkcie wpisz kwotę w EUR albo w zł – druga policzy się sama.</p>
               <div className="grid sm:grid-cols-2 gap-2">
                 {(data.contracts || []).length > 0 && (
                   <select className="h-9 rounded-md border border-stone-200 bg-white px-2 text-sm" defaultValue="" onChange={(e) => pickContract(e.target.value)}>
@@ -254,6 +277,11 @@ export default function Fill() {
                       {field(p, f)}
                     </div>
                   ))}
+                  <div className="sm:col-span-2">
+                    <Label className="text-xs text-stone-500">Uwagi (dla nas, nie idą do sklepu)</Label>
+                    <Textarea className="mt-1" rows={2} value={vals[`${p.id}|uwagi`] || ""} placeholder="np. brak metki, inny kolor niż na zdjęciu"
+                      onChange={(e) => setVals((s) => ({ ...s, [`${p.id}|uwagi`]: e.target.value }))} />
+                  </div>
                 </div>
               </CardContent>
             </Card>
