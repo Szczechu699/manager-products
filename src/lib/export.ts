@@ -206,7 +206,7 @@ function wooTable(products: any[], skip: Set<string>, update = false): { head: s
     rows.push([
       update && realWoo ? realWoo : noSku ? String(parentWooId(p)) : "",
       type === "grouped" ? "grouped" : isVariable ? "variable" : "simple", noSku ? "" : p.productId,
-      isVariable ? "" : p.gtin || p.ean || "", // rodzic z wariantami bez kodu (zgł. 30); GS1, a gdy go nie ma – EAN wewnętrzny (Sellassist/OmniSync mogą po nim łączyć; do Google nie wysyłać jako GTIN – ustawienie feedu)
+      isVariable && pd.codes !== "parent" ? "" : p.gtin || p.ean || "", // rodzic z wariantami bez kodu (zgł. 30), chyba że kody są na rodzicu (21.12); GS1, a gdy go nie ma – EAN wewnętrzny (Sellassist/OmniSync mogą po nim łączyć; do Google nie wysyłać jako GTIN – ustawienie feedu)
       p.name || "", "-1", "0", "visible", // -1 = szkic
       p.descriptionShort || p.usp || "", html(p.descriptionShop || p.descriptionRaw || ""), "taxable", "1", type === "grouped" || !manage ? "" : String(qty),
       soldInd, p.weight || "", dims?.[1] || "", dims?.[2] || "", dims?.[3] || "", "0",

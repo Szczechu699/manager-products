@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { isVariableParent } from "@/lib/productData";
+import { parentWithoutCodes } from "@/lib/productData";
 import { Link, useSearchParams } from "react-router";
 import { Search, Download, Pencil, ImageOff, X, LayoutGrid, List, ChevronUp, ChevronDown, Plus, Trash2, RefreshCw, Send, Copy, Warehouse, Layers, CloudDownload, CloudUpload } from "lucide-react";
 import MagazynOrderDialog from "@/components/MagazynOrderDialog";
@@ -487,7 +487,7 @@ export default function Catalog() {
                   <Link to={`/produkt/${t.p.id}`} className="w-full aspect-square bg-stone-100 flex items-center justify-center"><ImageOff className="w-6 h-6 text-stone-300" /></Link>
                 )}
                 <Link to={`/produkt/${t.p.id}`} className="block px-1.5 py-1 text-[11px] leading-tight hover:bg-stone-50">
-                  <span className="font-mono font-semibold">{isVariableParent(t.p) ? "" : t.p.productId}</span>{isVariableParent(t.p) ? "" : " · "}{t.qty} szt.
+                  <span className="font-mono font-semibold">{parentWithoutCodes(t.p) ? "" : t.p.productId}</span>{parentWithoutCodes(t.p) ? "" : " · "}{t.qty} szt.
                   <div className="text-stone-700 line-clamp-2">{t.p.name || "bez nazwy"}</div>
                   <VariantSkus p={t.p} />
                 </Link>
@@ -575,7 +575,7 @@ export default function Catalog() {
                       {p.inco && <div className="text-[11px] text-stone-500" title="Stan INCO z arkusza Magazyn">INCO: {p.inco.q ?? "—"}</div>}
                     </td>
                     <td className="p-2 text-xs font-mono text-stone-500">
-                      {isVariableParent(p) ? <div className="text-sky-800 font-sans" title="Kody mają warianty">{p.variants.length} wariantów</div>
+                      {parentWithoutCodes(p) ? <div className="text-sky-800 font-sans" title="Kody mają warianty">{p.variants.length} wariantów</div>
                         : p.ean && <div title="EAN wewnętrzny">{p.ean}</div>}
                       {p.gtin && <div className="text-emerald-700" title="GS1">{p.gtin}</div>}
                     </td>

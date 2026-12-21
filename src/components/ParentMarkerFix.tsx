@@ -1,7 +1,7 @@
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/providers/trpc";
-import { isVariableParent } from "@/lib/productData";
+import { parentWithoutCodes } from "@/lib/productData";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
@@ -10,7 +10,7 @@ import { isVariableParent } from "@/lib/productData";
  */
 export default function ParentMarkerFix({ product, onSaved }: { product: any; onSaved?: () => void }) {
   const change = trpc.products.changeSymbol.useMutation();
-  if (!isVariableParent(product) || /^R\d+$/.test(String(product.productId || ""))) return null;
+  if (!parentWithoutCodes(product) || /^R\d+$/.test(String(product.productId || ""))) return null;
   const marker = `R${product.id}`;
   const run = async () => {
     if (!confirm(`Zamienić ${product.productId} na ${marker}?\n\nProdukt nadrzędny straci SKU ${product.productId} i EAN, jak nowe produkty z wariantami. Warianty bez SKU dostaną Symbole z puli.\n\nW WordPressie i Subiekcie usuń SKU ${product.productId} z produktu nadrzędnego ręcznie.`)) return;

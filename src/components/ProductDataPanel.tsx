@@ -44,6 +44,8 @@ export default function ProductDataPanel({
   const hl = (k: string) => (highlight?.has(k) ? "ring-2 ring-emerald-400" : "");
   const variantNames = pd.variantAttrs || [...new Set(variants.flatMap((v) => Object.keys(v.values || {})))];
   const isVar = type === "variable";
+  const codesOnParent = pd.codes === "parent";
+  const setCodes = (onParent: boolean) => { const n = { ...pd }; if (onParent) n.codes = "parent"; else delete n.codes; setPd(n); };
   const vTotal = variants.reduce((a, v) => a + (Number(v.qty) || 0), 0);
   const manage = pd.manageStock !== false;
   const dims = splitDims(fields.dimensions);
@@ -123,19 +125,31 @@ export default function ProductDataPanel({
 
           {cur === "magazyn" && (
             <>
-              {isVar ? null : codes ? <CodesFields codes={codes} rowId={rowId} row={row} lbl={lbl} /> : (
+              {isVar && (
+                <div className={row}>
+                  <Label className={lbl}>Kody SKU i EAN</Label>
+                  <div className="space-y-1 text-sm">
+                    <label className="flex items-center gap-2"><input type="radio" checked={!codesOnParent} onChange={() => setCodes(false)} /> Każdy wariant ma własne SKU i EAN</label>
+                    <label className="flex items-center gap-2"><input type="radio" checked={codesOnParent} onChange={() => setCodes(true)} /> Tylko produkt nadrzędny (warianty bez kodów, z własną liczbą sztuk)</label>
+                  </div>
+                </div>
+              )}
+              {isVar && !codesOnParent ? null : codes && !/^R\d+$/.test(codes.symbol) ? <CodesFields codes={codes} rowId={rowId} row={row} lbl={lbl} /> : (
                 <>
                   <div className={row}>
                     <Label className={lbl}>SKU (Symbol)</Label>
-                    <Input value={symbol || ""} disabled placeholder="nadawany przy zapisie" />
+                    <Input value={/^R\d+$/.test(symbol || "") ? "" : symbol || ""} disabled placeholder="nadawany przy zapisie" />
                   </div>
-                  {!isVar && <div className={row}>
+                  {(!isVar || codesOnParent) && <div className={row}>
                     <Label className={lbl}>EAN</Label>
                     <Input value={ean || ""} disabled placeholder="nadawany przy zapisie" />
                   </div>}
                 </>
               )}
-              {isVar && <p className="text-[11px] lg:text-xs text-sky-900 bg-sky-50 rounded-md px-2 py-1.5">Produkt z wariantami nie ma SKU ani EAN (jak w WordPressie). Każdy wariant dostaje własne SKU i EAN przy zapisie – widać je w zakładce Warianty.</p>}
+              {isVar && <p className="text-[11px] lg:text-xs text-sky-900 bg-sky-50 rounded-md px-2 py-1.5">{codesOnParent
+                ? "SKU i EAN ma tylko produkt nadrzędny – tak idzie do Subiektu i WordPressa. Warianty nie mają kodów, tylko swoją liczbę sztuk; sklep odejmuje sztuki wybranego wariantu."
+                : "Produkt z wariantami nie ma SKU ani EAN (jak w WordPressie). Każdy wariant dostaje własne SKU i EAN przy zapisie – widać je w zakładce Warianty."}</p>}
+              {isVar && codesOnParent && variants.some((v) => v.sku) && <p className="text-[11px] lg:text-xs text-amber-900 bg-amber-50 rounded-md px-2 py-1.5">Warianty mają już SKU ({variants.filter((v) => v.sku).map((v) => v.sku).join(", ")}) – przy zapisie je stracą, a numery wrócą do puli. Jeśli są już w Subiekcie albo WordPressie, usuń je tam ręcznie.</p>}
               {type !== "grouped" && (
                 <>
                   <div className={row}>
@@ -250,7 +264,7 @@ export default function ProductDataPanel({
           )}
 
           {cur === "warianty" && isVar && (
-            <VariantsEditor id={rowId} dicts={dicts} category={category} attrs={attrs} symbol={symbol}
+            <VariantsEditor id={rowId} dicts={dicts} category={category} attrs={attrs} symbol={symbol} codesOnParent={codesOnParent}
               names={variantNames} onNames={(n) => up({ variantAttrs: n })}
               value={variants} onChange={setVariants}
               defaultVariant={pd.defaultVariant} onDefault={(v) => up({ defaultVariant: v })} />
