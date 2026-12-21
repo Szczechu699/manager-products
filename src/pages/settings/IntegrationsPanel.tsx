@@ -58,6 +58,17 @@ const SERVICES: Service[] = [
       { key: "WOO_STANY_SECRET", label: "Consumer secret (cs_…)", secret: true },
     ],
   },
+  {
+    id: "finanse", name: "Finanse – koszty zakupów i paczek", what: "Przycisk „Wyślij do Finansów” w paczce zapisuje transport i zakupy (zgrupowane po dniu i miejscu zakupu) jako wydatki w karcie TRANSAKCJE aplikacji Finanse. Ponowna wysyłka nadpisuje te same pozycje. Token najlepiej osobny, np. użytkownik „Manager Products”.",
+    fields: [
+      { key: "FINANSE_URL", label: "Adres API Finansów (…/exec)", hint: "Ten sam, który jest w Ustawieniach aplikacji Finanse" },
+      { key: "FINANSE_TOKEN", label: "Token API Finansów", secret: true },
+      { key: "FINANSE_KONTO", label: "Konto (nazwa jak w Finansach)", hint: "Puste = „bez ruchu na koncie”; z kontem = „oczekuje na wyciąg”" },
+      { key: "FINANSE_PODMIOT", label: "Podmiot", hint: "np. OFI albo INCO, jak w Finansach (puste = bez podmiotu)" },
+      { key: "FINANSE_KATEGORIA_ZAKUP", label: "Kategoria zakupów", hint: "domyślnie Towar i zakupy" },
+      { key: "FINANSE_KATEGORIA_TRANSPORT", label: "Kategoria transportu", hint: "domyślnie Wysyłki" },
+    ],
+  },
   { id: "drive", name: "Google Drive – pliki", what: "Katalog produktów / Kategoria główna / Kategoria / Podkategoria / <Symbol> <nazwa> – zdjęcia, głosówki i packshoty. Zmiana kategorii przenosi folder. Zdjęcia usunięte albo dodane w folderze na Dysku aplikacja zauważa przy otwarciu produktu i co 15 minut.", fields: [], link: "folder", linkLabel: "Otwórz folder" },
   { id: "arkusz", name: "Arkusz Manager Products", what: "Baza produktów, dostaw, słowników i zgłoszeń.", fields: [], link: "arkusz", linkLabel: "Otwórz arkusz" },
   {

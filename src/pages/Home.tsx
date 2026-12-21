@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Settings as SettingsIcon,
   LayoutList,
+  ShoppingBag,
 } from "lucide-react";
 import OutboxBadge from "@/components/OutboxBadge";
 
@@ -134,6 +135,18 @@ export default function Home() {
             </Card>
           </Link>
         </div>
+
+        <Link to="/zakupy" className="block mb-3">
+          <Card className="bg-white border-stone-200 hover:border-stone-300 transition-colors cursor-pointer">
+            <CardContent className="p-4 flex items-center gap-4">
+              <div className="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center"><ShoppingBag className="w-5 h-5 text-emerald-700" /></div>
+              <div>
+                <div className="font-semibold text-stone-900">Zakupy i paczki</div>
+                <div className="text-sm text-stone-500">Zakupy w podróży (także bez internetu), paczki, rozpakowanie, koszty do Finansów</div>
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
 
         <Link to="/katalog" className="block mb-6">
           <Card className="bg-white border-stone-200 hover:border-stone-300 transition-colors cursor-pointer">
