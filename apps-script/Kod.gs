@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.24.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.25.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
