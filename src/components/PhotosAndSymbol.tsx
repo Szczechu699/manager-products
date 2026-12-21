@@ -5,7 +5,7 @@ import { driveLink, driveThumb } from "@/lib/api";
 import { resizeImage } from "@/lib/image";
 import SymbolPicker from "@/components/SymbolPicker";
 import ParentMarkerFix from "@/components/ParentMarkerFix";
-import { isVariableParent } from "@/lib/productData";
+import { parentWithoutCodes } from "@/lib/productData";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Zdjęcia (usuń, główne, kolejność, dodaj) i Symbol – w oknie „Edytuj produkt”. Zmiany zapisują się od razu, także na Dysku. */
@@ -44,7 +44,7 @@ export default function PhotosAndSymbol({ id }: { id: number }) {
     <div className="rounded-lg border border-stone-200 p-3 space-y-2">
       <div className="flex items-center justify-between text-sm">
         <span>Symbol (SKU): <b className="font-mono">{p.productId}</b></span>
-        {!isVariableParent(p) && <button type="button" onClick={() => setSymbolOpen(true)} className="text-xs underline text-stone-600">zmień Symbol</button>}
+        {!parentWithoutCodes(p) && <button type="button" onClick={() => setSymbolOpen(true)} className="text-xs underline text-stone-600">zmień Symbol</button>}
       </div>
       <SymbolPicker product={p} open={symbolOpen} onClose={() => setSymbolOpen(false)} onSaved={() => refetch()} />
       <ParentMarkerFix product={p} onSaved={() => refetch()} />

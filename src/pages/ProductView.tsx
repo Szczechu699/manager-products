@@ -15,7 +15,7 @@ import WooLinkPanel from "@/components/WooLinkPanel";
 import LabelPrintPanel from "@/components/LabelPrintPanel";
 import { eanSvg } from "@/lib/ean";
 import { PHOTO_STYLES } from "@/lib/photoroom";
-import { isVariableParent } from "@/lib/productData";
+import { isVariableParent, parentWithoutCodes } from "@/lib/productData";
 import VariantsGallery from "@/components/VariantsGallery";
 import MagazynOrderStatus from "@/components/MagazynOrderStatus";
 
@@ -57,7 +57,7 @@ export default function ProductView() {
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"shop" | "fb" | "ig">("shop");
-  const varParent = isVariableParent(product);
+  const varParent = parentWithoutCodes(product);
 
   if (!product) {
     return (
@@ -266,7 +266,7 @@ export default function ProductView() {
         </aside>
 
         <div className="space-y-4 lg:col-start-1 lg:row-start-1">
-        {varParent && <VariantsGallery product={product} />}
+        {isVariableParent(product) && <VariantsGallery product={product} />}
         {/* Dane podstawowe */}
         <Card className="bg-white border-stone-200">
           <CardHeader>
