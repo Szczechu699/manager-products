@@ -9,17 +9,17 @@ import type { Variant } from "@/lib/export";
 
 /**
  * Warianty produktu (produkt z wariantami w WooCommerce), np. kuripe: Wzór, Odcień bambusa, Średnica rurki.
- * Zasada Subiektu: Symbol (SKU) i EAN tylko na produkcie nadrzędnym – warianty nie mają własnego SKU/EAN,
- * każdy ma swoją liczbę sztuk. Ilość rodzica = suma sztuk wariantów.
+ * Kody: domyślnie każdy wariant ma własny Symbol (SKU) i EAN (decyzja 14.12); przy wyborze „tylko produkt nadrzędny”
+ * (productData.codes = "parent") SKU i EAN ma rodzic, a warianty tylko swoją liczbę sztuk. Ilość rodzica = suma sztuk wariantów.
  * Atrybuty wariantów wybiera się w zakładce Atrybuty („do wariantów”), tam też ich wartości → „Wygeneruj warianty”.
  * Zdjęcie wariantu (ze zdjęć produktu) jest dostępne, gdy produkt jest już zapisany (id).
  */
-export default function VariantsEditor({ id, dicts, category, attrs, names, onNames, value, onChange, defaultVariant, onDefault, symbol }: {
+export default function VariantsEditor({ id, dicts, category, attrs, names, onNames, value, onChange, defaultVariant, onDefault, symbol, codesOnParent }: {
   id?: number; dicts: Dict[]; category: string; attrs: Record<string, string>;
   names: string[]; onNames: (n: string[]) => void;
   value: Variant[]; onChange: (v: Variant[]) => void;
   defaultVariant?: Record<string, string>; onDefault: (v: Record<string, string> | undefined) => void;
-  symbol?: string;
+  symbol?: string; codesOnParent?: boolean;
 }) {
   const [newName, setNewName] = useState("");
   const [open, setOpen] = useState<number | null>(null);
@@ -66,7 +66,8 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
   return (
     <div className="space-y-3">
       <p className="text-xs text-stone-500">
-        SKU{symbol ? ` (${symbol})` : ""} i EAN ma tylko produkt nadrzędny – warianty nie mają własnego SKU ani EAN, tylko swoją liczbę sztuk.
+        {codesOnParent ? <>SKU{symbol && !/^R\d+$/.test(symbol) ? ` (${symbol})` : ""} i EAN ma tylko produkt nadrzędny – warianty nie mają własnego SKU ani EAN, tylko swoją liczbę sztuk.</>
+          : "Każdy wariant ma własne SKU i EAN (osobny towar w Subiekcie) i swoją liczbę sztuk."}
         Sklep odejmuje sztuki wariantu i ukrywa wyczerpany. Ilość produktu = suma ({total}).
       </p>
 
@@ -109,7 +110,7 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
           <Plus className="w-4 h-4 mr-1" /> Dodaj ręcznie
         </Button>
       </div>
-      <p className="text-[11px] text-stone-500 -mt-1">{value.length} wariantów. Usuń kombinacje, których fizycznie nie ma, i wpisz liczbę sztuk. Każdy wariant dostaje przy zapisie własny Symbol (SKU) i EAN wewnętrzny. Cenę, wymiary i wagę wariantu ustawisz po rozwinięciu (strzałka).</p>
+      <p className="text-[11px] text-stone-500 -mt-1">{value.length} wariantów. Usuń kombinacje, których fizycznie nie ma, i wpisz liczbę sztuk. {codesOnParent ? "" : "Każdy wariant dostaje przy zapisie własny Symbol (SKU) i EAN wewnętrzny. "}Cenę, wymiary i wagę wariantu ustawisz po rozwinięciu (strzałka).</p>
 
       <div className="space-y-1.5">
         {value.map((v, i) => (
@@ -131,7 +132,7 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
                   value={String(v.qty ?? "")} onChange={(e) => setRow(i, { qty: parseInt(e.target.value) || 0 })} />
               </div>
               <span className="text-[10px] text-stone-500 font-mono text-right leading-tight w-16 shrink-0" title={v.ean ? `EAN ${v.ean}${v.gtin ? ` · GS1 ${v.gtin}` : ""}` : "Symbol i EAN nadadzą się przy zapisie"}>
-                {v.sku ? <>SKU {v.sku}{v.gtin && <span className="block text-emerald-700">GS1</span>}</> : "SKU przy zapisie"}
+                {codesOnParent ? (v.gtin ? <span className="text-emerald-700">GS1</span> : "bez kodu") : v.sku ? <>SKU {v.sku}{v.gtin && <span className="block text-emerald-700">GS1</span>}</> : "SKU przy zapisie"}
               </span>
               {defKey && defKey === key(v.values) && <span className="text-[10px] text-emerald-700">domyślny</span>}
               <button type="button" onClick={() => setOpen(open === i ? null : i)} className="text-stone-600 text-xs flex items-center" title="Edytuj">
@@ -159,7 +160,7 @@ export default function VariantsEditor({ id, dicts, category, attrs, names, onNa
                   <Label className="text-[11px] text-stone-500">Waga (kg) – puste = jak produkt</Label>
                   <input className={`${cell} mt-0.5`} inputMode="decimal" value={String(v.weight ?? "")} onChange={(e) => setRow(i, { weight: e.target.value })} />
                 </div>
-                {v.sku && (
+                {v.sku && !codesOnParent && (
                   <div className="col-span-2 text-[11px] text-stone-600 font-mono">SKU {v.sku} · EAN {v.ean || "—"}{v.gtin ? ` · GS1 ${v.gtin}` : ""}</div>
                 )}
                 <div className="col-span-2">

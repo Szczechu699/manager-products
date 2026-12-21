@@ -28,6 +28,8 @@ export interface ProductData {
   grouped?: string[];
   variantAttrs?: string[]; // atrybuty używane do wariantów (jak „Używany do wariantów” w Woo)
   defaultVariant?: Record<string, string>;
+  /** "parent" = SKU i EAN ma produkt nadrzędny, warianty bez kodów (21.12). Brak = kody mają warianty (decyzja 14.12). */
+  codes?: "parent";
 }
 
 export const TYPE_LABELS: Record<ProductType, string> = {
@@ -68,3 +70,5 @@ export function joinDims(d: [string, string, string]): string {
 /** Produkt nadrzędny z wariantami: Symbol tylko jako techniczne SKU w WP, bez EAN – kody i etykiety mają warianty (zgł. 30). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const isVariableParent = (p: any) => !!p && p.productData?.type === "variable" && Array.isArray(p.variants) && p.variants.length > 0;
+/** Rodzic z wariantami, który sam nie ma SKU ani EAN (kody mają warianty). */
+export const parentWithoutCodes = (p: any) => isVariableParent(p) && p.productData?.codes !== "parent";
