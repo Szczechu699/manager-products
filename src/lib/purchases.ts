@@ -7,7 +7,7 @@ export interface Purchase {
   uid: string; name?: string; quantity?: number | string; cost?: string | number; currency?: string; boughtAt?: string;
   shop?: string; producer?: string; tribe?: string; place?: string; description?: string; status?: string;
   photos?: string[]; driveFolderId?: string; voiceNoteId?: string; parcelUid?: string; createdAt?: string;
-  pendingPhotos?: PhotoData[]; pending?: boolean; payment?: string; paymentAccount?: string;
+  pendingPhotos?: PhotoData[]; pending?: boolean; payment?: string; paymentAccount?: string; productRowId?: number | string; productId?: string;
 }
 export interface Parcel {
   uid: string; name?: string; items?: string[]; transportCost?: string | number; otherCost?: string | number; currency?: string;

@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.27.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.28.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -458,6 +458,11 @@ var AKCJE = {
       updatedAt: new Date().toISOString(),
     });
     loguj_(u, "zarejestrowano produkt", "PRODUKTY", p.id, "Symbol " + p.productId + " · " + s.entity);
+    // Produkt dodany z zakupu w podróży (22.12): zakup pamięta, który to produkt
+    if (m.purchaseUid) {
+      try { kartyZakupow_(); zmienPo_("ZAKUPY", "uid", String(m.purchaseUid), { productRowId: p.id, productId: p.productId, updatedAt: new Date().toISOString() }); }
+      catch (e) { loguj_(u, "BLAD powiązania zakupu", "ZAKUPY", "", String(e.message || e)); }
+    }
     return { id: p.id, productId: p.productId, ean: p.ean };
   },
 
@@ -4562,7 +4567,7 @@ function zapewnijAtrybutGlobalny_(nazwa) {
 // Koszty idą przyciskiem do aplikacji Finanse (akcja „zapisz” jej API, karta TRANSAKCJE, id stałe = ponowna wysyłka nadpisuje).
 // ═══════════════════════════════════════════════════════════════════════════
 KARTY.ZAKUPY = ["id", "uid", "name", "quantity", "cost", "currency", "boughtAt", "shop", "producer", "tribe", "place", "description",
-  "photos", "voiceNoteId", "driveFolderId", "parcelUid", "status", "createdAt", "createdBy", "updatedAt", "payment", "paymentAccount"]; // payment: gotówka / karta / przelew
+  "photos", "voiceNoteId", "driveFolderId", "parcelUid", "status", "createdAt", "createdBy", "updatedAt", "payment", "paymentAccount", "productRowId", "productId"]; // produkt z katalogu utworzony z zakupu // payment: gotówka / karta / przelew
 KARTY.ZAKUPY_PACZKI = ["id", "uid", "name", "items", "transportCost", "otherCost", "currency", "person", "flightNo", "notes", "sentAt",
   "status", "unpackedAt", "unpackPlace", "unpackNotes", "financeSentAt", "createdAt", "createdBy", "updatedAt",
   "fromPlace", "toPlace", "plannedDelivery", "voiceNoteId", "driveFolderId", "transportPayment", "transportAccount"]; // 22.12: trasa, planowana dostawa, głosówka
@@ -4574,6 +4579,8 @@ DOMYSLNE_WLASCIWOSCI.FINANSE_KATEGORIA_ZAKUP = "Towar i zakupy";
 DOMYSLNE_WLASCIWOSCI.FINANSE_KATEGORIA_TRANSPORT = "Wysyłki";
 AKCJE_TYLKO_ODCZYT["purchases.list"] = 1;
 AKCJE_TYLKO_ODCZYT["purchases.extract"] = 1;
+AKCJE_TYLKO_ODCZYT["purchases.forProduct"] = 1;
+AKCJE_TYLKO_ODCZYT["finance.status"] = 1;
 
 function kartyZakupow_() {
   ["ZAKUPY", "ZAKUPY_PACZKI"].forEach(function (n) {
@@ -4718,6 +4725,30 @@ Object.assign(AKCJE, {
     return z;
   },
 
+  /**
+   * Dane zakupu do „Dodaj produkt”: zdjęcia z Dysku (base64) i koszt za sztukę w walucie dostawy (kurs NBP z dnia przed zakupem).
+   * d = { uid, currency } → { photos: [PhotoData], cost, rate }
+   */
+  "purchases.forProduct": function (d) {
+    kartyZakupow_();
+    var z = czytaj_("ZAKUPY").filter(function (x) { return x.uid === String(d.uid); })[0];
+    if (!z) throw new Error("Nie ma takiego zakupu (może jeszcze się wysyła z telefonu)");
+    var photos = (z.photos || []).slice(0, 30).map(function (id) {
+      var b = DriveApp.getFileById(id).getBlob();
+      return { contentBase64: Utilities.base64Encode(b.getBytes()), contentType: b.getContentType(), name: b.getName() };
+    });
+    var z1 = String(z.currency || "PLN").toUpperCase(), z2 = String(d.currency || "PLN").toUpperCase(), koszt = num_(z.cost), rate = null;
+    if (koszt !== "" && z1 !== z2) {
+      try {
+        var data = String(z.boughtAt || z.createdAt).slice(0, 10);
+        var doPln = z1 === "PLN" ? 1 : kursNbp_(z1, data).rate, zPln = z2 === "PLN" ? 1 : kursNbp_(z2, data).rate;
+        rate = doPln / zPln;
+        koszt = Math.round(koszt * rate * 100) / 100;
+      } catch (e) { koszt = ""; } // bez kursu – koszt zostaje w opisie
+    }
+    return { photos: photos, cost: koszt, rate: rate };
+  },
+
   /** Dyktowany opis (Wispr) → pola zakupu. Nic nie zapisuje. */
   "purchases.extract": function (d) {
     var t = String(d.text || "").trim();
@@ -4790,6 +4821,18 @@ Object.assign(AKCJE, {
     zmien_("ZAKUPY_PACZKI", pa.id, zm);
     loguj_(u, d.undo ? "cofnięto rozpakowanie" : "rozpakowano paczkę", "ZAKUPY_PACZKI", pa.id, zm.unpackPlace || "");
     return Object.assign(pa, zm);
+  },
+
+  /** Stan kosztów paczki w Finansach (karta WYDATKI_ZEWNETRZNE): d = { uid } → [{ id, status, transakcja_id, uwagi, kwota, waluta, opis }]. */
+  "finance.status": function (d) {
+    var uid = uidZakupu_(d.uid);
+    // shortcut: czyta całą kartę (od: null) – przy tysiącach wierszy przejść na „od” z zapamiętanym stanem
+    var wyn = finanseApi_("pobierz", { karta: "WYDATKI_ZEWNETRZNE", od: null }) || {};
+    var nasze = function (id) { return id === "mp-paczka-" + uid || id.indexOf("mp-zakupy-" + uid + "-") === 0; };
+    return [].concat(wyn.wiersze || []).filter(function (w) { return nasze(String(w.id || "")); }).map(function (w) {
+      return { id: String(w.id), status: String(w.status || ""), transakcja_id: String(w.transakcja_id || ""), uwagi: String(w.uwagi_finanse || ""),
+        kwota: w.kwota, waluta: String(w.waluta || ""), opis: String(w.opis || ""), sposob: String(w.sposob_platnosci || "") };
+    });
   },
 
   /** Koszty paczki do Finansów: d = { uid, preview }. Podgląd zwraca wiersze; wysyłka nadpisuje te same id przy ponowieniu. */
