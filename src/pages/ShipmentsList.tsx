@@ -15,6 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { PurchaseTabs } from "@/components/SectionTabs";
 import { ENTITIES } from "@contracts/index";
 import { ArrowLeft, Plus, Truck, Package, Calendar } from "lucide-react";
 
@@ -52,7 +53,7 @@ export default function ShipmentsList() {
             <Link to="/" className="mp-back p-1">
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <h1 className="text-lg font-semibold">Dostawy</h1>
+            <h1 className="text-lg font-semibold">Zakupy i dostawy</h1>
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
@@ -123,8 +124,9 @@ export default function ShipmentsList() {
         </div>
       </header>
 
-      <main className="max-w-4xl lg:max-w-none mx-auto p-4">
-        <div className="space-y-3">
+      <main className="max-w-4xl lg:max-w-none mx-auto p-4 space-y-4">
+        <PurchaseTabs />
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {shipments?.map((shipment: any) => (
             <Link key={shipment.id} to={`/dostawa/${shipment.id}`}>
               <Card className="bg-white border-stone-200 hover:border-stone-300 transition-colors">

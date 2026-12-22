@@ -1,22 +1,24 @@
 // Zakupy w podróży i paczki (21.12.2026). Wszystko zapisuje się najpierw w telefonie (kolejka wysyłek),
 // więc działa bez internetu; lista pokazuje też to, co jeszcze czeka na wysłanie.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { api, driveThumb, driveLink } from "@/lib/api";
-import { enqueue, onOutboxChange, outboxList, type OutboxItem } from "@/lib/outbox";
+import { enqueue } from "@/lib/outbox";
 import { blobToBase64, photoSrc, resizeImage, type PhotoData } from "@/lib/image";
 import { useRecorder } from "@/lib/useRecorder";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
 import PageHeader from "@/components/PageHeader";
 import OutboxBadge from "@/components/OutboxBadge";
+import { PurchaseTabs } from "@/components/SectionTabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Camera, Images, Loader2, Mic, MicOff, Package, PackageOpen, Plus, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
-import { mergePending, num, totals, type Parcel, type Purchase } from "@/lib/purchases";
+import { num, totals, type Parcel, type Purchase } from "@/lib/purchases";
+import { usePurchases } from "@/lib/usePurchases";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const uid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
@@ -43,18 +45,6 @@ function CurrencySelect({ value, onChange, label }: { value: string; onChange: (
   );
 }
 const round2 = (n: number) => Math.round(n * 100) / 100;
-
-function usePurchases() {
-  const q = trpc.purchases.list.useQuery();
-  const [queue, setQueue] = useState<OutboxItem[]>([]);
-  useEffect(() => {
-    const load = () => void outboxList().then(setQueue);
-    load();
-    const off = onOutboxChange(load);
-    return () => { off(); };
-  }, []);
-  return { ...useMemo(() => mergePending(q.data, queue), [q.data, queue]), loading: q.isLoading && !q.data, error: q.error };
-}
 
 const thumb = (p: Purchase) => (p.photos?.[0] ? driveThumb(p.photos[0], 300) : p.pendingPhotos?.[0] ? photoSrc(p.pendingPhotos[0]) : "");
 
@@ -145,7 +135,7 @@ function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: strin
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-2 lg:grid-rows-[auto_1fr_auto] lg:gap-x-8 lg:gap-y-5 lg:items-start">
       <section>
         <Label className="text-sm font-medium text-stone-700 mb-2 block">Zdjęcia {edit ? "(dodaj kolejne)" : ""}</Label>
         <input ref={camRef} type="file" accept="image/*" capture="environment" onChange={addPhotos} className="hidden" />
@@ -186,7 +176,7 @@ function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: strin
         </div>
       </section>
 
-      <section className="grid grid-cols-2 gap-3">
+      <section className="grid grid-cols-2 gap-3 lg:col-start-2 lg:row-start-1 lg:row-span-2">
         <div className="col-span-2">{field("name", "Nazwa", { placeholder: "np. Bransoletka koralikowa" })}</div>
         {field("quantity", "Sztuk", { inputMode: "numeric", onChange: (e: any) => setQuantity(e.target.value) })}
         {field("boughtAt", "Data zakupu", { type: "date" })}
@@ -209,7 +199,7 @@ function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: strin
         {num(form.cost) > 0 && <p className="col-span-2 text-xs text-stone-500">{form.quantity || 1} szt. × {form.cost} = {round2(num(form.cost) * (num(form.quantity) || 1))} {form.currency}</p>}
       </section>
 
-      <Button className="w-full h-14 text-base" disabled={loadingPhotos > 0} onClick={save}>{edit ? "Zapisz zmiany" : "Zapisz zakup"}</Button>
+      <Button className="w-full h-14 text-base lg:col-start-2" disabled={loadingPhotos > 0} onClick={save}>{edit ? "Zapisz zmiany" : "Zapisz zakup"}</Button>
     </div>
   );
 }
@@ -251,8 +241,8 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
   );
 
   return (
-    <div className="space-y-5">
-      <section className="grid grid-cols-2 gap-3">
+    <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-2 lg:grid-rows-[auto_auto_1fr] lg:gap-x-8 lg:gap-y-5 lg:items-start">
+      <section className="grid grid-cols-2 gap-3 lg:row-span-3">
         <div className="col-span-2">{inp("name", "Nazwa paczki", { placeholder: "np. Peru – grudzień" })}</div>
         {inp("fromPlace", "Skąd", { placeholder: "np. Lima" })}
         {inp("toPlace", "Dokąd", { placeholder: "np. Wrocław, ELSTERSKA" })}
@@ -364,42 +354,39 @@ export default function Purchases() {
     go("paczka", u);
   };
 
-  const title = { nowy: "Nowy zakup", zakup: "Zakup", paczka: "Paczka", paczki: "Paczki", lista: "Zakupy" }[view] || "Zakupy";
+  const title = { nowy: "Nowy zakup", zakup: "Zakup", paczka: "Paczka" }[view] || "Zakupy i dostawy";
   const purchase = purchases.find((p) => p.uid === id);
   const parcel = parcels.find((p) => p.uid === id);
   const list = purchases.filter((p) => !onlyFree || !p.parcelUid);
 
   return (
     <div className="min-h-screen bg-stone-50 pb-24">
-      <PageHeader title={title} back={view === "lista" ? "/" : view === "paczka" ? "/zakupy?v=paczki" : "/zakupy"} right={<OutboxBadge />} />
-      <main className="max-w-lg lg:max-w-3xl mx-auto p-4 space-y-4">
+      <PageHeader title={title} back={view === "lista" || view === "paczki" ? "/" : view === "paczka" ? "/zakupy?v=paczki" : "/zakupy"} right={<OutboxBadge />} />
+      <main className={`max-w-lg md:max-w-3xl mx-auto p-4 space-y-4 lg:[&_input]:bg-white lg:[&_textarea]:bg-white ${view === "lista" || view === "paczki" ? "md:max-w-none" : "lg:max-w-6xl lg:mx-0"}`}>
         {(view === "lista" || view === "paczki") && (
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant={view === "lista" ? "default" : "outline"} onClick={() => go("lista")}>Zakupy ({purchases.length})</Button>
-            <Button variant={view === "paczki" ? "default" : "outline"} onClick={() => go("paczki")}><Package className="w-4 h-4 mr-1" /> Paczki ({parcels.length})</Button>
-          </div>
+          <PurchaseTabs />
         )}
         {loading && <p className="text-sm text-stone-400">Ładowanie…</p>}
         {error && !purchases.length && <p className="text-sm text-amber-700">{navigator.onLine ? String(error.message) : "Bez internetu – widać zakupy zapisane w tym telefonie."}</p>}
 
         {view === "lista" && (
           <>
-            <Button className="w-full h-14 text-base" onClick={() => go("nowy")}><Plus className="w-5 h-5 mr-2" /> Dodaj zakup</Button>
+            <Button className="w-full h-14 md:w-auto md:h-11 md:px-6 text-base" onClick={() => go("nowy")}><Plus className="w-5 h-5 mr-2" /> Dodaj zakup</Button>
             <label className="flex items-center gap-2 text-sm text-stone-600">
               <input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} /> Tylko bez paczki
             </label>
-            <ul className="space-y-2">
+            <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-3 xl:grid-cols-3 min-[1800px]:grid-cols-4">
               {list.map((p) => (
-                <li key={p.uid} className="flex items-center gap-3 bg-white rounded-lg border border-stone-200 p-2">
+                <li key={p.uid} className="flex items-center gap-3 bg-white rounded-lg border border-stone-200 p-2 lg:p-3 min-w-0">
                   {!p.parcelUid && <input type="checkbox" aria-label={`Zaznacz ${p.name || "zakup"}`} checked={sel.has(p.uid)}
                     onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(p.uid); else n.delete(p.uid); return n; })} />}
-                  <button className="flex-1 flex items-center gap-3 text-left" onClick={() => go("zakup", p.uid)}>
-                    {thumb(p) ? <img src={thumb(p)} alt="" className="w-14 h-14 rounded object-cover" /> : <div className="w-14 h-14 rounded bg-stone-100" />}
+                  <button className="flex-1 min-w-0 flex items-center gap-3 text-left" onClick={() => go("zakup", p.uid)}>
+                    {thumb(p) ? <img src={thumb(p)} alt="" className="w-14 h-14 lg:w-24 lg:h-24 shrink-0 rounded object-cover" /> : <div className="w-14 h-14 lg:w-24 lg:h-24 shrink-0 rounded bg-stone-100" />}
                     <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">{p.name || "bez nazwy"}</div>
-                      <div className="text-xs text-stone-500">{p.quantity || 1}× {p.cost || "?"} {p.currency} · {String(p.boughtAt || "").slice(0, 10)}</div>
-                      <div className="text-xs text-stone-400 truncate">{[p.shop, p.tribe, p.place].filter(Boolean).join(" · ")}</div>
-                      {(p.parcelUid || p.pending) && <div className="text-[11px] text-stone-500">{p.parcelUid ? `📦 ${parcelName(p.parcelUid)}` : ""}{p.pending ? " · czeka na wysłanie" : ""}</div>}
+                      <div className="text-sm lg:text-base font-medium truncate lg:whitespace-normal">{p.name || "bez nazwy"}</div>
+                      <div className="text-xs lg:text-sm text-stone-500">{p.quantity || 1}× {p.cost || "?"} {p.currency} · {String(p.boughtAt || "").slice(0, 10)}</div>
+                      <div className="text-xs lg:text-sm text-stone-400 lg:text-stone-500 truncate lg:whitespace-normal">{[p.shop, p.tribe, p.place].filter(Boolean).join(" · ")}</div>
+                      {(p.parcelUid || p.pending) && <div className="text-[11px] lg:text-sm text-stone-500">{p.parcelUid ? `📦 ${parcelName(p.parcelUid)}` : ""}{p.pending ? " · czeka na wysłanie" : ""}</div>}
                     </div>
                   </button>
                 </li>
@@ -407,7 +394,7 @@ export default function Purchases() {
               {!loading && !list.length && <p className="text-sm text-stone-500">Brak zakupów{onlyFree ? " bez paczki" : ""}.</p>}
             </ul>
             {sel.size > 0 && (
-              <div className="fixed bottom-20 lg:bottom-6 inset-x-0 px-4">
+              <div className="fixed bottom-20 lg:bottom-6 inset-x-0 lg:left-48 px-4">
                 <Button className="w-full max-w-lg mx-auto flex h-12 shadow-lg" onClick={makeParcel}><Package className="w-5 h-5 mr-2" /> Zrób paczkę z {sel.size} zakupów</Button>
               </div>
             )}
@@ -415,17 +402,17 @@ export default function Purchases() {
         )}
 
         {view === "paczki" && (
-          <ul className="space-y-2">
+          <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-3 xl:grid-cols-3 min-[1800px]:grid-cols-4">
             {parcels.map((pa) => {
               const it = purchases.filter((p) => p.parcelUid === pa.uid);
               return (
                 <li key={pa.uid}>
-                  <button className="w-full text-left bg-white rounded-lg border border-stone-200 p-3" onClick={() => go("paczka", pa.uid)}>
+                  <button className="w-full h-full flex flex-col text-left bg-white rounded-lg border border-stone-200 p-3 lg:p-4 lg:space-y-1" onClick={() => go("paczka", pa.uid)}>
                     <div className="flex justify-between gap-2"><span className="font-medium">{pa.name || "Paczka"}</span>
-                      <span className={`text-xs ${pa.status === "rozpakowana" ? "text-emerald-700" : "text-amber-700"}`}>{pa.status === "rozpakowana" ? `rozpakowana ${String(pa.unpackedAt || "").slice(0, 10)}` : "w drodze"}</span></div>
-                    <div className="text-xs text-stone-500">{it.length} zakupów · {totals(it) || "—"}{num(pa.transportCost) ? ` · transport ${pa.transportCost} ${pa.currency}` : ""}</div>
-                    {(pa.fromPlace || pa.toPlace) && <div className="text-xs text-stone-600">{pa.fromPlace || "?"} → {pa.toPlace || "?"}{pa.plannedDelivery && pa.status !== "rozpakowana" ? ` · dostawa ${String(pa.plannedDelivery).slice(0, 10)}` : ""}</div>}
-                    <div className="text-xs text-stone-400">{[String(pa.sentAt || "").slice(0, 10), pa.person, pa.flightNo].filter(Boolean).join(" · ")}{pa.pending ? " · czeka na wysłanie" : ""}{pa.financeSentAt ? " · w Finansach" : ""}</div>
+                      <span className={`text-xs lg:text-sm ${pa.status === "rozpakowana" ? "text-emerald-700" : "text-amber-700"}`}>{pa.status === "rozpakowana" ? `rozpakowana ${String(pa.unpackedAt || "").slice(0, 10)}` : "w drodze"}</span></div>
+                    <div className="text-xs lg:text-sm text-stone-500">{it.length} zakupów · {totals(it) || "—"}{num(pa.transportCost) ? ` · transport ${pa.transportCost} ${pa.currency}` : ""}</div>
+                    {(pa.fromPlace || pa.toPlace) && <div className="text-xs lg:text-sm text-stone-600">{pa.fromPlace || "?"} → {pa.toPlace || "?"}{pa.plannedDelivery && pa.status !== "rozpakowana" ? ` · dostawa ${String(pa.plannedDelivery).slice(0, 10)}` : ""}</div>}
+                    <div className="text-xs lg:text-sm text-stone-400 lg:text-stone-500">{[String(pa.sentAt || "").slice(0, 10), pa.person, pa.flightNo].filter(Boolean).join(" · ")}{pa.pending ? " · czeka na wysłanie" : ""}{pa.financeSentAt ? " · w Finansach" : ""}</div>
                   </button>
                 </li>
               );

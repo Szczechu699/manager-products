@@ -4,6 +4,7 @@ import { Check, X, Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import PageHeader from "@/components/PageHeader";
+import { FillTabs } from "@/components/SectionTabs";
 import { trpc } from "@/providers/trpc";
 import { fillLink } from "@/lib/fillLink";
 
@@ -21,8 +22,9 @@ export default function Fills() {
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20">
-      <PageHeader title="Uzupełnienia z linków" back="/katalog" />
+      <PageHeader title="Do uzupełnienia" />
       <main className="max-w-5xl lg:max-w-none mx-auto p-4 space-y-3">
+        <FillTabs />
         <p className="text-sm text-stone-600">
           Link tworzysz w Katalogu: zaznacz produkty → „Wyślij do uzupełnienia”. Odpowiedzi trafiają tutaj i zmieniają produkt dopiero po zatwierdzeniu.
         </p>
@@ -47,7 +49,7 @@ export default function Fills() {
                   )}
                 </div>
                 {waiting.length > 0 && (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button size="sm" disabled={decide.isPending} onClick={() => run(waiting, true)}><Check className="w-4 h-4 mr-1" />Zatwierdź wszystkie ({waiting.length})</Button>
                     <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => run(waiting, false)}><X className="w-4 h-4 mr-1" />Odrzuć wszystkie</Button>
                   </div>

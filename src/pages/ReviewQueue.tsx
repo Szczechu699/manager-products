@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, CheckCircle2, Edit2 } from "lucide-react";
 import { REVIEW_FIELDS } from "@contracts/index";
+import { FillTabs } from "@/components/SectionTabs";
 import ProductEditDialog from "@/components/ProductEditDialog";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Product = any;
@@ -43,7 +44,7 @@ export default function ReviewQueue() {
           <Link to="/" className="mp-back p-1">
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <h1 className="text-lg font-semibold">Kolejka uzupełnień</h1>
+          <h1 className="text-lg font-semibold">Do uzupełnienia</h1>
           <Badge variant="secondary" className="bg-amber-100 text-amber-800 ml-auto">
             {products?.length ?? 0}
           </Badge>
@@ -51,8 +52,9 @@ export default function ReviewQueue() {
       </header>
 
       <main className="max-w-4xl lg:max-w-none mx-auto p-4">
+        <FillTabs />
         {/* Filtry */}
-        <div className="flex gap-2 overflow-x-auto pb-3 mb-4 -mx-4 px-4">
+        <div className="mt-4 flex gap-2 lg:flex-wrap overflow-x-auto pb-3 mb-4 -mx-4 px-4">
           <Button
             variant={filter === "all" ? "default" : "outline"}
             size="sm"
@@ -75,7 +77,7 @@ export default function ReviewQueue() {
         </div>
 
         {/* Lista */}
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           {products?.length === 0 && (
             <Card className="bg-white border-stone-200">
               <CardContent className="p-8 text-center">
