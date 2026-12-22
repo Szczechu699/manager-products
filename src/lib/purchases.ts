@@ -7,13 +7,13 @@ export interface Purchase {
   uid: string; name?: string; quantity?: number | string; cost?: string | number; currency?: string; boughtAt?: string;
   shop?: string; producer?: string; tribe?: string; place?: string; description?: string; status?: string;
   photos?: string[]; driveFolderId?: string; voiceNoteId?: string; parcelUid?: string; createdAt?: string;
-  pendingPhotos?: PhotoData[]; pending?: boolean;
+  pendingPhotos?: PhotoData[]; pending?: boolean; payment?: string;
 }
 export interface Parcel {
   uid: string; name?: string; items?: string[]; transportCost?: string | number; otherCost?: string | number; currency?: string;
   person?: string; flightNo?: string; notes?: string; sentAt?: string; status?: string; unpackedAt?: string; unpackPlace?: string;
   unpackNotes?: string; financeSentAt?: string; createdAt?: string; pending?: boolean;
-  fromPlace?: string; toPlace?: string; plannedDelivery?: string; voiceNoteId?: string; driveFolderId?: string; pendingVoice?: boolean;
+  fromPlace?: string; toPlace?: string; plannedDelivery?: string; voiceNoteId?: string; driveFolderId?: string; pendingVoice?: boolean; transportPayment?: string;
 }
 
 export const num = (v: unknown) => parseFloat(String(v ?? "").replace(",", ".")) || 0;

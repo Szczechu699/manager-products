@@ -45,15 +45,26 @@ function CurrencySelect({ value, onChange, label }: { value: string; onChange: (
   );
 }
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const PLATNOSCI = ["gotówka", "karta", "przelew"];
+function PaymentSelect({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return (
+    <div>
+      <Label className="text-xs text-stone-500">{label}</Label>
+      <select className={SEL} value={value || "gotówka"} onChange={(e) => onChange(e.target.value)}>
+        {PLATNOSCI.map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+    </div>
+  );
+}
 
 const thumb = (p: Purchase) => (p.photos?.[0] ? driveThumb(p.photos[0], 300) : p.pendingPhotos?.[0] ? photoSrc(p.pendingPhotos[0]) : "");
 
 // Miejsce, waluta i gdzie kupione zostają na kolejne zakupy (jak lokalizacja w „Dodaj produkt”)
 const LAST_KEY = "mp-ostatni-zakup";
-const emptyForm = { name: "", quantity: "1", cost: "", currency: "PLN", boughtAt: "", shop: "", producer: "", tribe: "", place: "", description: "" };
+const emptyForm = { name: "", quantity: "1", cost: "", currency: "PLN", payment: "gotówka", boughtAt: "", shop: "", producer: "", tribe: "", place: "", description: "" };
 type Form = typeof emptyForm;
 function lastValues(): Partial<Form> {
-  try { const o = JSON.parse(localStorage.getItem(LAST_KEY) || "{}"); return { currency: o.currency || "PLN", shop: o.shop || "", place: o.place || "", tribe: o.tribe || "", producer: o.producer || "" }; }
+  try { const o = JSON.parse(localStorage.getItem(LAST_KEY) || "{}"); return { currency: o.currency || "PLN", payment: o.payment || "gotówka", shop: o.shop || "", place: o.place || "", tribe: o.tribe || "", producer: o.producer || "" }; }
   catch { return {}; }
 }
 
@@ -121,7 +132,7 @@ function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: strin
       uid: edit?.uid || uid(), ...form, description, ...(edit ? {} : { createdAt: new Date().toISOString() }),
       photos, voiceNote: rec.blob ? { name: "voice", contentBase64: await blobToBase64(rec.blob), contentType: rec.mime.split(";")[0] } : undefined,
     }, `Zakup: ${form.name || dictation.slice(0, 30) || "bez nazwy"}`);
-    try { localStorage.setItem(LAST_KEY, JSON.stringify({ currency: form.currency, shop: form.shop, place: form.place, tribe: form.tribe, producer: form.producer })); } catch { /* brak */ }
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({ currency: form.currency, payment: form.payment, shop: form.shop, place: form.place, tribe: form.tribe, producer: form.producer })); } catch { /* brak */ }
     if (draftKey) void clearDraft(draftKey);
     toast.success(navigator.onLine ? "Zapisano, wysyłam w tle" : "Zapisano w telefonie – wyśle się, gdy będzie internet");
     onDone();
@@ -186,7 +197,8 @@ function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: strin
             placeholder={num(form.cost) > 0 ? String(round2(num(form.cost) * (num(form.quantity) || 1))) : "0"} />
         </div>
         {field("cost", "Koszt za sztukę", { inputMode: "decimal", placeholder: "0", onChange: (e: any) => { setTotal(""); setForm((p) => ({ ...p, cost: e.target.value })); } })}
-        <div className="col-span-2"><CurrencySelect label="Waluta" value={form.currency} onChange={(v) => setForm((p) => ({ ...p, currency: v }))} /></div>
+        <CurrencySelect label="Waluta" value={form.currency} onChange={(v) => setForm((p) => ({ ...p, currency: v }))} />
+        <PaymentSelect label="Zapłacone" value={form.payment} onChange={(v) => setForm((p) => ({ ...p, payment: v }))} />
         <div className="col-span-2">{field("shop", "Gdzie kupione", { placeholder: "sklep, targ, osoba" })}</div>
         {field("producer", "Producent / rzemieślnik")}
         {field("tribe", "Plemię", { list: "dl-plemiona" })}
@@ -209,11 +221,12 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
     name: parcel.name || "", transportCost: String(parcel.transportCost ?? ""), otherCost: String(parcel.otherCost ?? ""), currency: parcel.currency || "PLN",
     person: parcel.person || "", flightNo: parcel.flightNo || "", sentAt: String(parcel.sentAt || "").slice(0, 10), notes: parcel.notes || "",
     fromPlace: parcel.fromPlace || "", toPlace: parcel.toPlace || "", plannedDelivery: String(parcel.plannedDelivery || "").slice(0, 10),
+    transportPayment: parcel.transportPayment || "gotówka",
   }));
   const rec = useRecorder();
   const [un, setUn] = useState({ unpackedAt: String(parcel.unpackedAt || "").slice(0, 10) || today(), unpackPlace: parcel.unpackPlace || "", unpackNotes: parcel.unpackNotes || "" });
   const [adding, setAdding] = useState(false);
-  const [fin, setFin] = useState<{ rows: any[]; configured: boolean } | null>(null);
+  const [fin, setFin] = useState<{ rows: any[]; skipped?: string[]; configured: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const items = purchases.filter((p) => p.parcelUid === parcel.uid);
   const free = purchases.filter((p) => !p.parcelUid);
@@ -232,7 +245,15 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
     setBusy(true);
     try {
       if (!send) setFin(await api("finance.sendParcel", { uid: parcel.uid, preview: true }));
-      else { const r: any = await api("finance.sendParcel", { uid: parcel.uid }); toast.success(`Wysłano do Finansów: ${r.sent} pozycji`); setFin(null); }
+      else {
+        // Ponowna wysyłka nadpisuje w Finansach to, co ktoś tam poprawił (status, kategorię, anulowanie)
+        if (parcel.financeSentAt && !confirm("Ta paczka była już wysłana. Ponowna wysyłka nadpisze w Finansach zmiany zrobione tam ręcznie (kategoria, status, anulowanie). Wysłać tylko, jeśli zakupy naprawdę się zmieniły. Wysłać?")) return;
+        const r: any = await api("finance.sendParcel", { uid: parcel.uid });
+        if (r.rejected?.length) toast.error(`Finanse odrzuciły ${r.rejected.length} pozycji: ${JSON.stringify(r.rejected).slice(0, 200)}`, { duration: 15000 });
+        else toast.success(`Wysłano do Finansów: ${r.sent} pozycji (nowe ${r.added ?? "?"}, zmienione ${r.changed ?? "?"})`);
+        if (r.skippedColumns?.length) toast.warning(`Finanse pominęły kolumny: ${r.skippedColumns.join(", ")}`);
+        setFin(null);
+      }
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -250,7 +271,8 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
         {inp("plannedDelivery", "Planowana dostawa", { type: "date" })}
         {inp("transportCost", "Koszt transportu", { inputMode: "decimal" })}
         {inp("otherCost", "Inne koszty (cło, opłaty)", { inputMode: "decimal" })}
-        <div className="col-span-2"><CurrencySelect label="Waluta kosztów" value={f.currency} onChange={(v) => setF((p) => ({ ...p, currency: v }))} /></div>
+        <CurrencySelect label="Waluta kosztów" value={f.currency} onChange={(v) => setF((p) => ({ ...p, currency: v }))} />
+        <PaymentSelect label="Transport zapłacony" value={f.transportPayment} onChange={(v) => setF((p) => ({ ...p, transportPayment: v }))} />
         {inp("person", "Kto wiezie / osoba")}
         {inp("flightNo", "Nr lotu / linia lotnicza", { placeholder: "np. LA 8065" })}
         <div className="col-span-2"><Label className="text-xs text-stone-500">Uwagi</Label><Textarea className="mt-1" rows={2} value={f.notes} onChange={set("notes")} /></div>
@@ -315,14 +337,21 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
       <section className="rounded-lg border border-stone-200 bg-white p-3 space-y-2">
         <h2 className="text-sm font-semibold text-stone-800">Koszty do aplikacji Finanse</h2>
         <p className="text-xs text-stone-500">
-          {parcel.financeSentAt ? `Wysłano ${new Date(parcel.financeSentAt).toLocaleString("pl-PL")}. Ponowna wysyłka nadpisze te same pozycje.` : "Transport i zakupy (zgrupowane po dniu i miejscu zakupu) jako wydatki."}
+          {parcel.financeSentAt ? `Wysłano ${new Date(parcel.financeSentAt).toLocaleString("pl-PL")}. Ponowna wysyłka nadpisze te same pozycje.` : "Wydatki gotówkowe: transport i zakupy (zgrupowane po dniu i miejscu zakupu). Płatności kartą i przelewem przyjdą z wyciągu, więc ich nie wysyłam."}
         </p>
         {!fin ? <Button variant="outline" disabled={busy} onClick={() => finance(false)}>{busy && <Loader2 className="w-4 h-4 animate-spin mr-1" />} Pokaż, co pójdzie</Button> : (
           <>
             <ul className="text-xs space-y-1">
               {fin.rows.map((r) => <li key={r.id}><b>{r.kwota} {r.waluta}</b>{r.kwota_pln && r.waluta !== "PLN" ? ` (${r.kwota_pln} zł)` : ""} · {r.data_operacji} · {r.kategoria} · {r.kontrahent || "—"} · <span className="text-stone-500">{r.opis}</span></li>)}
-              {!fin.rows.length && <li className="text-stone-500">Brak kosztów do wysłania.</li>}
+              {!fin.rows.length && <li className="text-stone-500">Brak kosztów gotówkowych do wysłania.</li>}
+              {fin.rows.some((r) => r.waluta !== "PLN" && !r.kwota_pln) && <li className="text-amber-700">Brak kursu NBP dla części pozycji – w Finansach nie wejdą do sum w zł.</li>}
             </ul>
+            {!!fin.skipped?.length && (
+              <div className="text-xs text-stone-500">
+                <p className="font-medium">Nie wysyłam (karta/przelew przyjdą z wyciągu bankowego):</p>
+                <ul className="list-disc pl-4">{fin.skipped.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              </div>
+            )}
             {!fin.configured && <p className="text-xs text-amber-700">Najpierw ustaw adres API i token Finansów: Ustawienia → Integracje → Finanse.</p>}
             <div className="flex gap-2">
               <Button disabled={busy || !fin.rows.length || !fin.configured} onClick={() => finance(true)}>{busy && <Loader2 className="w-4 h-4 animate-spin mr-1" />} Wyślij do Finansów</Button>
