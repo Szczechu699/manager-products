@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.25.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.26.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -115,7 +115,7 @@ var KARTY = {
 var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true, productData: true, produkty: true, pola: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 // Kody i daty RRRR-MM-DD zapisywane jako tekst (arkusz robiłby z nich liczby albo daty z przesunięciem strefy)
-var KOLUMNY_TEKSTOWE = { gtin: true, ean: true, productId: true, boughtAt: true, sentAt: true, unpackedAt: true };
+var KOLUMNY_TEKSTOWE = { gtin: true, ean: true, productId: true, boughtAt: true, sentAt: true, unpackedAt: true, plannedDelivery: true };
 
 var DOMYSLNE_USTAWIENIA = [
   ["tonGlosu", "ciepły, autentyczny, z szacunkiem do kultur i rzemieślników", "Tone of voice marki"],
@@ -4252,6 +4252,8 @@ function kursNbp_(waluta, data) {
   var do_ = Utilities.formatDate(new Date(dzien.getTime() - 864e5), "UTC", "yyyy-MM-dd");
   var od = Utilities.formatDate(new Date(dzien.getTime() - 14 * 864e5), "UTC", "yyyy-MM-dd");
   var r = UrlFetchApp.fetch("https://api.nbp.pl/api/exchangerates/rates/A/" + waluta + "/" + od + "/" + do_ + "/?format=json", { muteHttpExceptions: true });
+  // COP, PEN i inne spoza tabeli A są w tabeli B (wychodzi w środy) – ostatnia tabela przed datą
+  if (r.getResponseCode() === 404) r = UrlFetchApp.fetch("https://api.nbp.pl/api/exchangerates/rates/B/" + waluta + "/" + od + "/" + do_ + "/?format=json", { muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error("NBP nie podało kursu " + waluta + " przed " + data + " (" + r.getResponseCode() + ")");
   var rates = JSON.parse(r.getContentText()).rates || [];
   var ost = rates[rates.length - 1];
@@ -4560,12 +4562,13 @@ function zapewnijAtrybutGlobalny_(nazwa) {
 // Koszty idą przyciskiem do aplikacji Finanse (akcja „zapisz” jej API, karta TRANSAKCJE, id stałe = ponowna wysyłka nadpisuje).
 // ═══════════════════════════════════════════════════════════════════════════
 KARTY.ZAKUPY = ["id", "uid", "name", "quantity", "cost", "currency", "boughtAt", "shop", "producer", "tribe", "place", "description",
-  "photos", "voiceNoteId", "driveFolderId", "parcelUid", "status", "createdAt", "createdBy", "updatedAt"];
+  "photos", "voiceNoteId", "driveFolderId", "parcelUid", "status", "createdAt", "createdBy", "updatedAt", "payment"]; // payment: gotówka / karta / przelew
 KARTY.ZAKUPY_PACZKI = ["id", "uid", "name", "items", "transportCost", "otherCost", "currency", "person", "flightNo", "notes", "sentAt",
-  "status", "unpackedAt", "unpackPlace", "unpackNotes", "financeSentAt", "createdAt", "createdBy", "updatedAt"];
+  "status", "unpackedAt", "unpackPlace", "unpackNotes", "financeSentAt", "createdAt", "createdBy", "updatedAt",
+  "fromPlace", "toPlace", "plannedDelivery", "voiceNoteId", "driveFolderId", "transportPayment"]; // 22.12: trasa, planowana dostawa, głosówka
 KOLUMNY_JSON.photos = true;
 KOLUMNY_JSON.items = true;
-["FINANSE_URL", "FINANSE_KONTO", "FINANSE_PODMIOT", "FINANSE_KATEGORIA_ZAKUP", "FINANSE_KATEGORIA_TRANSPORT"].forEach(function (k) { WLASCIWOSCI_Z_APLIKACJI[k] = {}; });
+["FINANSE_URL", "FINANSE_PODMIOT", "FINANSE_KATEGORIA_ZAKUP", "FINANSE_KATEGORIA_TRANSPORT"].forEach(function (k) { WLASCIWOSCI_Z_APLIKACJI[k] = {}; });
 WLASCIWOSCI_Z_APLIKACJI.FINANSE_TOKEN = { tajny: true };
 DOMYSLNE_WLASCIWOSCI.FINANSE_KATEGORIA_ZAKUP = "Towar i zakupy";
 DOMYSLNE_WLASCIWOSCI.FINANSE_KATEGORIA_TRANSPORT = "Wysyłki";
@@ -4574,8 +4577,15 @@ AKCJE_TYLKO_ODCZYT["purchases.extract"] = 1;
 
 function kartyZakupow_() {
   ["ZAKUPY", "ZAKUPY_PACZKI"].forEach(function (n) {
-    if (arkusz_().getSheetByName(n)) return;
-    var sh = arkusz_().insertSheet(n);
+    var sh = arkusz_().getSheetByName(n);
+    if (sh) {
+      // karta z poprzedniej wersji – dopisujemy nowe kolumny na końcu
+      var nag = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+      var brak = KARTY[n].filter(function (k) { return nag.indexOf(k) < 0; });
+      if (brak.length) sh.getRange(1, nag.length + 1, 1, brak.length).setValues([brak]).setFontWeight("bold");
+      return;
+    }
+    sh = arkusz_().insertSheet(n);
     sh.getRange(1, 1, 1, KARTY[n].length).setValues([KARTY[n]]).setFontWeight("bold");
     sh.setFrozenRows(1);
   });
@@ -4587,40 +4597,52 @@ function uidZakupu_(v) {
   return v;
 }
 
-var POLA_ZAKUPU = ["name", "currency", "boughtAt", "shop", "producer", "tribe", "place", "description", "status"];
-var POLA_PACZKI = ["name", "currency", "person", "flightNo", "notes", "sentAt"];
+var POLA_ZAKUPU = ["name", "currency", "boughtAt", "shop", "producer", "tribe", "place", "description", "status", "payment"];
+var POLA_PACZKI = ["name", "currency", "person", "flightNo", "notes", "sentAt", "fromPlace", "toPlace", "plannedDelivery", "transportPayment"];
 
 function folderZakupu_(z) {
   return podfolder_(podfolder_(folderGlowny_(), "Zakupy"), bezpiecznaNazwa_(String(z.boughtAt || z.createdAt).slice(0, 10) + " " + (z.name || z.uid)));
 }
 
-/** Wiersze dla Finansów z paczki: transport (+ inne koszty) i zakupy zgrupowane po dacie, miejscu zakupu i walucie. */
+/**
+ * Wiersze dla Finansów z paczki (zasady z czatu Finansów 22.12.2026): na razie TYLKO płatności gotówką – konto puste,
+ * status „bez ruchu na koncie”, kurs NBP liczony tu (Finanse nie liczą kursu wierszy z zewnątrz). Karta i przelew przyjdą
+ * z wyciągu, więc ich nie wysyłamy (byłyby duble). Wysyłamy tylko kolumny, które ustala MP – reszta należy do Finansów.
+ * shortcut: karta/przelew pomijane, dopóki Finanse nie mają karty WYDATKI_ZEWNETRZNE (v21) – wtedy wysyłać tam wszystko.
+ * Zwraca { rows, skipped: [opis pominiętych] }.
+ */
 function wierszeFinansow_(pa, zakupy, kto) {
-  var konto = wlasciwosc_("FINANSE_KONTO") || "";
-  var wspolne = { typ: "wydatek", id_pary: "", podzial_id: "", konto: konto, podmiot: wlasciwosc_("FINANSE_PODMIOT") || "", osoba: kto,
-    nr_dokumentu: "", podkategoria: "", zrodlo_przychodu: "", budzet: "", cel: "", pozycja_budzetu: "", dowod: "",
-    tagi: "zakupy, " + (pa.name || "paczka"), status: konto ? "oczekuje na wyciąg" : "bez ruchu na koncie", zrodlo: "Manager Products" };
-  var wiersze = [];
-  var dodaj = function (id, kwota, waluta, data, kategoria, kontrahent, opis, zalacznik) {
+  var podmiot = String(wlasciwosc_("FINANSE_PODMIOT") || "").toUpperCase();
+  var nazwa = String(pa.name || "paczka").replace(/,/g, " ").trim(); // przecinek rozdziela tagi
+  var wspolne = { typ: "wydatek", konto: "", podkategoria: "", osoba: kto, tagi: "zakupy, " + nazwa, status: "bez ruchu na koncie", zrodlo: "Manager Products" };
+  if (podmiot === "OFI" || podmiot === "INCO") wspolne.podmiot = podmiot;
+  var wiersze = [], pominiete = [];
+  var gotowka = function (x) { return !x || /^got/i.test(x); };
+  var dodaj = function (id, kwota, waluta, data, kategoria, kontrahent, opis, zalacznik, platnosc) {
     kwota = Math.round(Number(kwota) * 100) / 100;
     if (!(kwota > 0)) return;
     waluta = String(waluta || "PLN").toUpperCase();
+    if (!gotowka(platnosc)) { pominiete.push(kwota + " " + waluta + " – " + platnosc + " (przyjdzie z wyciągu): " + opis.slice(0, 80)); return; }
     var kurs = "", pln = "";
     if (waluta === "PLN") { kurs = 1; pln = kwota; }
-    else { try { kurs = kursNbp_(waluta, data).rate; pln = Math.round(kwota * kurs * 100) / 100; } catch (e) { /* bez kursu – Finanse uzupełnią */ } }
-    wiersze.push(Object.assign({}, wspolne, { id: id, kwota: kwota, waluta: waluta, kurs: kurs, kwota_pln: pln, data_operacji: data,
-      kategoria: kategoria, kontrahent: kontrahent, opis: opis, zalacznik: zalacznik || "" }));
+    else { try { kurs = kursNbp_(waluta, data).rate; pln = Math.round(kwota * kurs * 100) / 100; } catch (e) { /* bez kursu – w podglądzie widać */ } }
+    var w = Object.assign({}, wspolne, { id: id, kwota: kwota, waluta: waluta, kurs: kurs, kwota_pln: pln, data_operacji: data,
+      kategoria: kategoria, kontrahent: kontrahent, opis: opis });
+    if (zalacznik) w.zalacznik = zalacznik;
+    wiersze.push(w);
   };
   var dzis = Utilities.formatDate(new Date(), "Europe/Warsaw", "yyyy-MM-dd");
   var dataPaczki = String(pa.sentAt || pa.createdAt || dzis).slice(0, 10);
   var transport = num_(pa.transportCost) || 0, inne = num_(pa.otherCost) || 0;
   dodaj("mp-paczka-" + pa.uid, transport + inne, pa.currency, dataPaczki, wlasciwosc_("FINANSE_KATEGORIA_TRANSPORT"), pa.person || "",
-    "Transport paczki „" + (pa.name || "") + "”" + (pa.flightNo ? ", lot " + pa.flightNo : "") + (inne ? " (w tym inne koszty " + inne + ")" : "") + (pa.notes ? ". " + pa.notes : ""));
+    "Transport paczki „" + nazwa + "”" + (pa.fromPlace || pa.toPlace ? " " + (pa.fromPlace || "?") + " → " + (pa.toPlace || "?") : "") + (pa.flightNo ? ", lot " + pa.flightNo : "") + (inne ? " (w tym inne koszty " + inne + ")" : "") + (pa.notes ? ". " + pa.notes : ""),
+    "", pa.transportPayment);
   var grupy = {};
   zakupy.forEach(function (z) {
     var data = String(z.boughtAt || z.createdAt || dataPaczki).slice(0, 10), wal = String(z.currency || "PLN").toUpperCase();
-    var k = data + "|" + String(z.shop || "").trim().toLowerCase() + "|" + wal;
-    var g = grupy[k] || (grupy[k] = { data: data, wal: wal, shop: String(z.shop || "").trim(), kwota: 0, poz: [], folder: z.driveFolderId });
+    var plat = gotowka(z.payment) ? "gotówka" : String(z.payment);
+    var k = data + "|" + String(z.shop || "").trim().toLowerCase() + "|" + wal + (plat === "gotówka" ? "" : "|" + plat);
+    var g = grupy[k] || (grupy[k] = { data: data, wal: wal, shop: String(z.shop || "").trim(), kwota: 0, poz: [], folder: z.driveFolderId, plat: plat });
     var ile = Number(z.quantity) || 1;
     g.folder = g.folder || z.driveFolderId;
     g.kwota += (num_(z.cost) || 0) * ile;
@@ -4629,10 +4651,10 @@ function wierszeFinansow_(pa, zakupy, kto) {
   Object.keys(grupy).forEach(function (k) {
     var g = grupy[k];
     dodaj("mp-zakupy-" + pa.uid + "-" + Utilities.base64EncodeWebSafe(k).replace(/=+$/, "").slice(0, 40), g.kwota, g.wal, g.data, wlasciwosc_("FINANSE_KATEGORIA_ZAKUP"), g.shop,
-      "Zakupy (paczka „" + (pa.name || "") + "”): " + g.poz.join(", ").slice(0, 400),
-      g.folder ? "Zdjęcia zakupu | https://drive.google.com/drive/folders/" + g.folder : "");
+      "Zakupy w podróży – paczka „" + nazwa + "” (" + g.poz.length + " poz.): " + g.poz.join("; ").slice(0, 400),
+      g.folder ? "Zdjęcia zakupu | https://drive.google.com/drive/folders/" + g.folder : "", g.plat);
   });
-  return wiersze;
+  return { rows: wiersze, skipped: pominiete };
 }
 
 Object.assign(AKCJE, {
@@ -4689,7 +4711,7 @@ Object.assign(AKCJE, {
   "parcels.save": function (d, u) {
     kartyZakupow_();
     var uid = uidZakupu_(d.uid), teraz = new Date().toISOString();
-    return zablokuj_(function () {
+    var wynik = zablokuj_(function () {
       var ist = czytaj_("ZAKUPY_PACZKI").filter(function (x) { return x.uid === uid; })[0];
       var zm = { updatedAt: teraz };
       POLA_PACZKI.forEach(function (k) { if (d[k] !== undefined) zm[k] = String(d[k] || "").trim(); });
@@ -4720,6 +4742,18 @@ Object.assign(AKCJE, {
       loguj_(u, "paczka zakupów", "ZAKUPY_PACZKI", pa.id, pa.name || "");
       return pa;
     });
+    // Głosówka paczki (22.12) – na Dysk: Zakupy/Paczki/<data> <nazwa>/; poprzednie nagrania zostają w folderze
+    var c = CacheService.getScriptCache(), klucz = d.requestId ? "pacpl_" + String(d.requestId).slice(0, 80) : "";
+    if (d.voiceNote && !(klucz && c.get(klucz))) {
+      var folder = wynik.driveFolderId ? DriveApp.getFolderById(wynik.driveFolderId)
+        : podfolder_(podfolder_(podfolder_(folderGlowny_(), "Zakupy"), "Paczki"), bezpiecznaNazwa_(String(wynik.createdAt).slice(0, 10) + " " + (wynik.name || uid)));
+      var zm = { voiceNoteId: zapiszPlik_(folder, "PACZKA_VOICE_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "yyyyMMdd-HHmm") + rozszerzenie_(d.voiceNote.contentType, "m4a"), d.voiceNote).getId(),
+        driveFolderId: folder.getId() };
+      zmien_("ZAKUPY_PACZKI", wynik.id, zm);
+      Object.assign(wynik, zm);
+      if (klucz) c.put(klucz, "1", 21600);
+    }
+    return wynik;
   },
 
   /** Rozpakowanie: d = { uid, unpackedAt, unpackPlace, unpackNotes }; undo = cofnięcie (paczka znów w drodze). */
@@ -4744,19 +4778,21 @@ Object.assign(AKCJE, {
     var pa = czytaj_("ZAKUPY_PACZKI").filter(function (x) { return x.uid === uid; })[0];
     if (!pa) throw new Error("Nie ma takiej paczki");
     var zakupy = czytaj_("ZAKUPY").filter(function (z) { return z.parcelUid === uid && z.status !== "anulowany"; });
-    var wiersze = wierszeFinansow_(pa, zakupy, u.nazwa);
-    if (d.preview) return { rows: wiersze, configured: !!(wlasciwosc_("FINANSE_URL") && wlasciwosc_("FINANSE_TOKEN")) };
+    var wf = wierszeFinansow_(pa, zakupy, u.nazwa), wiersze = wf.rows;
+    if (d.preview) return { rows: wiersze, skipped: wf.skipped, configured: !!(wlasciwosc_("FINANSE_URL") && wlasciwosc_("FINANSE_TOKEN")) };
     var url = wlasciwosc_("FINANSE_URL"), token = wlasciwosc_("FINANSE_TOKEN");
     if (!url || !token) throw new Error("Ustaw adres API i token aplikacji Finanse (Ustawienia → Integracje → Finanse)");
-    if (!wiersze.length) throw new Error("Paczka nie ma kosztów do wysłania");
+    if (!wiersze.length) throw new Error("Paczka nie ma kosztów gotówkowych do wysłania");
     var r = UrlFetchApp.fetch(url, { method: "post", contentType: "text/plain;charset=utf-8", muteHttpExceptions: true, followRedirects: true,
       payload: JSON.stringify({ akcja: "zapisz", token: token, karta: "TRANSAKCJE", kto: "Manager Products (" + u.nazwa + ")", wiersze: wiersze }) });
     var out;
     try { out = JSON.parse(r.getContentText()); } catch (e) { throw new Error("Finanse odpowiedziały nie po JSON (" + r.getResponseCode() + ") – sprawdź adres API"); }
     if (!out.ok) throw new Error("Finanse: " + (out.blad || "błąd"));
+    var wyn = out.dane || {}, odrz = [].concat(wyn.odrzucone || []);
     var teraz = new Date().toISOString();
-    zmien_("ZAKUPY_PACZKI", pa.id, { financeSentAt: teraz });
-    loguj_(u, "koszty do Finansów", "ZAKUPY_PACZKI", pa.id, wiersze.length + " wierszy");
-    return { sent: wiersze.length, financeSentAt: teraz };
+    if (!odrz.length) zmien_("ZAKUPY_PACZKI", pa.id, { financeSentAt: teraz });
+    loguj_(u, "koszty do Finansów", "ZAKUPY_PACZKI", pa.id, wiersze.length + " wierszy" + (odrz.length ? ", odrzucone: " + JSON.stringify(odrz).slice(0, 300) : ""));
+    return { sent: wiersze.length, added: wyn.dodane, changed: wyn.zmienione, unchanged: wyn.bez_zmian, rejected: odrz,
+      skippedColumns: [].concat(wyn.pominiete_kolumny || []), skipped: wf.skipped, financeSentAt: odrz.length ? pa.financeSentAt : teraz };
   },
 });
