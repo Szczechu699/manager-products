@@ -14,21 +14,28 @@ const { rows, skipped } = gs.wierszeFinansow_(
   [
     { name: "A", cost: "10", quantity: "2", currency: "PEN", boughtAt: "2026-12-10", shop: "Targ" },
     { name: "B", cost: "5", quantity: "1", currency: "PEN", boughtAt: "2026-12-10", shop: "targ ", driveFolderId: "F", payment: "gotówka" },
-    { name: "C", cost: "7", quantity: "1", currency: "PEN", boughtAt: "2026-12-10", shop: "Targ", payment: "karta" },
+    { uid: "zc", name: "C", cost: "7", quantity: "1", currency: "PEN", boughtAt: "2026-12-10", shop: "Targ", payment: "karta", paymentAccount: "Revolut PLN" },
   ],
   "Darius",
 );
-assert.equal(rows.length, 1, "tylko gotówka");
-const r = rows[0];
-assert.equal(r.kwota, 25);
-assert.equal(r.kurs, 1.07, "kurs z tabeli B");
-assert.equal(r.kwota_pln, 26.75);
-assert.equal(r.konto, "");
-assert.equal(r.status, "bez ruchu na koncie");
-assert.equal(r.podmiot, "OFI");
-assert.equal(r.tagi, "zakupy, Peru  XII");
-assert.equal(r.zalacznik, "Zdjęcia zakupu | https://drive.google.com/drive/folders/F");
-for (const k of ["id_pary", "podzial_id", "zrodlo_przychodu", "nr_dokumentu", "dowod", "budzet", "cel", "pozycja_budzetu"]) assert.ok(!(k in r), "bez kolumny " + k);
-assert.equal(skipped.length, 2, "transport przelewem i zakup kartą pominięte");
+assert.equal(rows.length, 3, "gotówka zgrupowana (A+B), karta osobno, transport przelewem");
+const g = rows.find((r) => r.sposob_platnosci === "gotówka");
+assert.equal(g.kwota, 25);
+assert.equal(g.kurs, 1.07, "kurs z tabeli B");
+assert.equal(g.kwota_pln, 26.75);
+assert.equal(g.status, "nowe");
+assert.equal(g.podmiot, "OFI");
+assert.equal(g.tagi, "zakupy, Peru XII");
+assert.equal(g.paczka, "Peru XII");
+assert.equal(g.konto_platnosci, "");
+assert.equal(g.zalacznik, "Zdjęcia zakupu | https://drive.google.com/drive/folders/F");
+const k = rows.find((r) => r.sposob_platnosci === "karta");
+assert.equal(k.kwota, 7);
+assert.equal(k.konto_platnosci, "Revolut PLN");
+const t = rows.find((r) => r.id === "mp-paczka-p1");
+assert.equal(t.sposob_platnosci, "przelew");
+assert.equal(t.kwota, 120.5);
+for (const r of rows) for (const x of ["konto", "typ", "transakcja_id", "uwagi_finanse", "status_mp"]) assert.ok(!(x in r), "bez kolumny " + x);
+assert.equal(skipped.length, 0);
 assert.ok(urls.some((u) => u.includes("/B/PEN/")));
 console.log("ok");

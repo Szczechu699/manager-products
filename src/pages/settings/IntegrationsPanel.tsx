@@ -59,7 +59,7 @@ const SERVICES: Service[] = [
     ],
   },
   {
-    id: "finanse", name: "Finanse – koszty zakupów i paczek", what: "Przycisk „Wyślij do Finansów” w paczce zapisuje wydatki GOTÓWKOWE (transport i zakupy zgrupowane po dniu i miejscu zakupu) w karcie TRANSAKCJE Finansów: bez konta, status „bez ruchu na koncie”, z kursem NBP. Karta i przelew przyjdą z wyciągu, więc nie są wysyłane. Token osobny dla „Manager Products” (funkcja utworzTokenManagerProducts w skrypcie Finansów v21), nie token Dariusza.",
+    id: "finanse", name: "Finanse – koszty zakupów i paczek", what: "Przycisk „Wyślij do Finansów” w paczce zapisuje transport i zakupy w karcie WYDATKI_ZEWNETRZNE Finansów – tam czekają na zatwierdzenie (gotówka → nowy wydatek, karta/przelew → dopasowanie do wyciągu). Token Manager Products (rola „integracja”), nie token Dariusza. „Testuj” wysyła ping.",
     fields: [
       { key: "FINANSE_URL", label: "Adres API Finansów (…/exec)", hint: "Ten sam, który jest w Ustawieniach aplikacji Finanse" },
       { key: "FINANSE_TOKEN", label: "Token API Finansów", secret: true },
