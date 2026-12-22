@@ -59,12 +59,11 @@ const SERVICES: Service[] = [
     ],
   },
   {
-    id: "finanse", name: "Finanse – koszty zakupów i paczek", what: "Przycisk „Wyślij do Finansów” w paczce zapisuje transport i zakupy (zgrupowane po dniu i miejscu zakupu) jako wydatki w karcie TRANSAKCJE aplikacji Finanse. Ponowna wysyłka nadpisuje te same pozycje. Token najlepiej osobny, np. użytkownik „Manager Products”.",
+    id: "finanse", name: "Finanse – koszty zakupów i paczek", what: "Przycisk „Wyślij do Finansów” w paczce zapisuje wydatki GOTÓWKOWE (transport i zakupy zgrupowane po dniu i miejscu zakupu) w karcie TRANSAKCJE Finansów: bez konta, status „bez ruchu na koncie”, z kursem NBP. Karta i przelew przyjdą z wyciągu, więc nie są wysyłane. Token osobny dla „Manager Products” (funkcja utworzTokenManagerProducts w skrypcie Finansów v21), nie token Dariusza.",
     fields: [
       { key: "FINANSE_URL", label: "Adres API Finansów (…/exec)", hint: "Ten sam, który jest w Ustawieniach aplikacji Finanse" },
       { key: "FINANSE_TOKEN", label: "Token API Finansów", secret: true },
-      { key: "FINANSE_KONTO", label: "Konto (nazwa jak w Finansach)", hint: "Puste = „bez ruchu na koncie”; z kontem = „oczekuje na wyciąg”" },
-      { key: "FINANSE_PODMIOT", label: "Podmiot", hint: "np. OFI albo INCO, jak w Finansach (puste = bez podmiotu)" },
+      { key: "FINANSE_PODMIOT", label: "Podmiot", hint: "OFI albo INCO (puste = bez podmiotu)" },
       { key: "FINANSE_KATEGORIA_ZAKUP", label: "Kategoria zakupów", hint: "domyślnie Towar i zakupy" },
       { key: "FINANSE_KATEGORIA_TRANSPORT", label: "Kategoria transportu", hint: "domyślnie Wysyłki" },
     ],
