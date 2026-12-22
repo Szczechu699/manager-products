@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-import { useParams, useNavigate } from "react-router";
+import { useParams, useNavigate, useSearchParams } from "react-router";
 import { trpc, queryClient } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,6 +33,7 @@ const emptyForm = {
   dimensions: "", productDimensions: "", weight: "", descriptionRaw: "", tags: "", location: "", packageNo: "", photoPrompt: "",
   productId: "", ean: "", // puste = automatycznie
   incoTransfer: false, incoSymbol: "", // przeniesienie INCO→OFI: stary Symbol z N (16.12)
+  purchaseUid: "", // produkt z zakupu w podróży (22.12) – zakup zapamięta produkt
 };
 
 /** Produkt w już pobranym katalogu, który ma ten stary Symbol INCO (żeby nie dodać go drugi raz). */
@@ -75,6 +76,8 @@ interface Draft {
 export default function Register() {
   const { shipmentId } = useParams<{ shipmentId: string }>();
   const navigate = useNavigate();
+  const [sp, setSp] = useSearchParams();
+  const zakupUid = sp.get("zakup") || "";
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
 
@@ -130,6 +133,34 @@ export default function Register() {
       setRestored(true);
     });
   }, [draftKey, shipmentId]);
+
+  // Zakup z podróży → formularz: dane, zdjęcia z Dysku, koszt przeliczony na walutę dostawy (22.12)
+  useEffect(() => {
+    if (!restored || !zakupUid || !shipment) return;
+    let stop = false;
+    (async () => {
+      try {
+        const list: any = queryClient.getQueryData(["purchases.list", null]) || await api("purchases.list");
+        const z = (list?.purchases || []).find((x: any) => x.uid === zakupUid);
+        if (!z) throw new Error("Nie ma takiego zakupu – może jeszcze się wysyła z telefonu");
+        const r: any = await api("purchases.forProduct", { uid: zakupUid, currency: shipment.currency || "PLN" });
+        if (stop) return;
+        const opis = [z.description, z.producer && `Producent: ${z.producer}`, z.place && `Miejsce: ${z.place}`,
+          (z.shop || z.boughtAt) && `Kupione: ${[z.shop, String(z.boughtAt || "").slice(0, 10)].filter(Boolean).join(", ")}`,
+          z.cost && `Koszt zakupu: ${z.cost} ${z.currency || "PLN"}/szt.`].filter(Boolean).join("\n");
+        setForm((f) => ({ ...f, name: z.name || f.name, quantity: String(z.quantity || 1), purchaseCost: r.cost !== "" && r.cost != null ? String(r.cost) : f.purchaseCost,
+          descriptionRaw: opis, purchaseUid: zakupUid }));
+        if (z.tribe) setAttrs((a) => ({ ...a, "Plemię": z.tribe }));
+        if (r.photos?.length) setPhotos(r.photos.slice(0, MAX_PHOTOS));
+        toast.success(`Przepisano zakup „${z.name || "bez nazwy"}”${r.photos?.length ? ` i ${r.photos.length} zdjęć` : ""} – uzupełnij kategorię i resztę`);
+      } catch (e) {
+        if (!stop) toast.error((e as Error).message);
+      } finally {
+        if (!stop) setSp({}, { replace: true });
+      }
+    })();
+    return () => { stop = true; };
+  }, [restored, zakupUid, shipment]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // …i zapis przy każdej zmianie
   useEffect(() => {
@@ -249,6 +280,7 @@ export default function Register() {
             attributes: cleanAttrs,
             productId: form.productId.trim() || undefined,
             incoSymbol: form.incoTransfer ? String(form.incoSymbol || "").trim().toUpperCase() || undefined : undefined,
+            purchaseUid: form.purchaseUid || undefined,
             ean: form.ean.trim() || undefined,
             productData: pd,
             variants: vs,
@@ -285,7 +317,7 @@ export default function Register() {
             Z której dostawy jest produkt? Dostawa to paczka od dostawcy (podmiot OFI albo INCO) – produkty trafiają do jej folderu na Dysku.
           </p>
           {activeShipments.map((s: any) => (
-            <Button key={s.id} variant="outline" className="w-full h-14 justify-between" onClick={() => navigate(`/rejestracja/${s.id}`)}>
+            <Button key={s.id} variant="outline" className="w-full h-14 justify-between" onClick={() => navigate(`/rejestracja/${s.id}${zakupUid ? `?zakup=${encodeURIComponent(zakupUid)}` : ""}`)}>
               <span>{s.name}</span>
               <span className="text-xs text-stone-500">{s.entity} · {s.products?.length || 0} szt.</span>
             </Button>

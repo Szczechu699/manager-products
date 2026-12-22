@@ -1,7 +1,7 @@
 // Zakupy w podróży i paczki (21.12.2026). Wszystko zapisuje się najpierw w telefonie (kolejka wysyłek),
 // więc działa bez internetu; lista pokazuje też to, co jeszcze czeka na wysłanie.
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { api, driveThumb, driveLink } from "@/lib/api";
 import { enqueue } from "@/lib/outbox";
@@ -240,6 +240,11 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
   const [adding, setAdding] = useState(false);
   const [fin, setFin] = useState<{ rows: any[]; skipped?: string[]; configured: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stan, setStan] = useState<any[] | null>(null);
+  const checkStatus = async () => {
+    setBusy(true);
+    try { setStan(await api("finance.status", { uid: parcel.uid })); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
   const items = purchases.filter((p) => p.parcelUid === parcel.uid);
   const free = purchases.filter((p) => !p.parcelUid);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -370,16 +375,39 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
             </div>
           </>
         )}
+        {parcel.financeSentAt && !fin && (
+          <div className="space-y-1">
+            <Button variant="outline" size="sm" disabled={busy} onClick={checkStatus}>{busy && <Loader2 className="w-4 h-4 animate-spin mr-1" />} Sprawdź w Finansach</Button>
+            {stan && (
+              <ul className="text-xs space-y-1">
+                {stan.map((r) => (
+                  <li key={r.id}>
+                    <span className={`inline-block rounded px-1.5 mr-1 ${STATUS_FIN[r.status] || "bg-stone-100 text-stone-700"}`}>{r.status || "?"}</span>
+                    <b>{r.kwota} {r.waluta}</b> · {r.sposob} · <span className="text-stone-500">{r.opis}</span>{r.uwagi ? <span className="text-amber-700"> · {r.uwagi}</span> : null}
+                  </li>
+                ))}
+                {!stan.length && <li className="text-stone-500">W Finansach nie ma jeszcze pozycji z tej paczki.</li>}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );
 }
+
+// Statusy z karty WYDATKI_ZEWNETRZNE w Finansach
+const STATUS_FIN: Record<string, string> = {
+  "do zatwierdzenia": "bg-amber-100 text-amber-800", "przyjęte": "bg-emerald-100 text-emerald-800",
+  "zmienione": "bg-sky-100 text-sky-800", "odrzucone": "bg-red-100 text-red-700",
+};
 
 export default function Purchases() {
   const [sp, setSp] = useSearchParams();
   const view = sp.get("v") || "lista"; // lista | paczki | nowy | zakup | paczka
   const id = sp.get("id") || "";
   const go = (v: string, i = "") => setSp(i ? { v, id: i } : { v });
+  const navigate = useNavigate();
   const { purchases, parcels, loading, error } = usePurchases();
   const { data: settings } = trpc.settings.get.useQuery();
   const tribes: string[] = (settings?.dictionaries || []).find((d: any) => d.name === "Plemię")?.values || [];
@@ -426,7 +454,7 @@ export default function Purchases() {
                       <div className="text-sm lg:text-base font-medium truncate lg:whitespace-normal">{p.name || "bez nazwy"}</div>
                       <div className="text-xs lg:text-sm text-stone-500">{p.quantity || 1}× {p.cost || "?"} {p.currency} · {String(p.boughtAt || "").slice(0, 10)}</div>
                       <div className="text-xs lg:text-sm text-stone-400 lg:text-stone-500 truncate lg:whitespace-normal">{[p.shop, p.tribe, p.place].filter(Boolean).join(" · ")}</div>
-                      {(p.parcelUid || p.pending) && <div className="text-[11px] lg:text-sm text-stone-500">{p.parcelUid ? `📦 ${parcelName(p.parcelUid)}` : ""}{p.pending ? " · czeka na wysłanie" : ""}</div>}
+                      {(p.parcelUid || p.pending || p.productId) && <div className="text-[11px] lg:text-sm text-stone-500">{p.parcelUid ? `📦 ${parcelName(p.parcelUid)}` : ""}{p.productId ? ` · w katalogu ${p.productId}` : ""}{p.pending ? " · czeka na wysłanie" : ""}</div>}
                     </div>
                   </button>
                 </li>
@@ -466,6 +494,12 @@ export default function Purchases() {
           <>
             {purchase.driveFolderId && <a className="text-xs underline text-stone-500" href={driveLink(purchase.driveFolderId, true)} target="_blank" rel="noreferrer">Folder na Dysku</a>}
             {purchase.parcelUid && <button className="block text-xs underline text-stone-500" onClick={() => go("paczka", purchase.parcelUid!)}>📦 {parcelName(purchase.parcelUid)}</button>}
+            {purchase.productRowId
+              ? <Link to={`/produkt/${purchase.productRowId}`} className="block text-sm text-emerald-700 underline">W katalogu: {purchase.productId || `produkt ${purchase.productRowId}`}</Link>
+              : <Button variant="outline" className="w-full" disabled={purchase.pending} onClick={() => navigate(`/rejestracja?zakup=${encodeURIComponent(purchase.uid)}`)}>
+                  Dodaj do katalogu („Dodaj produkt” z danymi i zdjęciami)
+                </Button>}
+            {purchase.pending && !purchase.productRowId && <p className="text-[11px] text-stone-500">Najpierw zakup musi się wysłać z telefonu.</p>}
             <PurchaseForm key={purchase.uid} edit={purchase} tribes={tribes} onDone={() => go("lista")} />
             {!purchase.parcelUid && (
               <button className="w-full text-xs text-red-600 underline" onClick={() => confirm("Usunąć ten zakup z listy?") && void enqueue("purchases.save", { uid: purchase.uid, status: "anulowany" }, "Usunięcie zakupu").then(() => go("lista"))}>
