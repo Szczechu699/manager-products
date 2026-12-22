@@ -79,7 +79,7 @@ export default function ShipmentView() {
       <header className="mp-header bg-stone-900 text-stone-50 px-4 py-4">
         <div className="max-w-4xl lg:max-w-none mx-auto">
           <div className="flex items-center gap-3">
-            <Link to="/" className="mp-back p-1">
+            <Link to="/dostawy" className="mp-back p-1">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-lg font-semibold">{shipment?.name || "Dostawa"}{shipment?.entity ? ` · ${shipment.entity}` : ""}</h1>
@@ -152,7 +152,7 @@ export default function ShipmentView() {
         )}
 
         {/* Lista produktów */}
-        <div className="space-y-2">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
           {shipment?.products.map((product) => {
             const isReady = product.status === "gotowy";
             const isSelected = selected.includes(product.id);

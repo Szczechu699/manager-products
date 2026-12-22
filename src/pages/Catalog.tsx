@@ -282,7 +282,7 @@ export default function Catalog() {
           <DialogHeader><DialogTitle>Wyślij do uzupełnienia</DialogTitle></DialogHeader>
           {fillUrl ? (
             <div className="space-y-3 text-sm">
-              <p>Link gotowy. Wyślij go osobie, która ma uzupełnić dane – nie potrzebuje konta ani tokenu. Odpowiedzi zatwierdzasz w „Uzupełnienia z linków”.</p>
+              <p>Link gotowy. Wyślij go osobie, która ma uzupełnić dane – nie potrzebuje konta ani tokenu. Odpowiedzi zatwierdzasz w „Do uzupełnienia” → „Z linków”.</p>
               <div className="flex gap-2">
                 <input readOnly className="flex-1 h-9 rounded-md border border-stone-200 px-2 text-xs" value={fillUrl} onFocus={(e) => e.target.select()} />
                 <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(fillUrl)}><Copy className="w-4 h-4 mr-1" />Kopiuj</Button>

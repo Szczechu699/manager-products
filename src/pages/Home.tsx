@@ -128,8 +128,8 @@ export default function Home() {
                   <ListChecks className="w-6 h-6 text-amber-700" />
                 </div>
                 <div>
-                  <div className="font-semibold text-stone-900">Kolejka uzupełnień</div>
-                  <div className="text-sm text-stone-500">{needsReviewCount} produktów czeka</div>
+                  <div className="font-semibold text-stone-900">Do uzupełnienia</div>
+                  <div className="text-sm text-stone-500">{needsReviewCount} produktów czeka · odpowiedzi z linków</div>
                 </div>
               </CardContent>
             </Card>
@@ -141,8 +141,8 @@ export default function Home() {
             <CardContent className="p-4 flex items-center gap-4">
               <div className="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center"><ShoppingBag className="w-5 h-5 text-emerald-700" /></div>
               <div>
-                <div className="font-semibold text-stone-900">Zakupy i paczki</div>
-                <div className="text-sm text-stone-500">Zakupy w podróży (także bez internetu), paczki, rozpakowanie, koszty do Finansów</div>
+                <div className="font-semibold text-stone-900">Zakupy i dostawy</div>
+                <div className="text-sm text-stone-500">Zakupy w podróży (także bez internetu), paczki, rozpakowanie, dostawy, koszty do Finansów</div>
               </div>
             </CardContent>
           </Card>
