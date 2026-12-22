@@ -1,0 +1,402 @@
+// Zakupy w podróży i paczki (21.12.2026). Wszystko zapisuje się najpierw w telefonie (kolejka wysyłek),
+// więc działa bez internetu; lista pokazuje też to, co jeszcze czeka na wysłanie.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { trpc } from "@/providers/trpc";
+import { api, driveThumb, driveLink } from "@/lib/api";
+import { enqueue, onOutboxChange, outboxList, type OutboxItem } from "@/lib/outbox";
+import { blobToBase64, photoSrc, resizeImage, type PhotoData } from "@/lib/image";
+import { useRecorder } from "@/lib/useRecorder";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
+import PageHeader from "@/components/PageHeader";
+import OutboxBadge from "@/components/OutboxBadge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Camera, Images, Loader2, Mic, MicOff, Package, PackageOpen, Plus, Sparkles, X } from "lucide-react";
+import { toast } from "sonner";
+import { mergePending, num, totals, type Parcel, type Purchase } from "@/lib/purchases";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const uid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+const today = () => new Date().toLocaleDateString("sv-SE"); // RRRR-MM-DD w strefie telefonu
+const WALUTY = ["PLN", "USD", "EUR", "COP", "PEN", "BRL", "VES", "BOB", "MXN", "GTQ"];
+
+function usePurchases() {
+  const q = trpc.purchases.list.useQuery();
+  const [queue, setQueue] = useState<OutboxItem[]>([]);
+  useEffect(() => {
+    const load = () => void outboxList().then(setQueue);
+    load();
+    const off = onOutboxChange(load);
+    return () => { off(); };
+  }, []);
+  return { ...useMemo(() => mergePending(q.data, queue), [q.data, queue]), loading: q.isLoading && !q.data, error: q.error };
+}
+
+const thumb = (p: Purchase) => (p.photos?.[0] ? driveThumb(p.photos[0], 300) : p.pendingPhotos?.[0] ? photoSrc(p.pendingPhotos[0]) : "");
+
+// Miejsce, waluta i gdzie kupione zostają na kolejne zakupy (jak lokalizacja w „Dodaj produkt”)
+const LAST_KEY = "mp-ostatni-zakup";
+const emptyForm = { name: "", quantity: "1", cost: "", currency: "PLN", boughtAt: "", shop: "", producer: "", tribe: "", place: "", description: "" };
+type Form = typeof emptyForm;
+function lastValues(): Partial<Form> {
+  try { const o = JSON.parse(localStorage.getItem(LAST_KEY) || "{}"); return { currency: o.currency || "PLN", shop: o.shop || "", place: o.place || "", tribe: o.tribe || "", producer: o.producer || "" }; }
+  catch { return {}; }
+}
+
+function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: string[]; onDone: () => void }) {
+  const draftKey = edit ? "" : "zakup-nowy";
+  const [form, setForm] = useState<Form>(() => edit
+    ? { ...emptyForm, ...Object.fromEntries(Object.entries(edit).filter(([k]) => k in emptyForm).map(([k, v]) => [k, String(v ?? "")])) }
+    : { ...emptyForm, ...lastValues(), boughtAt: today() });
+  const [photos, setPhotos] = useState<PhotoData[]>([]);
+  const [loadingPhotos, setLoadingPhotos] = useState(0);
+  const [dictation, setDictation] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [restored, setRestored] = useState(!draftKey);
+  const rec = useRecorder();
+  const camRef = useRef<HTMLInputElement>(null);
+  const galRef = useRef<HTMLInputElement>(null);
+  const set = (k: keyof Form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+
+  // Szkic nowego zakupu: Android potrafi przeładować stronę po powrocie z aparatu
+  useEffect(() => {
+    if (!draftKey) return;
+    loadDraft<any>(draftKey).then((d) => {
+      if (d) { setForm((f) => ({ ...f, ...d.form })); setPhotos(d.photos || []); setDictation(d.dictation || ""); if (d.audio) { rec.setBlob(d.audio); rec.setUrl(URL.createObjectURL(d.audio)); rec.setMime(d.mime || "audio/mp4"); } }
+      setRestored(true);
+    });
+  }, [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (draftKey && restored) void saveDraft(draftKey, { form, photos, dictation, audio: rec.blob, mime: rec.mime });
+  }, [draftKey, restored, form, photos, dictation, rec.blob, rec.mime]);
+
+  const addPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    setLoadingPhotos((n) => n + files.length);
+    for (const f of files) {
+      try { const p = await resizeImage(f, 1600, 0.82); setPhotos((prev) => [...prev, p].slice(0, 20)); }
+      catch (err) { alert("Nie udało się wczytać zdjęcia: " + (err as Error).message); }
+      finally { setLoadingPhotos((n) => n - 1); }
+    }
+  };
+
+  const extract = async () => {
+    setAiBusy(true);
+    try {
+      const d: any = await api("purchases.extract", { text: dictation });
+      const n = Object.keys(emptyForm).filter((k) => d[k] !== undefined && d[k] !== null && d[k] !== "");
+      setForm((p) => ({ ...p, ...Object.fromEntries(n.map((k) => [k, k === "description" && p.description ? `${p.description}\n${d[k]}` : String(d[k])])) }));
+      toast.success(n.length ? `Uzupełniono ${n.length} pól – sprawdź` : "AI nie znalazło danych");
+      if (n.length) setDictation("");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!edit && !photos.length && !rec.blob && !form.name.trim() && !dictation.trim()) return toast.error("Dodaj zdjęcie, nagraj opis albo wpisz nazwę");
+    const description = [form.description.trim(), dictation.trim()].filter(Boolean).join("\n");
+    await enqueue("purchases.save", {
+      uid: edit?.uid || uid(), ...form, description, ...(edit ? {} : { createdAt: new Date().toISOString() }),
+      photos, voiceNote: rec.blob ? { name: "voice", contentBase64: await blobToBase64(rec.blob), contentType: rec.mime.split(";")[0] } : undefined,
+    }, `Zakup: ${form.name || dictation.slice(0, 30) || "bez nazwy"}`);
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({ currency: form.currency, shop: form.shop, place: form.place, tribe: form.tribe, producer: form.producer })); } catch { /* brak */ }
+    if (draftKey) void clearDraft(draftKey);
+    toast.success(navigator.onLine ? "Zapisano, wysyłam w tle" : "Zapisano w telefonie – wyśle się, gdy będzie internet");
+    onDone();
+  };
+
+  const field = (k: keyof Form, label: string, extra: Record<string, unknown> = {}) => (
+    <div>
+      <Label className="text-xs text-stone-500">{label}</Label>
+      <Input className="mt-1" value={form[k]} onChange={set(k)} {...extra} />
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <section>
+        <Label className="text-sm font-medium text-stone-700 mb-2 block">Zdjęcia {edit ? "(dodaj kolejne)" : ""}</Label>
+        <input ref={camRef} type="file" accept="image/*" capture="environment" onChange={addPhotos} className="hidden" />
+        <input ref={galRef} type="file" accept="image/*" multiple onChange={addPhotos} className="hidden" />
+        <div className="grid grid-cols-4 gap-2">
+          {(edit?.photos || []).map((id) => <img key={id} src={driveThumb(id, 300)} alt="" className="aspect-square w-full object-cover rounded-lg opacity-80" />)}
+          {photos.map((p, i) => (
+            <div key={i} className="relative aspect-square">
+              <img src={photoSrc(p)} alt={`Zdjęcie ${i + 1}`} className="w-full h-full object-cover rounded-lg" />
+              <button aria-label="Usuń zdjęcie" onClick={() => setPhotos((x) => x.filter((_, j) => j !== i))}
+                className="absolute -top-1 -right-1 w-6 h-6 bg-red-500 text-white rounded-full text-sm">×</button>
+            </div>
+          ))}
+          {Array.from({ length: loadingPhotos }).map((_, i) => <div key={`l${i}`} className="aspect-square rounded-lg bg-stone-200 flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>)}
+        </div>
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          <Button variant="outline" className="h-12" onClick={() => camRef.current?.click()}><Camera className="w-5 h-5 mr-2" /> Aparat</Button>
+          <Button variant="outline" className="h-12" onClick={() => galRef.current?.click()}><Images className="w-5 h-5 mr-2" /> Z galerii</Button>
+        </div>
+      </section>
+
+      <section>
+        <Label className="text-sm font-medium text-stone-700 mb-2 block">Opis głosowy</Label>
+        {!rec.url ? (
+          <Button variant={rec.recording ? "destructive" : "outline"} className="w-full h-12" onClick={rec.recording ? rec.stop : rec.start}>
+            {rec.recording ? <><MicOff className="w-5 h-5 mr-2" /> Zatrzymaj</> : <><Mic className="w-5 h-5 mr-2" /> Nagraj głosówkę</>}
+          </Button>
+        ) : (
+          <div className="flex items-center gap-2"><audio src={rec.url} controls className="flex-1 h-10" /><Button variant="ghost" size="icon" aria-label="Usuń nagranie" onClick={rec.clear}><X className="w-4 h-4" /></Button></div>
+        )}
+        <Textarea className="mt-2" rows={3} value={dictation} onChange={(e) => setDictation(e.target.value)}
+          placeholder="Albo podyktuj (Wispr): co to jest, ile sztuk, za ile, gdzie kupione, kto zrobił, plemię, miejsce…" />
+        <div className="flex items-center gap-2 mt-1">
+          <Button size="sm" type="button" disabled={aiBusy || !dictation.trim() || !navigator.onLine} onClick={extract}>
+            {aiBusy ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Sparkles className="w-4 h-4 mr-1" />} Rozłóż na pola
+          </Button>
+          <span className="text-[11px] text-stone-500">{navigator.onLine ? "albo zapisz – tekst trafi do opisu" : "bez internetu tekst trafi do opisu"}</span>
+        </div>
+      </section>
+
+      <section className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">{field("name", "Nazwa", { placeholder: "np. Bransoletka koralikowa" })}</div>
+        {field("quantity", "Sztuk", { inputMode: "numeric" })}
+        {field("boughtAt", "Data zakupu", { type: "date" })}
+        {field("cost", "Koszt za sztukę", { inputMode: "decimal", placeholder: "0" })}
+        {field("currency", "Waluta", { list: "dl-waluty", onChange: (e: any) => setForm((p) => ({ ...p, currency: e.target.value.toUpperCase().slice(0, 3) })) })}
+        <datalist id="dl-waluty">{WALUTY.map((w) => <option key={w} value={w} />)}</datalist>
+        <div className="col-span-2">{field("shop", "Gdzie kupione", { placeholder: "sklep, targ, osoba" })}</div>
+        {field("producer", "Producent / rzemieślnik")}
+        {field("tribe", "Plemię", { list: "dl-plemiona" })}
+        <datalist id="dl-plemiona">{tribes.map((w) => <option key={w} value={w} />)}</datalist>
+        <div className="col-span-2">{field("place", "Miejsce (miejscowość, region, kraj)")}</div>
+        <div className="col-span-2">
+          <Label className="text-xs text-stone-500">Opis / uwagi</Label>
+          <Textarea className="mt-1" rows={3} value={form.description} onChange={set("description")} />
+        </div>
+        {num(form.cost) > 0 && <p className="col-span-2 text-xs text-stone-500">Razem: {Math.round(num(form.cost) * (num(form.quantity) || 1) * 100) / 100} {form.currency}</p>}
+      </section>
+
+      <Button className="w-full h-14 text-base" disabled={loadingPhotos > 0} onClick={save}>{edit ? "Zapisz zmiany" : "Zapisz zakup"}</Button>
+    </div>
+  );
+}
+
+function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: Purchase[]; onOpen: (p: Purchase) => void }) {
+  const [f, setF] = useState(() => ({
+    name: parcel.name || "", transportCost: String(parcel.transportCost ?? ""), otherCost: String(parcel.otherCost ?? ""), currency: parcel.currency || "PLN",
+    person: parcel.person || "", flightNo: parcel.flightNo || "", sentAt: String(parcel.sentAt || "").slice(0, 10), notes: parcel.notes || "",
+  }));
+  const [un, setUn] = useState({ unpackedAt: String(parcel.unpackedAt || "").slice(0, 10) || today(), unpackPlace: parcel.unpackPlace || "", unpackNotes: parcel.unpackNotes || "" });
+  const [adding, setAdding] = useState(false);
+  const [fin, setFin] = useState<{ rows: any[]; configured: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const items = purchases.filter((p) => p.parcelUid === parcel.uid);
+  const free = purchases.filter((p) => !p.parcelUid);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const setItems = (uids: string[]) => void enqueue("parcels.save", { uid: parcel.uid, items: uids }, `Paczka: ${f.name || "bez nazwy"}`);
+  const save = async () => { await enqueue("parcels.save", { uid: parcel.uid, ...f }, `Paczka: ${f.name || "bez nazwy"}`); toast.success("Zapisano paczkę"); };
+  const unpacked = parcel.status === "rozpakowana";
+
+  const finance = async (send: boolean) => {
+    if (parcel.pending) return toast.error("Paczka jeszcze czeka na wysłanie z telefonu – spróbuj, gdy będzie internet");
+    setBusy(true);
+    try {
+      if (!send) setFin(await api("finance.sendParcel", { uid: parcel.uid, preview: true }));
+      else { const r: any = await api("finance.sendParcel", { uid: parcel.uid }); toast.success(`Wysłano do Finansów: ${r.sent} pozycji`); setFin(null); }
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const inp = (k: keyof typeof f, label: string, extra: Record<string, unknown> = {}) => (
+    <div><Label className="text-xs text-stone-500">{label}</Label><Input className="mt-1" value={f[k]} onChange={set(k)} {...extra} /></div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <section className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">{inp("name", "Nazwa paczki", { placeholder: "np. Peru – grudzień" })}</div>
+        {inp("transportCost", "Koszt transportu", { inputMode: "decimal" })}
+        {inp("otherCost", "Inne koszty (cło, opłaty)", { inputMode: "decimal" })}
+        {inp("currency", "Waluta kosztów", { list: "dl-waluty-p" })}
+        <datalist id="dl-waluty-p">{WALUTY.map((w) => <option key={w} value={w} />)}</datalist>
+        {inp("sentAt", "Data wysłania / wylotu", { type: "date" })}
+        {inp("person", "Kto wiezie / osoba")}
+        {inp("flightNo", "Nr lotu / linia lotnicza", { placeholder: "np. LA 8065" })}
+        <div className="col-span-2"><Label className="text-xs text-stone-500">Uwagi</Label><Textarea className="mt-1" rows={2} value={f.notes} onChange={set("notes")} /></div>
+        <Button className="col-span-2" onClick={save}>Zapisz paczkę</Button>
+      </section>
+
+      <section>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-sm font-semibold text-stone-800">W paczce: {items.length} · {totals(items) || "bez kosztów"}</h2>
+          <Button size="sm" variant="outline" onClick={() => setAdding((a) => !a)}><Plus className="w-4 h-4 mr-1" /> Dodaj zakupy</Button>
+        </div>
+        {adding && (
+          <div className="mb-3 rounded-lg border border-stone-200 bg-white p-2 space-y-1">
+            {!free.length && <p className="text-xs text-stone-500">Wszystkie zakupy są już w paczkach.</p>}
+            {free.map((p) => (
+              <button key={p.uid} className="w-full text-left text-sm px-2 py-1 rounded hover:bg-stone-100" onClick={() => setItems([...(parcel.items || []), p.uid])}>
+                + {p.name || "bez nazwy"} <span className="text-stone-400">{p.quantity}× {p.cost} {p.currency}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <ul className="space-y-1">
+          {items.map((p) => (
+            <li key={p.uid} className="flex items-center gap-2 bg-white rounded-lg border border-stone-200 p-2">
+              <button className="flex-1 flex items-center gap-2 text-left" onClick={() => onOpen(p)}>
+                {thumb(p) ? <img src={thumb(p)} alt="" className="w-10 h-10 rounded object-cover" /> : <div className="w-10 h-10 rounded bg-stone-100" />}
+                <span className="text-sm">{p.name || "bez nazwy"} <span className="text-xs text-stone-500">{p.quantity}× {p.cost} {p.currency}</span></span>
+              </button>
+              <Button size="icon" variant="ghost" aria-label="Wyjmij z paczki" onClick={() => setItems((parcel.items || []).filter((x) => x !== p.uid))}><X className="w-4 h-4" /></Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="rounded-lg border border-stone-200 bg-white p-3 space-y-3">
+        <h2 className="text-sm font-semibold text-stone-800 flex items-center gap-2"><PackageOpen className="w-4 h-4" /> Rozpakowanie {unpacked && <span className="text-emerald-700 font-normal">· rozpakowana {String(parcel.unpackedAt || "").slice(0, 10)}</span>}</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label className="text-xs text-stone-500">Data</Label><Input type="date" className="mt-1" value={un.unpackedAt} onChange={(e) => setUn((u) => ({ ...u, unpackedAt: e.target.value }))} /></div>
+          <div><Label className="text-xs text-stone-500">Miejsce</Label><Input className="mt-1" value={un.unpackPlace} placeholder="np. ELSTERSKA" onChange={(e) => setUn((u) => ({ ...u, unpackPlace: e.target.value }))} /></div>
+          <div className="col-span-2"><Label className="text-xs text-stone-500">Uwagi</Label><Textarea rows={2} className="mt-1" value={un.unpackNotes} onChange={(e) => setUn((u) => ({ ...u, unpackNotes: e.target.value }))} /></div>
+        </div>
+        <div className="flex gap-2">
+          <Button onClick={() => void enqueue("parcels.unpack", { uid: parcel.uid, ...un }, `Rozpakowanie: ${f.name}`).then(() => toast.success("Zapisano rozpakowanie"))}>{unpacked ? "Zapisz zmiany" : "Rozpakuj"}</Button>
+          {unpacked && <Button variant="ghost" onClick={() => confirm("Cofnąć rozpakowanie?") && void enqueue("parcels.unpack", { uid: parcel.uid, undo: true }, `Cofnięcie: ${f.name}`)}>Cofnij</Button>}
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-stone-200 bg-white p-3 space-y-2">
+        <h2 className="text-sm font-semibold text-stone-800">Koszty do aplikacji Finanse</h2>
+        <p className="text-xs text-stone-500">
+          {parcel.financeSentAt ? `Wysłano ${new Date(parcel.financeSentAt).toLocaleString("pl-PL")}. Ponowna wysyłka nadpisze te same pozycje.` : "Transport i zakupy (zgrupowane po dniu i miejscu zakupu) jako wydatki."}
+        </p>
+        {!fin ? <Button variant="outline" disabled={busy} onClick={() => finance(false)}>{busy && <Loader2 className="w-4 h-4 animate-spin mr-1" />} Pokaż, co pójdzie</Button> : (
+          <>
+            <ul className="text-xs space-y-1">
+              {fin.rows.map((r) => <li key={r.id}><b>{r.kwota} {r.waluta}</b>{r.kwota_pln && r.waluta !== "PLN" ? ` (${r.kwota_pln} zł)` : ""} · {r.data_operacji} · {r.kategoria} · {r.kontrahent || "—"} · <span className="text-stone-500">{r.opis}</span></li>)}
+              {!fin.rows.length && <li className="text-stone-500">Brak kosztów do wysłania.</li>}
+            </ul>
+            {!fin.configured && <p className="text-xs text-amber-700">Najpierw ustaw adres API i token Finansów: Ustawienia → Integracje → Finanse.</p>}
+            <div className="flex gap-2">
+              <Button disabled={busy || !fin.rows.length || !fin.configured} onClick={() => finance(true)}>{busy && <Loader2 className="w-4 h-4 animate-spin mr-1" />} Wyślij do Finansów</Button>
+              <Button variant="ghost" onClick={() => setFin(null)}>Anuluj</Button>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export default function Purchases() {
+  const [sp, setSp] = useSearchParams();
+  const view = sp.get("v") || "lista"; // lista | paczki | nowy | zakup | paczka
+  const id = sp.get("id") || "";
+  const go = (v: string, i = "") => setSp(i ? { v, id: i } : { v });
+  const { purchases, parcels, loading, error } = usePurchases();
+  const { data: settings } = trpc.settings.get.useQuery();
+  const tribes: string[] = (settings?.dictionaries || []).find((d: any) => d.name === "Plemię")?.values || [];
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [onlyFree, setOnlyFree] = useState(true);
+  const parcelName = (u?: string) => parcels.find((p) => p.uid === u)?.name || "paczka";
+
+  const makeParcel = async () => {
+    const u = uid();
+    await enqueue("parcels.save", { uid: u, name: `Paczka ${today()}`, items: [...sel], sentAt: today(), createdAt: new Date().toISOString() }, "Nowa paczka");
+    setSel(new Set());
+    go("paczka", u);
+  };
+
+  const title = { nowy: "Nowy zakup", zakup: "Zakup", paczka: "Paczka", paczki: "Paczki", lista: "Zakupy" }[view] || "Zakupy";
+  const purchase = purchases.find((p) => p.uid === id);
+  const parcel = parcels.find((p) => p.uid === id);
+  const list = purchases.filter((p) => !onlyFree || !p.parcelUid);
+
+  return (
+    <div className="min-h-screen bg-stone-50 pb-24">
+      <PageHeader title={title} back={view === "lista" ? "/" : view === "paczka" ? "/zakupy?v=paczki" : "/zakupy"} right={<OutboxBadge />} />
+      <main className="max-w-lg lg:max-w-3xl mx-auto p-4 space-y-4">
+        {(view === "lista" || view === "paczki") && (
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant={view === "lista" ? "default" : "outline"} onClick={() => go("lista")}>Zakupy ({purchases.length})</Button>
+            <Button variant={view === "paczki" ? "default" : "outline"} onClick={() => go("paczki")}><Package className="w-4 h-4 mr-1" /> Paczki ({parcels.length})</Button>
+          </div>
+        )}
+        {loading && <p className="text-sm text-stone-400">Ładowanie…</p>}
+        {error && !purchases.length && <p className="text-sm text-amber-700">{navigator.onLine ? String(error.message) : "Bez internetu – widać zakupy zapisane w tym telefonie."}</p>}
+
+        {view === "lista" && (
+          <>
+            <Button className="w-full h-14 text-base" onClick={() => go("nowy")}><Plus className="w-5 h-5 mr-2" /> Dodaj zakup</Button>
+            <label className="flex items-center gap-2 text-sm text-stone-600">
+              <input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} /> Tylko bez paczki
+            </label>
+            <ul className="space-y-2">
+              {list.map((p) => (
+                <li key={p.uid} className="flex items-center gap-3 bg-white rounded-lg border border-stone-200 p-2">
+                  {!p.parcelUid && <input type="checkbox" aria-label={`Zaznacz ${p.name || "zakup"}`} checked={sel.has(p.uid)}
+                    onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(p.uid); else n.delete(p.uid); return n; })} />}
+                  <button className="flex-1 flex items-center gap-3 text-left" onClick={() => go("zakup", p.uid)}>
+                    {thumb(p) ? <img src={thumb(p)} alt="" className="w-14 h-14 rounded object-cover" /> : <div className="w-14 h-14 rounded bg-stone-100" />}
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium truncate">{p.name || "bez nazwy"}</div>
+                      <div className="text-xs text-stone-500">{p.quantity || 1}× {p.cost || "?"} {p.currency} · {String(p.boughtAt || "").slice(0, 10)}</div>
+                      <div className="text-xs text-stone-400 truncate">{[p.shop, p.tribe, p.place].filter(Boolean).join(" · ")}</div>
+                      {(p.parcelUid || p.pending) && <div className="text-[11px] text-stone-500">{p.parcelUid ? `📦 ${parcelName(p.parcelUid)}` : ""}{p.pending ? " · czeka na wysłanie" : ""}</div>}
+                    </div>
+                  </button>
+                </li>
+              ))}
+              {!loading && !list.length && <p className="text-sm text-stone-500">Brak zakupów{onlyFree ? " bez paczki" : ""}.</p>}
+            </ul>
+            {sel.size > 0 && (
+              <div className="fixed bottom-20 lg:bottom-6 inset-x-0 px-4">
+                <Button className="w-full max-w-lg mx-auto flex h-12 shadow-lg" onClick={makeParcel}><Package className="w-5 h-5 mr-2" /> Zrób paczkę z {sel.size} zakupów</Button>
+              </div>
+            )}
+          </>
+        )}
+
+        {view === "paczki" && (
+          <ul className="space-y-2">
+            {parcels.map((pa) => {
+              const it = purchases.filter((p) => p.parcelUid === pa.uid);
+              return (
+                <li key={pa.uid}>
+                  <button className="w-full text-left bg-white rounded-lg border border-stone-200 p-3" onClick={() => go("paczka", pa.uid)}>
+                    <div className="flex justify-between gap-2"><span className="font-medium">{pa.name || "Paczka"}</span>
+                      <span className={`text-xs ${pa.status === "rozpakowana" ? "text-emerald-700" : "text-amber-700"}`}>{pa.status === "rozpakowana" ? `rozpakowana ${String(pa.unpackedAt || "").slice(0, 10)}` : "w drodze"}</span></div>
+                    <div className="text-xs text-stone-500">{it.length} zakupów · {totals(it) || "—"}{num(pa.transportCost) ? ` · transport ${pa.transportCost} ${pa.currency}` : ""}</div>
+                    <div className="text-xs text-stone-400">{[String(pa.sentAt || "").slice(0, 10), pa.person, pa.flightNo].filter(Boolean).join(" · ")}{pa.pending ? " · czeka na wysłanie" : ""}{pa.financeSentAt ? " · w Finansach" : ""}</div>
+                  </button>
+                </li>
+              );
+            })}
+            {!parcels.length && <p className="text-sm text-stone-500">Brak paczek. Zaznacz zakupy na liście i „Zrób paczkę”.</p>}
+          </ul>
+        )}
+
+        {view === "nowy" && <PurchaseForm tribes={tribes} onDone={() => go("lista")} />}
+        {view === "zakup" && purchase && (
+          <>
+            {purchase.driveFolderId && <a className="text-xs underline text-stone-500" href={driveLink(purchase.driveFolderId, true)} target="_blank" rel="noreferrer">Folder na Dysku</a>}
+            {purchase.parcelUid && <button className="block text-xs underline text-stone-500" onClick={() => go("paczka", purchase.parcelUid!)}>📦 {parcelName(purchase.parcelUid)}</button>}
+            <PurchaseForm key={purchase.uid} edit={purchase} tribes={tribes} onDone={() => go("lista")} />
+            {!purchase.parcelUid && (
+              <button className="w-full text-xs text-red-600 underline" onClick={() => confirm("Usunąć ten zakup z listy?") && void enqueue("purchases.save", { uid: purchase.uid, status: "anulowany" }, "Usunięcie zakupu").then(() => go("lista"))}>
+                Usuń zakup
+              </button>
+            )}
+          </>
+        )}
+        {view === "paczka" && parcel && <ParcelView key={parcel.uid} parcel={parcel} purchases={purchases} onOpen={(p) => go("zakup", p.uid)} />}
+        {(view === "zakup" && !purchase) || (view === "paczka" && !parcel) ? <p className="text-sm text-stone-500">Nie znaleziono – może jeszcze się wczytuje.</p> : null}
+      </main>
+    </div>
+  );
+}

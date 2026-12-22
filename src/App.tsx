@@ -21,6 +21,7 @@ const EKRANY = {
   ImportInco: () => import("./pages/ImportInco"),
   Catalog: () => import("./pages/Catalog"),
   Fills: () => import("./pages/Fills"),
+  Purchases: () => import("./pages/Purchases"),
 }
 const Register = lazy(EKRANY.Register)
 const Scanner = lazy(EKRANY.Scanner)
@@ -35,6 +36,7 @@ const ImportWoo = lazy(EKRANY.ImportWoo)
 const ImportInco = lazy(EKRANY.ImportInco)
 const Catalog = lazy(EKRANY.Catalog)
 const Fills = lazy(EKRANY.Fills)
+const Purchases = lazy(EKRANY.Purchases)
 // Formularz dla osoby z linkiem – osobno, bez menu aplikacji i bez ustawień
 const Fill = lazy(() => import("./pages/Fill"))
 if (typeof window !== "undefined") window.setTimeout(() => Object.values(EKRANY).forEach((f) => void f().catch(() => {})), 4000)
@@ -74,6 +76,7 @@ export default function App() {
         <Route path="/skaner" element={<Scanner />} />
         <Route path="/import" element={<ImportWoo />} />
         <Route path="/import-inco" element={<ImportInco />} />
+        <Route path="/zakupy" element={<Purchases />} />
         <Route path="/uzupelnienia" element={<Fills />} />
         <Route path="/zgloszenia" element={<Reports />} />
         <Route path="/ustawienia" element={<Settings />} />

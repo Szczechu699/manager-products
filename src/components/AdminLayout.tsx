@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { NavLink, Link, useLocation } from "react-router";
 import {
-  Gauge, Camera, ListChecks, LayoutList, Truck, Barcode, Download, MessageSquare, Settings as SettingsIcon, ExternalLink, Send } from "lucide-react";
+  Gauge, Camera, ListChecks, LayoutList, Truck, Barcode, Download, MessageSquare, Settings as SettingsIcon, ExternalLink, Send, ShoppingBag } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { isConfigured } from "@/lib/api";
 import OutboxBadge from "@/components/OutboxBadge";
@@ -16,6 +16,7 @@ const MENU: { to: string; label: string; icon: typeof Gauge; match?: string[]; c
   { to: "/kolejka", label: "Do uzupełnienia", icon: ListChecks, count: "review" },
   { to: "/katalog", label: "Produkty", icon: LayoutList, match: ["/produkt/"] },
   { to: "/uzupelnienia", label: "Uzupełnienia z linków", icon: Send },
+  { to: "/zakupy", label: "Zakupy i paczki", icon: ShoppingBag },
   { to: "/dostawy", label: "Dostawy", icon: Truck, match: ["/dostawa/"] },
   { to: "/kody", label: "Kody i Symbole", icon: Barcode },
   { to: "/import", label: "Import WooCommerce", icon: Download },
