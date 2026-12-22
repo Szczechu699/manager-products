@@ -21,7 +21,28 @@ import { mergePending, num, totals, type Parcel, type Purchase } from "@/lib/pur
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const uid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 const today = () => new Date().toLocaleDateString("sv-SE"); // RRRR-MM-DD w strefie telefonu
-const WALUTY = ["PLN", "USD", "EUR", "COP", "PEN", "BRL", "VES", "BOB", "MXN", "GTQ"];
+// Waluty Ameryki Południowej, Środkowej i Północnej (z Karaibami) + PLN/EUR/USD
+const WALUTY: [string, string][] = [
+  ["PLN", "złoty"], ["EUR", "euro"], ["USD", "dolar amerykański"], ["CAD", "dolar kanadyjski"], ["MXN", "peso meksykańskie"],
+  ["GTQ", "quetzal (Gwatemala)"], ["BZD", "dolar Belize"], ["HNL", "lempira (Honduras)"], ["NIO", "córdoba (Nikaragua)"], ["CRC", "colón (Kostaryka)"],
+  ["PAB", "balboa (Panama)"], ["CUP", "peso kubańskie"], ["DOP", "peso dominikańskie"], ["HTG", "gourde (Haiti)"], ["JMD", "dolar jamajski"],
+  ["COP", "peso kolumbijskie"], ["VES", "boliwar (Wenezuela)"], ["PEN", "sol (Peru)"], ["BOB", "boliviano (Boliwia)"], ["BRL", "real (Brazylia)"],
+  ["CLP", "peso chilijskie"], ["ARS", "peso argentyńskie"], ["PYG", "guarani (Paragwaj)"], ["UYU", "peso urugwajskie"], ["GYD", "dolar gujański"], ["SRD", "dolar surinamski"],
+];
+const SEL = "mt-1 w-full h-9 rounded-md border border-stone-200 bg-white px-2 text-sm";
+function CurrencySelect({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  const known = WALUTY.some(([c]) => c === value);
+  return (
+    <div>
+      <Label className="text-xs text-stone-500">{label}</Label>
+      <select className={SEL} value={value || "PLN"} onChange={(e) => onChange(e.target.value)}>
+        {!known && value && <option value={value}>{value}</option>}
+        {WALUTY.map(([c, n]) => <option key={c} value={c}>{c} – {n}</option>)}
+      </select>
+    </div>
+  );
+}
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function usePurchases() {
   const q = trpc.purchases.list.useQuery();
@@ -56,6 +77,10 @@ function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: strin
   const [dictation, setDictation] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [restored, setRestored] = useState(!draftKey);
+  // Koszt całkowity: po wpisaniu koszt za sztukę liczy się sam (także po zmianie liczby sztuk)
+  const [total, setTotal] = useState("");
+  const setTotalCost = (v: string) => { setTotal(v); if (num(v) > 0) setForm((p) => ({ ...p, cost: String(round2(num(v) / (num(p.quantity) || 1))) })); };
+  const setQuantity = (v: string) => setForm((p) => ({ ...p, quantity: v, cost: num(total) > 0 ? String(round2(num(total) / (num(v) || 1))) : p.cost }));
   const rec = useRecorder();
   const camRef = useRef<HTMLInputElement>(null);
   const galRef = useRef<HTMLInputElement>(null);
@@ -163,11 +188,15 @@ function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: strin
 
       <section className="grid grid-cols-2 gap-3">
         <div className="col-span-2">{field("name", "Nazwa", { placeholder: "np. Bransoletka koralikowa" })}</div>
-        {field("quantity", "Sztuk", { inputMode: "numeric" })}
+        {field("quantity", "Sztuk", { inputMode: "numeric", onChange: (e: any) => setQuantity(e.target.value) })}
         {field("boughtAt", "Data zakupu", { type: "date" })}
-        {field("cost", "Koszt za sztukę", { inputMode: "decimal", placeholder: "0" })}
-        {field("currency", "Waluta", { list: "dl-waluty", onChange: (e: any) => setForm((p) => ({ ...p, currency: e.target.value.toUpperCase().slice(0, 3) })) })}
-        <datalist id="dl-waluty">{WALUTY.map((w) => <option key={w} value={w} />)}</datalist>
+        <div>
+          <Label className="text-xs text-stone-500">Koszt całkowity</Label>
+          <Input className="mt-1" inputMode="decimal" value={total} onChange={(e) => setTotalCost(e.target.value)}
+            placeholder={num(form.cost) > 0 ? String(round2(num(form.cost) * (num(form.quantity) || 1))) : "0"} />
+        </div>
+        {field("cost", "Koszt za sztukę", { inputMode: "decimal", placeholder: "0", onChange: (e: any) => { setTotal(""); setForm((p) => ({ ...p, cost: e.target.value })); } })}
+        <div className="col-span-2"><CurrencySelect label="Waluta" value={form.currency} onChange={(v) => setForm((p) => ({ ...p, currency: v }))} /></div>
         <div className="col-span-2">{field("shop", "Gdzie kupione", { placeholder: "sklep, targ, osoba" })}</div>
         {field("producer", "Producent / rzemieślnik")}
         {field("tribe", "Plemię", { list: "dl-plemiona" })}
@@ -177,7 +206,7 @@ function PurchaseForm({ edit, tribes, onDone }: { edit?: Purchase; tribes: strin
           <Label className="text-xs text-stone-500">Opis / uwagi</Label>
           <Textarea className="mt-1" rows={3} value={form.description} onChange={set("description")} />
         </div>
-        {num(form.cost) > 0 && <p className="col-span-2 text-xs text-stone-500">Razem: {Math.round(num(form.cost) * (num(form.quantity) || 1) * 100) / 100} {form.currency}</p>}
+        {num(form.cost) > 0 && <p className="col-span-2 text-xs text-stone-500">{form.quantity || 1} szt. × {form.cost} = {round2(num(form.cost) * (num(form.quantity) || 1))} {form.currency}</p>}
       </section>
 
       <Button className="w-full h-14 text-base" disabled={loadingPhotos > 0} onClick={save}>{edit ? "Zapisz zmiany" : "Zapisz zakup"}</Button>
@@ -189,7 +218,9 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
   const [f, setF] = useState(() => ({
     name: parcel.name || "", transportCost: String(parcel.transportCost ?? ""), otherCost: String(parcel.otherCost ?? ""), currency: parcel.currency || "PLN",
     person: parcel.person || "", flightNo: parcel.flightNo || "", sentAt: String(parcel.sentAt || "").slice(0, 10), notes: parcel.notes || "",
+    fromPlace: parcel.fromPlace || "", toPlace: parcel.toPlace || "", plannedDelivery: String(parcel.plannedDelivery || "").slice(0, 10),
   }));
+  const rec = useRecorder();
   const [un, setUn] = useState({ unpackedAt: String(parcel.unpackedAt || "").slice(0, 10) || today(), unpackPlace: parcel.unpackPlace || "", unpackNotes: parcel.unpackNotes || "" });
   const [adding, setAdding] = useState(false);
   const [fin, setFin] = useState<{ rows: any[]; configured: boolean } | null>(null);
@@ -198,7 +229,12 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
   const free = purchases.filter((p) => !p.parcelUid);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const setItems = (uids: string[]) => void enqueue("parcels.save", { uid: parcel.uid, items: uids }, `Paczka: ${f.name || "bez nazwy"}`);
-  const save = async () => { await enqueue("parcels.save", { uid: parcel.uid, ...f }, `Paczka: ${f.name || "bez nazwy"}`); toast.success("Zapisano paczkę"); };
+  const save = async () => {
+    const voiceNote = rec.blob ? { name: "voice", contentBase64: await blobToBase64(rec.blob), contentType: rec.mime.split(";")[0] } : undefined;
+    await enqueue("parcels.save", { uid: parcel.uid, ...f, voiceNote }, `Paczka: ${f.name || "bez nazwy"}`);
+    rec.clear();
+    toast.success("Zapisano paczkę");
+  };
   const unpacked = parcel.status === "rozpakowana";
 
   const finance = async (send: boolean) => {
@@ -218,14 +254,30 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
     <div className="space-y-5">
       <section className="grid grid-cols-2 gap-3">
         <div className="col-span-2">{inp("name", "Nazwa paczki", { placeholder: "np. Peru – grudzień" })}</div>
+        {inp("fromPlace", "Skąd", { placeholder: "np. Lima" })}
+        {inp("toPlace", "Dokąd", { placeholder: "np. Wrocław, ELSTERSKA" })}
+        {inp("sentAt", "Data wysłania / wylotu", { type: "date" })}
+        {inp("plannedDelivery", "Planowana dostawa", { type: "date" })}
         {inp("transportCost", "Koszt transportu", { inputMode: "decimal" })}
         {inp("otherCost", "Inne koszty (cło, opłaty)", { inputMode: "decimal" })}
-        {inp("currency", "Waluta kosztów", { list: "dl-waluty-p" })}
-        <datalist id="dl-waluty-p">{WALUTY.map((w) => <option key={w} value={w} />)}</datalist>
-        {inp("sentAt", "Data wysłania / wylotu", { type: "date" })}
+        <div className="col-span-2"><CurrencySelect label="Waluta kosztów" value={f.currency} onChange={(v) => setF((p) => ({ ...p, currency: v }))} /></div>
         {inp("person", "Kto wiezie / osoba")}
         {inp("flightNo", "Nr lotu / linia lotnicza", { placeholder: "np. LA 8065" })}
         <div className="col-span-2"><Label className="text-xs text-stone-500">Uwagi</Label><Textarea className="mt-1" rows={2} value={f.notes} onChange={set("notes")} /></div>
+        <div className="col-span-2 space-y-1">
+          <Label className="text-xs text-stone-500">Głosówka</Label>
+          {parcel.voiceNoteId && <audio controls className="w-full h-10" src={`https://drive.google.com/uc?export=download&id=${parcel.voiceNoteId}`} />}
+          {parcel.driveFolderId && <a className="block text-xs underline text-stone-500" href={driveLink(parcel.driveFolderId, true)} target="_blank" rel="noreferrer">Wszystkie nagrania paczki na Dysku</a>}
+          {parcel.pendingVoice && <p className="text-xs text-stone-500">Nagranie czeka w telefonie na wysłanie.</p>}
+          {!rec.url ? (
+            <Button variant={rec.recording ? "destructive" : "outline"} className="w-full" onClick={rec.recording ? rec.stop : rec.start}>
+              {rec.recording ? <><MicOff className="w-4 h-4 mr-2" /> Zatrzymaj</> : <><Mic className="w-4 h-4 mr-2" /> Nagraj głosówkę do paczki</>}
+            </Button>
+          ) : (
+            <div className="flex items-center gap-2"><audio src={rec.url} controls className="flex-1 h-10" /><Button variant="ghost" size="icon" aria-label="Usuń nagranie" onClick={rec.clear}><X className="w-4 h-4" /></Button></div>
+          )}
+          {rec.url && <p className="text-[11px] text-stone-500">Nagranie zapisze się razem z paczką.</p>}
+        </div>
         <Button className="col-span-2" onClick={save}>Zapisz paczkę</Button>
       </section>
 
@@ -372,6 +424,7 @@ export default function Purchases() {
                     <div className="flex justify-between gap-2"><span className="font-medium">{pa.name || "Paczka"}</span>
                       <span className={`text-xs ${pa.status === "rozpakowana" ? "text-emerald-700" : "text-amber-700"}`}>{pa.status === "rozpakowana" ? `rozpakowana ${String(pa.unpackedAt || "").slice(0, 10)}` : "w drodze"}</span></div>
                     <div className="text-xs text-stone-500">{it.length} zakupów · {totals(it) || "—"}{num(pa.transportCost) ? ` · transport ${pa.transportCost} ${pa.currency}` : ""}</div>
+                    {(pa.fromPlace || pa.toPlace) && <div className="text-xs text-stone-600">{pa.fromPlace || "?"} → {pa.toPlace || "?"}{pa.plannedDelivery && pa.status !== "rozpakowana" ? ` · dostawa ${String(pa.plannedDelivery).slice(0, 10)}` : ""}</div>}
                     <div className="text-xs text-stone-400">{[String(pa.sentAt || "").slice(0, 10), pa.person, pa.flightNo].filter(Boolean).join(" · ")}{pa.pending ? " · czeka na wysłanie" : ""}{pa.financeSentAt ? " · w Finansach" : ""}</div>
                   </button>
                 </li>

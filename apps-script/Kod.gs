@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.25.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.26.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -115,7 +115,7 @@ var KARTY = {
 var KOLUMNY_JSON = { rawPhotos: true, reviewFields: true, imageUrls: true, attributes: true, detailPhotos: true, variants: true, productData: true, produkty: true, pola: true };
 var KOLUMNY_LICZBOWE = { id: true, shipmentId: true, quantity: true, productRowId: true };
 // Kody i daty RRRR-MM-DD zapisywane jako tekst (arkusz robiłby z nich liczby albo daty z przesunięciem strefy)
-var KOLUMNY_TEKSTOWE = { gtin: true, ean: true, productId: true, boughtAt: true, sentAt: true, unpackedAt: true };
+var KOLUMNY_TEKSTOWE = { gtin: true, ean: true, productId: true, boughtAt: true, sentAt: true, unpackedAt: true, plannedDelivery: true };
 
 var DOMYSLNE_USTAWIENIA = [
   ["tonGlosu", "ciepły, autentyczny, z szacunkiem do kultur i rzemieślników", "Tone of voice marki"],
@@ -4562,7 +4562,8 @@ function zapewnijAtrybutGlobalny_(nazwa) {
 KARTY.ZAKUPY = ["id", "uid", "name", "quantity", "cost", "currency", "boughtAt", "shop", "producer", "tribe", "place", "description",
   "photos", "voiceNoteId", "driveFolderId", "parcelUid", "status", "createdAt", "createdBy", "updatedAt"];
 KARTY.ZAKUPY_PACZKI = ["id", "uid", "name", "items", "transportCost", "otherCost", "currency", "person", "flightNo", "notes", "sentAt",
-  "status", "unpackedAt", "unpackPlace", "unpackNotes", "financeSentAt", "createdAt", "createdBy", "updatedAt"];
+  "status", "unpackedAt", "unpackPlace", "unpackNotes", "financeSentAt", "createdAt", "createdBy", "updatedAt",
+  "fromPlace", "toPlace", "plannedDelivery", "voiceNoteId", "driveFolderId"]; // 22.12: trasa, planowana dostawa, głosówka
 KOLUMNY_JSON.photos = true;
 KOLUMNY_JSON.items = true;
 ["FINANSE_URL", "FINANSE_KONTO", "FINANSE_PODMIOT", "FINANSE_KATEGORIA_ZAKUP", "FINANSE_KATEGORIA_TRANSPORT"].forEach(function (k) { WLASCIWOSCI_Z_APLIKACJI[k] = {}; });
@@ -4574,8 +4575,15 @@ AKCJE_TYLKO_ODCZYT["purchases.extract"] = 1;
 
 function kartyZakupow_() {
   ["ZAKUPY", "ZAKUPY_PACZKI"].forEach(function (n) {
-    if (arkusz_().getSheetByName(n)) return;
-    var sh = arkusz_().insertSheet(n);
+    var sh = arkusz_().getSheetByName(n);
+    if (sh) {
+      // karta z poprzedniej wersji – dopisujemy nowe kolumny na końcu
+      var nag = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+      var brak = KARTY[n].filter(function (k) { return nag.indexOf(k) < 0; });
+      if (brak.length) sh.getRange(1, nag.length + 1, 1, brak.length).setValues([brak]).setFontWeight("bold");
+      return;
+    }
+    sh = arkusz_().insertSheet(n);
     sh.getRange(1, 1, 1, KARTY[n].length).setValues([KARTY[n]]).setFontWeight("bold");
     sh.setFrozenRows(1);
   });
@@ -4588,7 +4596,7 @@ function uidZakupu_(v) {
 }
 
 var POLA_ZAKUPU = ["name", "currency", "boughtAt", "shop", "producer", "tribe", "place", "description", "status"];
-var POLA_PACZKI = ["name", "currency", "person", "flightNo", "notes", "sentAt"];
+var POLA_PACZKI = ["name", "currency", "person", "flightNo", "notes", "sentAt", "fromPlace", "toPlace", "plannedDelivery"];
 
 function folderZakupu_(z) {
   return podfolder_(podfolder_(folderGlowny_(), "Zakupy"), bezpiecznaNazwa_(String(z.boughtAt || z.createdAt).slice(0, 10) + " " + (z.name || z.uid)));
@@ -4615,7 +4623,7 @@ function wierszeFinansow_(pa, zakupy, kto) {
   var dataPaczki = String(pa.sentAt || pa.createdAt || dzis).slice(0, 10);
   var transport = num_(pa.transportCost) || 0, inne = num_(pa.otherCost) || 0;
   dodaj("mp-paczka-" + pa.uid, transport + inne, pa.currency, dataPaczki, wlasciwosc_("FINANSE_KATEGORIA_TRANSPORT"), pa.person || "",
-    "Transport paczki „" + (pa.name || "") + "”" + (pa.flightNo ? ", lot " + pa.flightNo : "") + (inne ? " (w tym inne koszty " + inne + ")" : "") + (pa.notes ? ". " + pa.notes : ""));
+    "Transport paczki „" + (pa.name || "") + "”" + (pa.fromPlace || pa.toPlace ? " " + (pa.fromPlace || "?") + " → " + (pa.toPlace || "?") : "") + (pa.flightNo ? ", lot " + pa.flightNo : "") + (inne ? " (w tym inne koszty " + inne + ")" : "") + (pa.notes ? ". " + pa.notes : ""));
   var grupy = {};
   zakupy.forEach(function (z) {
     var data = String(z.boughtAt || z.createdAt || dataPaczki).slice(0, 10), wal = String(z.currency || "PLN").toUpperCase();
@@ -4689,7 +4697,7 @@ Object.assign(AKCJE, {
   "parcels.save": function (d, u) {
     kartyZakupow_();
     var uid = uidZakupu_(d.uid), teraz = new Date().toISOString();
-    return zablokuj_(function () {
+    var wynik = zablokuj_(function () {
       var ist = czytaj_("ZAKUPY_PACZKI").filter(function (x) { return x.uid === uid; })[0];
       var zm = { updatedAt: teraz };
       POLA_PACZKI.forEach(function (k) { if (d[k] !== undefined) zm[k] = String(d[k] || "").trim(); });
@@ -4720,6 +4728,18 @@ Object.assign(AKCJE, {
       loguj_(u, "paczka zakupów", "ZAKUPY_PACZKI", pa.id, pa.name || "");
       return pa;
     });
+    // Głosówka paczki (22.12) – na Dysk: Zakupy/Paczki/<data> <nazwa>/; poprzednie nagrania zostają w folderze
+    var c = CacheService.getScriptCache(), klucz = d.requestId ? "pacpl_" + String(d.requestId).slice(0, 80) : "";
+    if (d.voiceNote && !(klucz && c.get(klucz))) {
+      var folder = wynik.driveFolderId ? DriveApp.getFolderById(wynik.driveFolderId)
+        : podfolder_(podfolder_(podfolder_(folderGlowny_(), "Zakupy"), "Paczki"), bezpiecznaNazwa_(String(wynik.createdAt).slice(0, 10) + " " + (wynik.name || uid)));
+      var zm = { voiceNoteId: zapiszPlik_(folder, "PACZKA_VOICE_" + Utilities.formatDate(new Date(), "Europe/Warsaw", "yyyyMMdd-HHmm") + rozszerzenie_(d.voiceNote.contentType, "m4a"), d.voiceNote).getId(),
+        driveFolderId: folder.getId() };
+      zmien_("ZAKUPY_PACZKI", wynik.id, zm);
+      Object.assign(wynik, zm);
+      if (klucz) c.put(klucz, "1", 21600);
+    }
+    return wynik;
   },
 
   /** Rozpakowanie: d = { uid, unpackedAt, unpackPlace, unpackNotes }; undo = cofnięcie (paczka znów w drodze). */
