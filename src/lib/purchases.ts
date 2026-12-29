@@ -14,7 +14,14 @@ export interface Parcel {
   person?: string; flightNo?: string; notes?: string; sentAt?: string; status?: string; unpackedAt?: string; unpackPlace?: string;
   unpackNotes?: string; financeSentAt?: string; createdAt?: string; pending?: boolean;
   fromPlace?: string; toPlace?: string; plannedDelivery?: string; voiceNoteId?: string; driveFolderId?: string; pendingVoice?: boolean; transportPayment?: string; transportAccount?: string;
+  rape?: RapeLine[]; magazynId?: string; magazynSyncAt?: string; magazynError?: string;
 }
+
+/** Pozycja rapé z zamówienia Magazynu (ZAKUPY_POZ) w paczce. */
+export interface RapeLine { position: string; order?: string; symbol?: string; family?: string; producer?: string; g: number | string; notes?: string }
+
+/** Ile zostało do spakowania: zamówiono − przyjęto − „Nowa” w innych paczkach, min. 0 (spec. Magazyn 3.29). */
+export const doSpakowania = (ordered: number, received: number, packedElsewhere: number) => Math.max(0, ordered - received - packedElsewhere);
 
 export const num = (v: unknown) => parseFloat(String(v ?? "").replace(",", ".")) || 0;
 
