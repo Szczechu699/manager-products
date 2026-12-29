@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.27.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.29.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -458,6 +458,11 @@ var AKCJE = {
       updatedAt: new Date().toISOString(),
     });
     loguj_(u, "zarejestrowano produkt", "PRODUKTY", p.id, "Symbol " + p.productId + " · " + s.entity);
+    // Produkt dodany z zakupu w podróży (22.12): zakup pamięta, który to produkt
+    if (m.purchaseUid) {
+      try { kartyZakupow_(); zmienPo_("ZAKUPY", "uid", String(m.purchaseUid), { productRowId: p.id, productId: p.productId, updatedAt: new Date().toISOString() }); }
+      catch (e) { loguj_(u, "BLAD powiązania zakupu", "ZAKUPY", "", String(e.message || e)); }
+    }
     return { id: p.id, productId: p.productId, ean: p.ean };
   },
 
@@ -4562,18 +4567,23 @@ function zapewnijAtrybutGlobalny_(nazwa) {
 // Koszty idą przyciskiem do aplikacji Finanse (akcja „zapisz” jej API, karta TRANSAKCJE, id stałe = ponowna wysyłka nadpisuje).
 // ═══════════════════════════════════════════════════════════════════════════
 KARTY.ZAKUPY = ["id", "uid", "name", "quantity", "cost", "currency", "boughtAt", "shop", "producer", "tribe", "place", "description",
-  "photos", "voiceNoteId", "driveFolderId", "parcelUid", "status", "createdAt", "createdBy", "updatedAt", "payment", "paymentAccount"]; // payment: gotówka / karta / przelew
+  "photos", "voiceNoteId", "driveFolderId", "parcelUid", "status", "createdAt", "createdBy", "updatedAt", "payment", "paymentAccount", "productRowId", "productId"]; // produkt z katalogu utworzony z zakupu // payment: gotówka / karta / przelew
 KARTY.ZAKUPY_PACZKI = ["id", "uid", "name", "items", "transportCost", "otherCost", "currency", "person", "flightNo", "notes", "sentAt",
   "status", "unpackedAt", "unpackPlace", "unpackNotes", "financeSentAt", "createdAt", "createdBy", "updatedAt",
-  "fromPlace", "toPlace", "plannedDelivery", "voiceNoteId", "driveFolderId", "transportPayment", "transportAccount"]; // 22.12: trasa, planowana dostawa, głosówka
+  "fromPlace", "toPlace", "plannedDelivery", "voiceNoteId", "driveFolderId", "transportPayment", "transportAccount",
+  "rape", "magazynId", "magazynSyncAt", "magazynError"]; // 29.12: rapé z zamówień Magazynu (JSON) i ID_paczki w Magazynie (MPP-…) // 22.12: trasa, planowana dostawa, głosówka
 KOLUMNY_JSON.photos = true;
 KOLUMNY_JSON.items = true;
+KOLUMNY_JSON.rape = true;
 ["FINANSE_URL", "FINANSE_PODMIOT", "FINANSE_KATEGORIA_ZAKUP", "FINANSE_KATEGORIA_TRANSPORT"].forEach(function (k) { WLASCIWOSCI_Z_APLIKACJI[k] = {}; });
 WLASCIWOSCI_Z_APLIKACJI.FINANSE_TOKEN = { tajny: true };
 DOMYSLNE_WLASCIWOSCI.FINANSE_KATEGORIA_ZAKUP = "Towar i zakupy";
 DOMYSLNE_WLASCIWOSCI.FINANSE_KATEGORIA_TRANSPORT = "Wysyłki";
 AKCJE_TYLKO_ODCZYT["purchases.list"] = 1;
 AKCJE_TYLKO_ODCZYT["purchases.extract"] = 1;
+AKCJE_TYLKO_ODCZYT["purchases.forProduct"] = 1;
+AKCJE_TYLKO_ODCZYT["finance.status"] = 1;
+AKCJE_TYLKO_ODCZYT["rape.orders"] = 1;
 
 function kartyZakupow_() {
   ["ZAKUPY", "ZAKUPY_PACZKI"].forEach(function (n) {
@@ -4718,6 +4728,30 @@ Object.assign(AKCJE, {
     return z;
   },
 
+  /**
+   * Dane zakupu do „Dodaj produkt”: zdjęcia z Dysku (base64) i koszt za sztukę w walucie dostawy (kurs NBP z dnia przed zakupem).
+   * d = { uid, currency } → { photos: [PhotoData], cost, rate }
+   */
+  "purchases.forProduct": function (d) {
+    kartyZakupow_();
+    var z = czytaj_("ZAKUPY").filter(function (x) { return x.uid === String(d.uid); })[0];
+    if (!z) throw new Error("Nie ma takiego zakupu (może jeszcze się wysyła z telefonu)");
+    var photos = (z.photos || []).slice(0, 30).map(function (id) {
+      var b = DriveApp.getFileById(id).getBlob();
+      return { contentBase64: Utilities.base64Encode(b.getBytes()), contentType: b.getContentType(), name: b.getName() };
+    });
+    var z1 = String(z.currency || "PLN").toUpperCase(), z2 = String(d.currency || "PLN").toUpperCase(), koszt = num_(z.cost), rate = null;
+    if (koszt !== "" && z1 !== z2) {
+      try {
+        var data = String(z.boughtAt || z.createdAt).slice(0, 10);
+        var doPln = z1 === "PLN" ? 1 : kursNbp_(z1, data).rate, zPln = z2 === "PLN" ? 1 : kursNbp_(z2, data).rate;
+        rate = doPln / zPln;
+        koszt = Math.round(koszt * rate * 100) / 100;
+      } catch (e) { koszt = ""; } // bez kursu – koszt zostaje w opisie
+    }
+    return { photos: photos, cost: koszt, rate: rate };
+  },
+
   /** Dyktowany opis (Wispr) → pola zakupu. Nic nie zapisuje. */
   "purchases.extract": function (d) {
     var t = String(d.text || "").trim();
@@ -4740,6 +4774,7 @@ Object.assign(AKCJE, {
       ["transportCost", "otherCost"].forEach(function (k) { if (d[k] !== undefined) zm[k] = num_(d[k]); });
       if (zm.currency) zm.currency = zm.currency.toUpperCase().slice(0, 3);
       if (d.items) zm.items = d.items.map(String);
+      if (d.rape) zm.rape = oczyscRape_(d.rape);
       var pa;
       if (ist) { zmien_("ZAKUPY_PACZKI", ist.id, zm); pa = Object.assign(ist, zm); }
       else {
@@ -4775,7 +4810,46 @@ Object.assign(AKCJE, {
       Object.assign(wynik, zm);
       if (klucz) c.put(klucz, "1", 21600);
     }
+    // Rapé → karta ZAKUPY_PACZKI w Magazynie. Błąd (np. brak karty) zostaje przy paczce, nie blokuje kolejki telefonu.
+    if (d.rape) {
+      try { Object.assign(wynik, rapeDoMagazynu_(wynik, u)); }
+      catch (e) { var bl = { magazynError: String(e.message || e) }; zmien_("ZAKUPY_PACZKI", wynik.id, bl); Object.assign(wynik, bl); }
+    }
     return wynik;
+  },
+
+  /** Ponowienie zapisu rapé paczki do Magazynu: d = { uid }. */
+  "rape.sync": function (d, u) {
+    kartyZakupow_();
+    var uid = uidZakupu_(d.uid);
+    var pa = czytaj_("ZAKUPY_PACZKI").filter(function (x) { return x.uid === uid; })[0];
+    if (!pa) throw new Error("Nie ma takiej paczki (może jeszcze się wysyła z telefonu)");
+    try { return Object.assign(pa, rapeDoMagazynu_(pa, u)); }
+    catch (e) { zmien_("ZAKUPY_PACZKI", pa.id, { magazynError: String(e.message || e) }); throw e; }
+  },
+
+  /**
+   * Zamówienia rapé z Magazynu do wyboru w paczce (spec. Magazyn 3.29, 29.12.2026), tylko odczyt:
+   * { orders: [ZAKUPY_ZAM Otwarte/Czesciowo], positions: [ZAKUPY_POZ Otwarta/Czesciowo tych zamówień], packed: [wiersze ZAKUPY_PACZKI z MP] }
+   */
+  "rape.orders": function () {
+    var ss = magazynArkusz_();
+    var zam = kartaMagazynu_(ss, "ZAKUPY_ZAM", "ID_zamowienia"), poz = kartaMagazynu_(ss, "ZAKUPY_POZ", "ID_pozycji");
+    var pacz = kartaMagazynu_(ss, MAG_RAPE_PACZKI, "ID_paczki");
+    var t = function (x) { return String(x === null || x === undefined ? "" : x).trim(); };
+    var orders = (zam ? zam.wiersze : []).filter(function (r) { return /^(otwarte|czesciowo)$/i.test(t(r.Status)); }).map(function (r) {
+      return { id: t(r.ID_zamowienia), date: t(r.Data).slice(0, 10), status: t(r.Status), trip: t(r.Wyprawa), due: t(r.Termin_dostawy).slice(0, 10), producers: t(r.Producenci), notes: t(r.Uwagi) };
+    });
+    var otwarte = {}; orders.forEach(function (o) { otwarte[o.id] = 1; });
+    var positions = (poz ? poz.wiersze : []).filter(function (r) { return otwarte[t(r.ID_zamowienia)] && /^(otwarta|czesciowo)$/i.test(t(r.Status)); }).map(function (r) {
+      return { id: t(r.ID_pozycji), order: t(r.ID_zamowienia), lp: t(r.Lp), symbol: t(r.Symbol), family: t(r.Rodzina), producer: t(r.Producent),
+        ordered: liczbaZ_(r.Zamowiono_g) || 0, received: liczbaZ_(r.Przyjeto_g) || 0, status: t(r.Status) };
+    });
+    var packed = (pacz ? pacz.wiersze : []).map(function (r) {
+      return { parcel: t(r.ID_paczki), lp: t(r.Lp), status: t(r.Status), position: t(r.ID_pozycji), g: liczbaZ_(r.Ilosc_g) || 0,
+        receipt: t(r.ID_odbioru), receivedG: r.Ilosc_przyjeta_g === "" ? null : liczbaZ_(r.Ilosc_przyjeta_g), notesMag: t(r.Uwagi_Magazyn) };
+    });
+    return { orders: orders, positions: positions, packed: packed, cardMissing: !pacz, available: !!(zam && poz) };
   },
 
   /** Rozpakowanie: d = { uid, unpackedAt, unpackPlace, unpackNotes }; undo = cofnięcie (paczka znów w drodze). */
@@ -4790,6 +4864,18 @@ Object.assign(AKCJE, {
     zmien_("ZAKUPY_PACZKI", pa.id, zm);
     loguj_(u, d.undo ? "cofnięto rozpakowanie" : "rozpakowano paczkę", "ZAKUPY_PACZKI", pa.id, zm.unpackPlace || "");
     return Object.assign(pa, zm);
+  },
+
+  /** Stan kosztów paczki w Finansach (karta WYDATKI_ZEWNETRZNE): d = { uid } → [{ id, status, transakcja_id, uwagi, kwota, waluta, opis }]. */
+  "finance.status": function (d) {
+    var uid = uidZakupu_(d.uid);
+    // shortcut: czyta całą kartę (od: null) – przy tysiącach wierszy przejść na „od” z zapamiętanym stanem
+    var wyn = finanseApi_("pobierz", { karta: "WYDATKI_ZEWNETRZNE", od: null }) || {};
+    var nasze = function (id) { return id === "mp-paczka-" + uid || id.indexOf("mp-zakupy-" + uid + "-") === 0; };
+    return [].concat(wyn.wiersze || []).filter(function (w) { return nasze(String(w.id || "")); }).map(function (w) {
+      return { id: String(w.id), status: String(w.status || ""), transakcja_id: String(w.transakcja_id || ""), uwagi: String(w.uwagi_finanse || ""),
+        kwota: w.kwota, waluta: String(w.waluta || ""), opis: String(w.opis || ""), sposob: String(w.sposob_platnosci || "") };
+    });
   },
 
   /** Koszty paczki do Finansów: d = { uid, preview }. Podgląd zwraca wiersze; wysyłka nadpisuje te same id przy ponowieniu. */
@@ -4811,3 +4897,78 @@ Object.assign(AKCJE, {
       skippedColumns: [].concat(wyn.pominiete_kolumny || []), skipped: wf.skipped, financeSentAt: teraz };
   },
 });
+
+// ─── Rapé z zamówień Magazynu w paczkach MP (spec. Magazyn 3.29, 29.12.2026) ───
+// Uwaga: karta ZAKUPY_PACZKI w arkuszu MAGAZYNU (wiersz = pozycja rapé w torbie) to coś innego niż karta
+// ZAKUPY_PACZKI w arkuszu MP (lista paczek MP). Kolumny Magazynu szukamy po nagłówku.
+var MAG_RAPE_PACZKI = "ZAKUPY_PACZKI";
+
+/** [{ position, order, symbol, family, producer, g, notes }] – tylko poprawne pozycje, bez powtórzeń ID_pozycji (ostatnia wygrywa). */
+function oczyscRape_(lista) {
+  var m = {};
+  (lista || []).forEach(function (x) {
+    var id = String(x && x.position || "").trim(), g = Number(String(x && x.g || "").replace(",", "."));
+    if (!/^ZAM-\d{4}-\d+\/\d+$/.test(id) || !(g > 0)) return;
+    m[id] = { position: id, order: String(x.order || id.split("/")[0]).trim(), symbol: String(x.symbol || "").trim(), family: String(x.family || "").trim(),
+      producer: String(x.producer || "").trim(), g: Math.round(g * 100) / 100, notes: String(x.notes || "").trim().slice(0, 300) };
+  });
+  return Object.keys(m).map(function (k) { return m[k]; });
+}
+
+/**
+ * Zapisuje rapé paczki do karty ZAKUPY_PACZKI Magazynu: nowe pozycje na końcu (status „Nowa”), zmiana wagi/uwag tylko w wierszach
+ * „Nowa”, pozycja usunięta z paczki → „Anulowana”. Wierszy „Przyjeta”/„Anulowana” nie zmienia, niczego nie usuwa ani nie sortuje.
+ * shortcut: blokada LockService działa w obrębie skryptu MP (Magazyn ma własną); dopisujemy appendRow, które jest atomowe.
+ */
+function rapeDoMagazynu_(pa, u) {
+  if (!pa.magazynId && !oczyscRape_(pa.rape).length) return {}; // paczka bez rapé – nic do Magazynu
+  return zablokuj_(function () {
+    var ss = magazynArkusz_();
+    var k = kartaMagazynu_(ss, MAG_RAPE_PACZKI, "ID_paczki");
+    if (!k || !k.nag.length) throw new Error("W Magazynie nie ma jeszcze karty ZAKUPY_PACZKI (zakłada ją Magazyn przy pierwszym zatwierdzonym zakupie) – rapé czeka w MP");
+    var kol = function (n) { var i = k.nag.indexOf(n); if (i < 0) throw new Error("W karcie ZAKUPY_PACZKI Magazynu brak kolumny " + n); return i; };
+    ["ID_paczki", "Lp", "Data", "Kto", "Zrodlo", "Status", "ID_zamowienia", "ID_pozycji", "Symbol", "Rodzina", "Producent", "Ilosc_g", "Uwagi_MP"].forEach(kol);
+    var txt = function (v) { v = String(v === null || v === undefined ? "" : v); return v === "" ? "" : "'" + v; };
+    var teraz = teraz_Warszawa_();
+    var zm = {};
+    var id = String(pa.magazynId || "");
+    if (!id) {
+      var dzien = Utilities.formatDate(new Date(), "Europe/Warsaw", "yyyyMMdd"), max = 0;
+      k.wiersze.forEach(function (r) { var m = new RegExp("^MPP-" + dzien + "-(\\d+)$").exec(String(r.ID_paczki || "").trim()); if (m) max = Math.max(max, +m[1]); });
+      id = "MPP-" + dzien + "-" + ("000" + (max + 1)).slice(-4);
+      zm.magazynId = id;
+      zmien_("ZAKUPY_PACZKI", pa.id, { magazynId: id }); // od razu – ponowienie nie nada drugiego numeru
+    }
+    var moje = k.wiersze.filter(function (r) { return String(r.ID_paczki || "").trim() === id; });
+    var lp = moje.reduce(function (a, r) { return Math.max(a, Number(r.Lp) || 0); }, 0);
+    var chce = {}; oczyscRape_(pa.rape).forEach(function (x) { chce[x.position] = x; });
+    var zrobione = {}, dop = 0, zmien = 0, anul = 0;
+    var ustaw = function (row, nazwa, v) { k.sh.getRange(row, kol(nazwa) + 1).setValue(v); };
+    moje.forEach(function (r) {
+      var poz = String(r.ID_pozycji || "").trim(), st = String(r.Status || "").trim();
+      if (!/^nowa$/i.test(st)) { if (/^przyjeta$/i.test(st)) zrobione[poz] = 1; return; } // Przyjeta/Anulowana – bez zmian
+      var x = chce[poz];
+      if (!x || zrobione[poz]) { ustaw(r._row, "Status", "Anulowana"); anul++; return; }
+      if (Number(r.Ilosc_g) !== x.g) { ustaw(r._row, "Ilosc_g", x.g); zmien++; }
+      if (String(r.Uwagi_MP || "") !== x.notes) { ustaw(r._row, "Uwagi_MP", txt(x.notes)); zmien++; }
+      zrobione[poz] = 1;
+    });
+    Object.keys(chce).forEach(function (poz) {
+      if (zrobione[poz]) return;
+      var x = chce[poz], w = k.nag.map(function () { return ""; });
+      var daj = function (n, v) { w[kol(n)] = v; };
+      daj("ID_paczki", txt(id)); daj("Lp", ++lp); daj("Data", txt(teraz)); daj("Kto", txt(u.nazwa)); daj("Zrodlo", "Manager Products");
+      daj("Status", "Nowa"); daj("ID_zamowienia", txt(x.order)); daj("ID_pozycji", txt(x.position)); daj("Symbol", txt(x.symbol));
+      daj("Rodzina", txt(x.family)); daj("Producent", txt(x.producer)); daj("Ilosc_g", x.g); daj("Uwagi_MP", txt(x.notes));
+      k.sh.appendRow(w);
+      dop++;
+    });
+    zm.magazynSyncAt = new Date().toISOString();
+    zm.magazynError = "";
+    zmien_("ZAKUPY_PACZKI", pa.id, { magazynSyncAt: zm.magazynSyncAt, magazynError: "" });
+    loguj_(u, "rapé do Magazynu", "ZAKUPY_PACZKI", pa.id, id + ": +" + dop + ", zmiany " + zmien + ", anulowane " + anul);
+    zm.magazynId = id;
+    return zm;
+  });
+}
+

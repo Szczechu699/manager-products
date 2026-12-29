@@ -1,7 +1,7 @@
 // Zakupy w podróży i paczki (21.12.2026). Wszystko zapisuje się najpierw w telefonie (kolejka wysyłek),
 // więc działa bez internetu; lista pokazuje też to, co jeszcze czeka na wysłanie.
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { api, driveThumb, driveLink } from "@/lib/api";
 import { enqueue } from "@/lib/outbox";
@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Camera, Images, Loader2, Mic, MicOff, Package, PackageOpen, Plus, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
-import { num, totals, type Parcel, type Purchase } from "@/lib/purchases";
+import { doSpakowania, num, totals, type Parcel, type Purchase, type RapeLine } from "@/lib/purchases";
 import { usePurchases } from "@/lib/usePurchases";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -240,6 +240,11 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
   const [adding, setAdding] = useState(false);
   const [fin, setFin] = useState<{ rows: any[]; skipped?: string[]; configured: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stan, setStan] = useState<any[] | null>(null);
+  const checkStatus = async () => {
+    setBusy(true);
+    try { setStan(await api("finance.status", { uid: parcel.uid })); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
   const items = purchases.filter((p) => p.parcelUid === parcel.uid);
   const free = purchases.filter((p) => !p.parcelUid);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -272,8 +277,8 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
   );
 
   return (
-    <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-2 lg:grid-rows-[auto_auto_1fr] lg:gap-x-8 lg:gap-y-5 lg:items-start">
-      <section className="grid grid-cols-2 gap-3 lg:row-span-3">
+    <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_1fr] lg:gap-x-8 lg:gap-y-5 lg:items-start">
+      <section className="grid grid-cols-2 gap-3 lg:row-span-4">
         <div className="col-span-2">{inp("name", "Nazwa paczki", { placeholder: "np. Peru – grudzień" })}</div>
         {inp("fromPlace", "Skąd", { placeholder: "np. Lima" })}
         {inp("toPlace", "Dokąd", { placeholder: "np. Wrocław, ELSTERSKA" })}
@@ -332,6 +337,8 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
         </ul>
       </section>
 
+      <RapeSection parcel={parcel} name={f.name} />
+
       <section className="rounded-lg border border-stone-200 bg-white p-3 space-y-3">
         <h2 className="text-sm font-semibold text-stone-800 flex items-center gap-2"><PackageOpen className="w-4 h-4" /> Rozpakowanie {unpacked && <span className="text-emerald-700 font-normal">· rozpakowana {String(parcel.unpackedAt || "").slice(0, 10)}</span>}</h2>
         <div className="grid grid-cols-2 gap-3">
@@ -370,16 +377,116 @@ function ParcelView({ parcel, purchases, onOpen }: { parcel: Parcel; purchases: 
             </div>
           </>
         )}
+        {parcel.financeSentAt && !fin && (
+          <div className="space-y-1">
+            <Button variant="outline" size="sm" disabled={busy} onClick={checkStatus}>{busy && <Loader2 className="w-4 h-4 animate-spin mr-1" />} Sprawdź w Finansach</Button>
+            {stan && (
+              <ul className="text-xs space-y-1">
+                {stan.map((r) => (
+                  <li key={r.id}>
+                    <span className={`inline-block rounded px-1.5 mr-1 ${STATUS_FIN[r.status] || "bg-stone-100 text-stone-700"}`}>{r.status || "?"}</span>
+                    <b>{r.kwota} {r.waluta}</b> · {r.sposob} · <span className="text-stone-500">{r.opis}</span>{r.uwagi ? <span className="text-amber-700"> · {r.uwagi}</span> : null}
+                  </li>
+                ))}
+                {!stan.length && <li className="text-stone-500">W Finansach nie ma jeszcze pozycji z tej paczki.</li>}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );
 }
+
+/** Rapé z zamówień Magazynu (karty ZAKUPY_ZAM/ZAKUPY_POZ) – MP dopisuje paczkę do karty ZAKUPY_PACZKI Magazynu. */
+function RapeSection({ parcel, name }: { parcel: Parcel; name: string }) {
+  const q = trpc.rape.orders.useQuery(undefined, { enabled: navigator.onLine });
+  const data = q.data as any;
+  const [lines, setLines] = useState<RapeLine[]>(() => parcel.rape || []);
+  const [order, setOrder] = useState("");
+  const [busy, setBusy] = useState(false);
+  const packed: any[] = data?.packed || [];
+  const positions: any[] = data?.positions || [];
+  const magRow = (pos: string) => parcel.magazynId ? packed.find((r) => r.parcel === parcel.magazynId && r.position === pos) : undefined;
+  const elsewhere = (pos: string) => packed.filter((r) => r.position === pos && /^nowa$/i.test(r.status) && r.parcel !== parcel.magazynId).reduce((a, r) => a + num(r.g), 0);
+  const left = (p: any) => doSpakowania(p.ordered, p.received, elsewhere(p.id));
+  const add = (p: any) => setLines((l) => l.some((x) => x.position === p.id) ? l : [...l, { position: p.id, order: p.order, symbol: p.symbol, family: p.family, producer: p.producer, g: left(p), notes: "" }]);
+  const upd = (i: number, k: "g" | "notes", v: string) => setLines((l) => l.map((x, j) => j === i ? { ...x, [k]: v } : x));
+  const save = async () => {
+    if (lines.some((x) => !(num(x.g) > 0))) return toast.error("Każda pozycja rapé musi mieć wagę > 0 g");
+    await enqueue("parcels.save", { uid: parcel.uid, rape: lines.map((x) => ({ ...x, g: num(x.g) })) }, `Rapé w paczce: ${name || "bez nazwy"}`);
+    toast.success("Zapisano – rapé pójdzie do Magazynu po wysłaniu kolejki");
+  };
+  const sync = async () => {
+    setBusy(true);
+    try { const r: any = await api("rape.sync", { uid: parcel.uid }); toast.success(`Magazyn: paczka ${r.magazynId || parcel.magazynId}`); void q.refetch(); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  const changed = JSON.stringify(lines) !== JSON.stringify(parcel.rape || []);
+  return (
+    <section className="rounded-lg border border-stone-200 bg-white p-3 space-y-3">
+      <h2 className="text-sm font-semibold text-stone-800">Rapé z zamówień Magazynu {parcel.magazynId && <span className="font-normal text-stone-500">· {parcel.magazynId}</span>}</h2>
+      {!navigator.onLine && <p className="text-xs text-stone-500">Bez internetu widać tylko zapisane pozycje; listę zamówień pobiorę po połączeniu.</p>}
+      {q.error && <p className="text-xs text-red-700">{(q.error as Error).message}</p>}
+      {data?.cardMissing && <p className="text-xs text-amber-700">W arkuszu Magazynu nie ma karty ZAKUPY_PACZKI (Magazyn 3.29) – zapis do Magazynu się nie uda.</p>}
+      {parcel.magazynError && <p className="text-xs text-red-700">Błąd zapisu do Magazynu: {parcel.magazynError}</p>}
+      {data && (
+        <div className="space-y-2">
+          <select className="w-full h-9 rounded-md border border-stone-300 bg-white px-2 text-sm" value={order} onChange={(e) => setOrder(e.target.value)} aria-label="Zamówienie rapé">
+            <option value="">{data.orders.length ? "Wybierz zamówienie…" : "Brak otwartych zamówień"}</option>
+            {data.orders.map((o: any) => <option key={o.id} value={o.id}>{o.id} · {o.date}{o.trip ? ` · ${o.trip}` : ""}{o.producers ? ` · ${o.producers}` : ""}</option>)}
+          </select>
+          {order && positions.filter((p) => p.order === order).map((p) => (
+            <button key={p.id} disabled={lines.some((x) => x.position === p.id)} className="w-full text-left text-sm px-2 py-1 rounded hover:bg-stone-100 disabled:opacity-40" onClick={() => add(p)}>
+              + {p.symbol || p.family} <span className="text-stone-500">{p.producer} · zamówiono {p.ordered} g · przyjęto {p.received} g · do spakowania {left(p)} g</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <ul className="space-y-2">
+        {lines.map((x, i) => {
+          const m = magRow(x.position), p = positions.find((y) => y.id === x.position);
+          const locked = !!m && !/^nowa$/i.test(m.status);
+          const over = p && num(x.g) > Math.max(0, p.ordered - p.received - elsewhere(p.id));
+          return (
+            <li key={x.position} className="rounded-lg border border-stone-200 p-2 space-y-1">
+              <div className="flex items-center gap-2 text-sm">
+                <span className="flex-1">{x.symbol || x.family} <span className="text-xs text-stone-500">{x.position}{x.producer ? ` · ${x.producer}` : ""}</span></span>
+                {m && <span className="text-[11px] rounded bg-stone-100 px-1.5">{m.status}{m.receipt ? ` · ${m.receipt}` : ""}{m.receivedG !== null && m.receivedG !== undefined ? ` · przyjęto ${m.receivedG} g` : ""}</span>}
+                <Button size="icon" variant="ghost" disabled={locked} aria-label="Usuń z paczki" onClick={() => setLines((l) => l.filter((_, j) => j !== i))}><X className="w-4 h-4" /></Button>
+              </div>
+              <div className="flex gap-2">
+                <Input className="w-28" inputMode="decimal" disabled={locked} value={String(x.g)} onChange={(e) => upd(i, "g", e.target.value)} aria-label="Ilość w gramach" />
+                <Input className="flex-1" disabled={locked} placeholder="Uwagi dla Magazynu" value={x.notes || ""} onChange={(e) => upd(i, "notes", e.target.value)} />
+              </div>
+              {over && <p className="text-xs text-amber-700">Więcej niż zostało do spakowania ({Math.max(0, p.ordered - p.received - elsewhere(p.id))} g) – zapiszę, ale sprawdź.</p>}
+              {m?.notesMag && <p className="text-xs text-stone-500">Magazyn: {m.notesMag}</p>}
+            </li>
+          );
+        })}
+        {!lines.length && <li className="text-xs text-stone-500">Brak rapé w tej paczce.</li>}
+      </ul>
+      <div className="flex gap-2 flex-wrap">
+        <Button disabled={!changed} onClick={save}>Zapisz rapé</Button>
+        {(parcel.magazynError || (parcel.rape?.length && !parcel.magazynSyncAt)) && <Button variant="outline" disabled={busy || parcel.pending} onClick={sync}>{busy && <Loader2 className="w-4 h-4 animate-spin mr-1" />} Wyślij rapé do Magazynu</Button>}
+      </div>
+      {parcel.magazynSyncAt && <p className="text-[11px] text-stone-500">W Magazynie od {new Date(parcel.magazynSyncAt).toLocaleString("pl-PL")}</p>}
+    </section>
+  );
+}
+
+// Statusy z karty WYDATKI_ZEWNETRZNE w Finansach
+const STATUS_FIN: Record<string, string> = {
+  "do zatwierdzenia": "bg-amber-100 text-amber-800", "przyjęte": "bg-emerald-100 text-emerald-800",
+  "zmienione": "bg-sky-100 text-sky-800", "odrzucone": "bg-red-100 text-red-700",
+};
 
 export default function Purchases() {
   const [sp, setSp] = useSearchParams();
   const view = sp.get("v") || "lista"; // lista | paczki | nowy | zakup | paczka
   const id = sp.get("id") || "";
   const go = (v: string, i = "") => setSp(i ? { v, id: i } : { v });
+  const navigate = useNavigate();
   const { purchases, parcels, loading, error } = usePurchases();
   const { data: settings } = trpc.settings.get.useQuery();
   const tribes: string[] = (settings?.dictionaries || []).find((d: any) => d.name === "Plemię")?.values || [];
@@ -426,7 +533,7 @@ export default function Purchases() {
                       <div className="text-sm lg:text-base font-medium truncate lg:whitespace-normal">{p.name || "bez nazwy"}</div>
                       <div className="text-xs lg:text-sm text-stone-500">{p.quantity || 1}× {p.cost || "?"} {p.currency} · {String(p.boughtAt || "").slice(0, 10)}</div>
                       <div className="text-xs lg:text-sm text-stone-400 lg:text-stone-500 truncate lg:whitespace-normal">{[p.shop, p.tribe, p.place].filter(Boolean).join(" · ")}</div>
-                      {(p.parcelUid || p.pending) && <div className="text-[11px] lg:text-sm text-stone-500">{p.parcelUid ? `📦 ${parcelName(p.parcelUid)}` : ""}{p.pending ? " · czeka na wysłanie" : ""}</div>}
+                      {(p.parcelUid || p.pending || p.productId) && <div className="text-[11px] lg:text-sm text-stone-500">{p.parcelUid ? `📦 ${parcelName(p.parcelUid)}` : ""}{p.productId ? ` · w katalogu ${p.productId}` : ""}{p.pending ? " · czeka na wysłanie" : ""}</div>}
                     </div>
                   </button>
                 </li>
@@ -466,6 +573,12 @@ export default function Purchases() {
           <>
             {purchase.driveFolderId && <a className="text-xs underline text-stone-500" href={driveLink(purchase.driveFolderId, true)} target="_blank" rel="noreferrer">Folder na Dysku</a>}
             {purchase.parcelUid && <button className="block text-xs underline text-stone-500" onClick={() => go("paczka", purchase.parcelUid!)}>📦 {parcelName(purchase.parcelUid)}</button>}
+            {purchase.productRowId
+              ? <Link to={`/produkt/${purchase.productRowId}`} className="block text-sm text-emerald-700 underline">W katalogu: {purchase.productId || `produkt ${purchase.productRowId}`}</Link>
+              : <Button variant="outline" className="w-full" disabled={purchase.pending} onClick={() => navigate(`/rejestracja?zakup=${encodeURIComponent(purchase.uid)}`)}>
+                  Dodaj do katalogu („Dodaj produkt” z danymi i zdjęciami)
+                </Button>}
+            {purchase.pending && !purchase.productRowId && <p className="text-[11px] text-stone-500">Najpierw zakup musi się wysłać z telefonu.</p>}
             <PurchaseForm key={purchase.uid} edit={purchase} tribes={tribes} onDone={() => go("lista")} />
             {!purchase.parcelUid && (
               <button className="w-full text-xs text-red-600 underline" onClick={() => confirm("Usunąć ten zakup z listy?") && void enqueue("purchases.save", { uid: purchase.uid, status: "anulowany" }, "Usunięcie zakupu").then(() => go("lista"))}>
