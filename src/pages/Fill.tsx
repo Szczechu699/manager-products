@@ -7,22 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { driveThumb } from "@/lib/api";
+import { publicApi } from "@/lib/publicApi";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * Publiczny formularz „uzupełnij dane” (zgłoszenie 28). Osoba z linkiem nie potrzebuje tokenu ani ustawień:
  * adres API jest w linku (?api=…), dostęp daje kod linku. Odpowiedzi czekają w aplikacji na zatwierdzenie.
  */
-async function publicApi(url: string, akcja: string, dane: unknown) {
-  const res = await fetch(url, {
-    method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ akcja, dane }), redirect: "follow",
-  });
-  if (!res.ok) throw new Error(`Błąd sieci ${res.status}`);
-  const out = await res.json();
-  if (!out.ok) throw new Error(out.blad || "Błąd");
-  return out.dane;
-}
 
 export default function Fill() {
   const { code = "" } = useParams();

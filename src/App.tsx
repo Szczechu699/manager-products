@@ -39,6 +39,7 @@ const Fills = lazy(EKRANY.Fills)
 const Purchases = lazy(EKRANY.Purchases)
 // Formularz dla osoby z linkiem – osobno, bez menu aplikacji i bez ustawień
 const Fill = lazy(() => import("./pages/Fill"))
+const Supplier = lazy(() => import("./pages/Supplier"))
 if (typeof window !== "undefined") window.setTimeout(() => Object.values(EKRANY).forEach((f) => void f().catch(() => {})), 4000)
 
 // Sprawdzane przy każdym wejściu, a nie raz przy starcie (po zapisaniu Ustawień od razu działa)
@@ -52,10 +53,10 @@ function Reports_() {
 
 export default function App() {
   const loc = useLocation()
-  if (loc.pathname.startsWith("/uzupelnij/")) {
+  if (loc.pathname.startsWith("/uzupelnij/") || loc.pathname.startsWith("/dostawca/")) {
     return (
       <Suspense fallback={<div className="p-8 text-center text-sm text-stone-400">Ładowanie…</div>}>
-        <Routes><Route path="/uzupelnij/:code" element={<Fill />} /></Routes>
+        <Routes><Route path="/uzupelnij/:code" element={<Fill />} /><Route path="/dostawca/:code" element={<Supplier />} /></Routes>
       </Suspense>
     )
   }
