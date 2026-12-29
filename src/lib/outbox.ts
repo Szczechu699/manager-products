@@ -1,6 +1,7 @@
 // Kolejka wysyłek (IndexedDB): rejestracja zapisuje produkt lokalnie i od razu
 // zwalnia telefon; wysyłka idzie w tle i ponawia się po utracie internetu.
-import { api } from "./api";
+import { api, RejectedError } from "./api";
+import { hold, mustWait } from "./outboxOrder";
 
 const DB = "mpOutbox";
 const STORE = "q";
@@ -78,7 +79,12 @@ async function flushNow(onDone?: () => void) {
   running = true;
   try {
     const items = await outboxList();
+    const held = new Set<string>();
     for (let it of items) {
+      if (mustWait(it.dane, held)) {
+        hold(it.dane, held);
+        continue;
+      }
       try {
         // pozycja z poprzedniej wersji aplikacji – dostaje klucz przed wysłaniem, żeby kolejne ponowienia nie dublowały
         if (it.dane && typeof it.dane === "object" && !(it.dane as { requestId?: string }).requestId) {
@@ -91,7 +97,8 @@ async function flushNow(onDone?: () => void) {
         (onDone || poWyslaniu)?.();
       } catch (e) {
         await tx("readwrite", (s) => s.put({ ...it, proby: it.proby + 1, blad: String((e as Error).message) }));
-        break; // spróbujemy później
+        if (!(e instanceof RejectedError)) break; // brak sieci albo dostępu – spróbujemy później
+        hold(it.dane, held); // odrzucony wpis czeka, niezależne idą dalej
       } finally {
         notify();
       }

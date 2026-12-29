@@ -28,6 +28,8 @@ export function isConfigured() {
 }
 
 export class ApiError extends Error {}
+/** Serwer odpowiedział, ale odrzucił ten konkretny wpis (nie sieć i nie token). */
+export class RejectedError extends ApiError {}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function api<T = any>(akcja: string, dane?: unknown): Promise<T> {
@@ -41,7 +43,7 @@ export async function api<T = any>(akcja: string, dane?: unknown): Promise<T> {
   });
   if (!res.ok) throw new ApiError(`Błąd sieci ${res.status}`);
   const out = await res.json();
-  if (!out.ok) throw new ApiError(out.blad || "Błąd API");
+  if (!out.ok) throw new (/^Brak dostępu/.test(out.blad) ? ApiError : RejectedError)(out.blad || "Błąd API");
   return out.dane as T;
 }
 
