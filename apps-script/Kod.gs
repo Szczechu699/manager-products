@@ -33,7 +33,7 @@
  */
 
 var WERSJA_API = 2;
-var WERSJA_SKRYPTU = "0.30.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
+var WERSJA_SKRYPTU = "0.31.0"; // ta sama co wersja aplikacji – aplikacja ostrzega, gdy skrypt jest starszy
 
 // Właściwości, które admin może zmieniać z aplikacji (klucze nigdy nie wracają do aplikacji w całości)
 var WLASCIWOSCI_Z_APLIKACJI = {
@@ -172,7 +172,7 @@ function doPost(e) {
   }
 }
 
-var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1, "fill.rate": 1, "supplier.get": 1, "supplier.submit": 1 };
+var AKCJE_PUBLICZNE = { "fill.get": 1, "fill.submit": 1, "fill.rate": 1, "supplier.get": 1, "supplier.submit": 1, "supplier.extract": 1 };
 
 // Akcje, które niczego nie zmieniają – po pozostałych kasujemy pamięć podręczną ustawień
 var AKCJE_TYLKO_ODCZYT = {
@@ -4584,6 +4584,7 @@ AKCJE_TYLKO_ODCZYT["purchases.extract"] = 1;
 AKCJE_TYLKO_ODCZYT["purchases.forProduct"] = 1;
 AKCJE_TYLKO_ODCZYT["finance.status"] = 1;
 AKCJE_TYLKO_ODCZYT["rape.orders"] = 1;
+AKCJE_TYLKO_ODCZYT["supplier.extract"] = 1;
 
 function kartyZakupow_() {
   ["ZAKUPY", "ZAKUPY_PACZKI"].forEach(function (n) {
@@ -4863,6 +4864,12 @@ Object.assign(AKCJE, {
       items: czytaj_("ZAKUPY").filter(function (z) { return nasze[z.uid] && z.status !== "anulowany"; }).map(function (z) {
         return { name: z.name, quantity: z.quantity, cost: z.cost, currency: z.currency, photos: (z.photos || []).length };
       }) };
+  },
+
+  /** Publiczne: dyktowany opis producenta (Wispr) → pola formularza; tylko z ważnym linkiem, nic nie zapisuje. */
+  "supplier.extract": function (d) {
+    paczkaZKodu_(d.code);
+    return AKCJE["purchases.extract"]({ text: String(d.text || "").slice(0, 4000) });
   },
 
   /** Publiczne: producent dodaje jeden produkt (zdjęcia + dane jak przy zakupie) do paczki z linku. */
